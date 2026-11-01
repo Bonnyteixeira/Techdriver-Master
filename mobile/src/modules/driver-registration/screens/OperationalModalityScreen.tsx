@@ -9,6 +9,10 @@ import { Routes } from '@navigation/routes';
 import { useDriverRegistrationStore } from '../driverRegistration.store';
 import { useOperationalModalities } from '../hooks/useOperationalModalities';
 import { useTenantId } from '../hooks/useTenantId';
+import { usePhoneVerificationStore } from '@modules/shared/phone-otp/phoneOtp';
+import { useAuth } from '@core/auth/AuthContext';
+import { isContaExistente } from '@modules/shared/profiles/profiles.service';
+import { isTenantIndisponivel, rotaServicoIndisponivel } from '@modules/shared/service-unavailable/serviceAvailability';
 import { driverRegistrationService } from '../services/driverRegistration.service';
 import ModalityCard from '../components/ModalityCard';
 import { STEP, TOTAL_REGISTRATION_STEPS } from '../constants/steps';
@@ -51,6 +55,7 @@ export default function OperationalModalityScreen() {
 
   const [selectedPlanId, setSelectedPlanId] = useState(store.billingPlanId);
   const [submitting, setSubmitting] = useState(false);
+  const { user } = useAuth();
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const handleFinish = async () => {
@@ -59,23 +64,37 @@ export default function OperationalModalityScreen() {
     setSubmitError(null);
     try {
       setBillingPlan(selectedPlanId);
-      const result = await driverRegistrationService.register({
+      const payloadCadastro = {
         tenantId,
         personal: store.personal,
         address: store.address,
         selfieUri: store.selfieUri,
         vehicle: store.vehicle,
+        vehiclePhotos: store.vehiclePhotos,
         documents: store.documents,
         selectedServiceOptions: store.selectedServiceOptions,
         banking: store.banking,
         password: store.password,
         contractId: store.contractId,
         contractAccepted: store.contractAccepted,
+        lgpdAccepted: store.lgpdAccepted,
+        termos: store.termos,
+        phoneVerificationToken: usePhoneVerificationStore.getState().token ?? '',
         billingPlanId: selectedPlanId,
         referralCode: store.referralCode,
-      });
+      };
+      // RN-075 — conta de passageiro vira motorista sem criar outra conta.
+      if (isContaExistente(user)) {
+        await driverRegistrationService.registerExistingAccount(payloadCadastro);
+        store.reset();
+        usePhoneVerificationStore.getState().clear();
+        navigation.reset({ index: 0, routes: [{ name: Routes.PASSENGER_HOME }, { name: Routes.SWITCH_PROFILE }] });
+        return;
+      }
+      const result = await driverRegistrationService.register(payloadCadastro);
       const biometricOptIn = store.biometricOptIn;
       store.reset();
+      usePhoneVerificationStore.getState().clear();
       navigation.reset({
         index: 0,
         routes: [{
@@ -84,6 +103,11 @@ export default function OperationalModalityScreen() {
         }],
       });
     } catch (err: any) {
+      if (isTenantIndisponivel(err)) {
+        const r = rotaServicoIndisponivel(err);
+        navigation.navigate(r.name, r.params);
+        return;
+      }
       setSubmitError(err?.response?.data?.message ?? 'Não foi possível concluir o cadastro. Tente novamente.');
     } finally {
       setSubmitting(false);

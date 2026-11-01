@@ -35,6 +35,14 @@ export type AuthTokens = {
   expiresIn: number;
 };
 
+// P0-15 — resultado de cada etapa do login: sessão pronta ou a próxima
+// etapa exigida pelo backend (com o tempToken de curta duração).
+export type LoginStep =
+  | { kind: 'session'; user: AuthUser }
+  | { kind: 'mfa'; tempToken: string }
+  | { kind: 'mfa_setup'; tempToken: string }
+  | { kind: 'password_change'; tempToken: string };
+
 export type LoginPayload = {
   email: string;
   password: string;
@@ -55,7 +63,11 @@ export type AuthContextValue = {
   user: AuthUser | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (payload: LoginPayload) => Promise<void>;
+  // Devolve a próxima etapa quando o backend exige MFA/troca de senha; a
+  // sessão só é montada quando o passo é 'session' (P0-15).
+  login: (payload: LoginPayload) => Promise<LoginStep>;
+  // Conclui uma etapa intermediária (MFA, setup de MFA, troca de senha).
+  continueLogin: (step: () => Promise<LoginStep>) => Promise<LoginStep>;
   // Digital/rosto na tela de Login — lança Error('biometric_cancelled' |
   // 'biometric_unavailable' | 'biometric_needs_password') ou erro de rede.
   loginWithBiometrics: () => Promise<void>;

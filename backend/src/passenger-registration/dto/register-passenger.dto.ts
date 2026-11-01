@@ -1,10 +1,11 @@
 import { Type } from 'class-transformer';
 import {
-  IsBoolean, IsDateString, IsEmail, IsEnum, IsNotEmpty, IsOptional, IsString, Matches, MinLength, ValidateNested,
+  IsArray, IsBoolean, IsDateString, IsEmail, IsEnum, IsNotEmpty, IsOptional, IsString, Matches, MinLength, ValidateNested,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsSafeFileBase64 } from '../../common/validators/safe-file-base64.validator';
 import { PixKeyType } from '../../security/entities/passenger-pix-key.entity';
+import { AceiteTermoDto } from '../../legal-terms/dto/legal-terms.dto';
 
 // Onboarding do passageiro (app mobile, 6 etapas) — corpo único de
 // POST /passengers/register, submetido no fim da Etapa 05 (Termos e
@@ -48,6 +49,11 @@ export class RegisterPassengerDto {
   @ApiProperty() @IsNotEmpty() @IsString() lastName: string;
   @ApiProperty() @IsEmail() email: string;
   @ApiProperty() @IsNotEmpty() @IsString() phone: string;
+
+  // RN-038 — token devolvido por POST /public/phone-verification/verify
+  // (telefone provado por OTP; uso único, consumido na transação do cadastro).
+  @ApiProperty({ description: 'Token de telefone verificado (POST /public/phone-verification/verify)' })
+  @IsNotEmpty() @IsString() phoneVerificationToken: string;
   // Checksum real validado em PassengerRegistrationService (isValidCpf) — aqui só a forma.
   @ApiProperty() @IsNotEmpty() @IsString() cpf: string;
   @ApiProperty() @IsDateString() birthDate: string;
@@ -96,6 +102,13 @@ export class RegisterPassengerDto {
   @ApiProperty({ type: RegisterPassengerConsentsDto })
   @ValidateNested() @Type(() => RegisterPassengerConsentsDto)
   consents: RegisterPassengerConsentsDto;
+
+  // RN-040 / F0-10 — versões dos documentos legais exibidos ao passageiro
+  // (GET /public/legal-terms?publico=PASSAGEIRO). Antes o texto era fixo no
+  // app e a versão gravada sempre '1.0'. Versão defasada → 409.
+  @ApiProperty({ type: [AceiteTermoDto] })
+  @IsArray() @ValidateNested({ each: true }) @Type(() => AceiteTermoDto)
+  termos: AceiteTermoDto[];
 
   // Centro de Indicações (opcional) — mesmo raciocínio de RegisterDriverDto.referralCode.
   @ApiPropertyOptional() @IsOptional() @IsString() referralCode?: string;

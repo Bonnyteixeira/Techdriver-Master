@@ -15,28 +15,12 @@ import { validateConsents } from '../validations/passengerRegistration.schema';
 import { passengerRegistrationService } from '../services/passengerRegistration.service';
 import { useTenantId } from '../hooks/useTenantId';
 import { STEP, TOTAL_REGISTRATION_STEPS } from '../constants/steps';
+import { usePhoneVerificationStore } from '@modules/shared/phone-otp/phoneOtp';
+import { isTenantIndisponivel, rotaServicoIndisponivel } from '@modules/shared/service-unavailable/serviceAvailability';
+import { aceitesDe, isTermosDefasados, textoDosTermos, useTermosVigentes } from '@modules/shared/legal-terms/legalTerms.service';
 
-const TERMS_TEXT = `Bem-vindo ao TechDriver!
-
-Ao criar uma conta, você concorda com os seguintes Termos de Uso, Política de Privacidade, tratamento de dados pessoais (LGPD) e Regras de Utilização do Serviço.
-
-1. USO DA PLATAFORMA
-O aplicativo TechDriver conecta passageiros e motoristas parceiros para realização de viagens urbanas. O uso está condicionado ao cumprimento destes termos.
-
-2. DADOS PESSOAIS
-Seus dados são coletados e armazenados conforme nossa Política de Privacidade, em conformidade com a LGPD (Lei 13.709/2018). Utilizamos seus dados exclusivamente para prestação dos serviços da plataforma.
-
-3. RESPONSABILIDADES
-O passageiro é responsável pelas informações fornecidas no cadastro.
-
-4. PAGAMENTOS
-Os valores das corridas são determinados pelo sistema e pela franquia operante na cidade, conforme os métodos de pagamento configurados na etapa anterior.
-
-5. CANCELAMENTOS
-Cancelamentos pré-match são gratuitos. Cancelamentos pós-match podem estar sujeitos a taxa.
-
-6. ALTERAÇÕES
-A TechDriver reserva-se o direito de atualizar estes termos.`;
+// F0-10 — o texto dos termos não é mais fixo aqui: vem do backend
+// (GET /public/legal-terms?publico=PASSAGEIRO), com versão.
 
 function createStyles(c: ThemeColors, theme: ThemeMode) {
   const textColor = theme === 'gold' ? c.authText : c.text;
@@ -73,6 +57,8 @@ export default function TermsScreen() {
   const { tenantId, error: tenantError } = useTenantId();
   const store = usePassengerRegistrationStore();
   const { refreshUser, setBiometricEnabledLocal, confirmBiometricUnlock } = useAuth();
+  // F0-10 / RN-040 — texto e versão vêm do backend (antes fixos no app).
+  const { termos, error: termosError, loading: termosLoading, recarregar: recarregarTermos } = useTermosVigentes('PASSAGEIRO');
 
   const [consents, setConsents] = useState(store.consents);
   const [referralCode, setReferralCode] = useState(store.referralCode);
@@ -93,6 +79,7 @@ export default function TermsScreen() {
     const errs = validateConsents(consents);
     if (Object.keys(errs).length) { setErrors(errs); return; }
     if (!tenantId) { setSubmitError(tenantError ?? 'Não foi possível identificar a operação. Tente novamente.'); return; }
+    if (!termos || termos.length === 0) { setSubmitError(termosError ?? 'Os termos ainda não foram carregados.'); return; }
 
     setSubmitting(true);
     setSubmitError(null);
@@ -109,6 +96,8 @@ export default function TermsScreen() {
         emergencyContact: store.emergencyContactSkipped ? null : store.emergencyContact,
         paymentPreferences: store.paymentPreferences,
         consents,
+        termos: aceitesDe(termos),
+        phoneVerificationToken: usePhoneVerificationStore.getState().token ?? '',
         referralCode,
       });
 
@@ -142,9 +131,21 @@ export default function TermsScreen() {
       }
 
       store.reset();
+      usePhoneVerificationStore.getState().clear();
       // isAuthenticated vira true aqui — AppNavigator troca pra Home sozinho.
       await refreshUser();
     } catch (err: any) {
+      if (isTenantIndisponivel(err)) {
+        setSubmitting(false);
+        const r = rotaServicoIndisponivel(err);
+        navigation.navigate(r.name, r.params);
+        return;
+      }
+      if (isTermosDefasados(err)) {
+        // O texto mudou enquanto a tela estava aberta: recarrega e pede novo aceite.
+        await recarregarTermos();
+        setConsents((c) => ({ ...c, termosUso: false, politicaPrivacidade: false, lgpd: false, regrasUso: false }));
+      }
       setSubmitError(err?.response?.data?.message ?? 'Não foi possível concluir o cadastro. Tente novamente.');
       setSubmitting(false);
     }
@@ -162,7 +163,9 @@ export default function TermsScreen() {
           <Text style={styles.section}>Termos e consentimentos</Text>
 
           <ScrollView style={styles.termsBox} nestedScrollEnabled>
-            <Text style={styles.termsText}>{TERMS_TEXT}</Text>
+            <Text style={styles.termsText}>
+              {termosLoading ? 'Carregando termos…' : termos && termos.length ? textoDosTermos(termos) : (termosError ?? 'Termos indisponíveis no momento.')}
+            </Text>
           </ScrollView>
 
           <View style={styles.checkRow}>

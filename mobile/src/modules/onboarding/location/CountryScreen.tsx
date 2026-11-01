@@ -12,6 +12,7 @@ import { brazilianStateName } from '@shared/constants/brazilianStates';
 import { useFranchiseLocations } from './useFranchiseLocations';
 import { FranchiseLocation } from '../onboarding.types';
 import { useHideStatusBarOnVisible } from '@shared/hooks/useHideStatusBarOnVisible';
+import { detectarCidadePorGps } from './cityByGps';
 
 function countryName(code: string): string {
   return DIAL_COUNTRIES.find((c) => c.code === code)?.name ?? code;
@@ -120,6 +121,22 @@ export default function CountryScreen() {
 
   const podeContinuar = !!cidade;
 
+  // COMP-F0-01 — sugere a cidade pelo GPS (só entre as atendidas); o
+  // usuário confere e confirma em "Continuar".
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [gpsMsg, setGpsMsg] = useState<string | null>(null);
+  const usarGps = async () => {
+    setGpsLoading(true);
+    setGpsMsg(null);
+    const r = await detectarCidadePorGps(locations);
+    setGpsLoading(false);
+    if (r.status === 'encontrada') {
+      setPais(r.location.pais);
+      setEstado(r.location.estado);
+      setCidade(r.location);
+    } else setGpsMsg(r.mensagem);
+  };
+
   const handleContinue = () => {
     if (!cidade) return;
     setLocation({ country: cidade.pais, state: cidade.estado, city: cidade.cidade });
@@ -195,6 +212,11 @@ export default function CountryScreen() {
               </Text>
               <Text style={styles.chevron}>∨</Text>
             </TouchableOpacity>
+
+            <TouchableOpacity onPress={usarGps} disabled={gpsLoading} activeOpacity={0.7} style={{ alignSelf: 'center', paddingVertical: 8 }}>
+              <Text style={[styles.label, { marginBottom: 0 }]}>{gpsLoading ? 'Localizando…' : 'Usar minha localização'}</Text>
+            </TouchableOpacity>
+            {gpsMsg && <Text style={[styles.label, { textAlign: 'center' }]}>{gpsMsg}</Text>}
 
             <TouchableOpacity
               style={[styles.btn, !podeContinuar && styles.btnDisabled]}

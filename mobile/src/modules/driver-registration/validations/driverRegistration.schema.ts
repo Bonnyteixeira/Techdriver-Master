@@ -50,7 +50,21 @@ export function validatePersonalData(form: PersonalData) {
   if (!form.email) errors.email = 'E-mail obrigatório';
   else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) errors.email = 'E-mail inválido';
   if (!form.sexo) errors.sexo = 'Selecione uma opção';
+  // RN-039 — CNH obrigatória (o backend confere de novo, inclusive categoria × veículo).
+  if (!/^\d{11}$/.test((form.cnhNumero || '').replace(/\D/g, ''))) errors.cnhNumero = 'Número da CNH deve ter 11 dígitos';
+  if (!form.cnhCategoria) errors.cnhCategoria = 'Selecione a categoria da CNH';
+  if (!form.cnhValidade || form.cnhValidade.replace(/\D/g, '').length < 8) errors.cnhValidade = 'Validade inválida';
+  else if (!isFutureOrToday(form.cnhValidade)) errors.cnhValidade = 'CNH vencida';
   return errors;
+}
+
+// dd/mm/aaaa ainda válida hoje (vence no fim do dia).
+export function isFutureOrToday(ddmmyyyy: string): boolean {
+  const digits = ddmmyyyy.replace(/\D/g, '');
+  if (digits.length !== 8) return false;
+  const dt = new Date(Number(digits.slice(4, 8)), Number(digits.slice(2, 4)) - 1, Number(digits.slice(0, 2)), 23, 59, 59);
+  if (Number.isNaN(dt.getTime()) || dt.getDate() !== Number(digits.slice(0, 2))) return false;
+  return dt.getTime() >= Date.now();
 }
 
 // Endereço é opcional (mesmo raciocínio de BR-PASS-002 no cadastro do

@@ -137,6 +137,11 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:-disabled}
       EMAIL_FROM: ${EMAIL_FROM:-TechDriver <noreply@techdriver.com.br>}
 
+      # RN-038 / D4 — SMS do OTP do cadastro. Sem valor em produção o envio
+      # responde 503 (nunca finge enviar). "log" só para ambiente local: com
+      # NODE_ENV=production o código NÃO aparece no log. Provedor real ⏸ (B-03).
+      SMS_PROVIDER: ${SMS_PROVIDER:-}
+
       # Antivírus (pendência P4 — certificação nacional) — sem CLAMAV_HOST o
       # scan fica desligado (fail-open, mesmo padrão do Sentry/alertas: nunca
       # bloqueia upload legítimo por causa da própria infraestrutura de

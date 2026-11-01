@@ -311,6 +311,11 @@ openssl s_client -connect api.techdriver.com.br:443 -servername api.techdriver.c
 
 Gerar pelo menos 2 pins (certificado ativo + um de backup, ex. o próximo certificado já emitido ou a SPKI da CA intermediária) para não bloquear o app numa rotação de certificado sem pin de contingência.
 
+### Cleartext e backup (P0-24 / T-07)
+
+- **Cleartext só em debug**: o `network_security_config.xml` de `src/main` bloqueia HTTP em texto puro (`base-config cleartextTrafficPermitted="false"`). As variantes `debug` e `debugOptimized` têm a própria cópia em `src/<variante>/res/xml/` liberando HTTP para o Metro/proxy local; `pins.mjs aplicar` reescreve o pin-set nas três.
+- **`android:allowBackup="false"`**: o app não guarda nada que precise de backup do Android (sessão no SecureStore, rascunhos de cadastro com CPF/dados bancários no AsyncStorage) — tudo volta do servidor no login. As regras de exclusão (`secure_store_backup_rules.xml`/`secure_store_data_extraction_rules.xml`) continuam como segunda camada.
+
 ### Chave do Google Maps
 
 Achado de auditoria de segurança (2026-09): a chave real do Google Maps estava hardcoded em texto puro em `android/app/src/main/AndroidManifest.xml` e commitada no git.
@@ -322,6 +327,7 @@ Correção aplicada: o Manifest agora referencia `${MAPS_API_KEY}` (placeholder 
 - [ ] Restringir a chave por **nome de pacote Android + SHA-1 do certificado de release** (Console → Credenciais → a chave → Restrições de aplicativo → Apps Android). Sem isso, mesmo uma chave que veio de `local.properties`/variável de ambiente continua utilizável por qualquer app se vazar do build.
 - [ ] Registrar o SHA-1 do keystore de **release** (não o de debug, que já está versionado em `android/app/debug.keystore` e é público por natureza) usado para assinar o AAB/APK publicado.
 - [ ] Se o app também tiver build iOS publicado, restringir por Bundle ID em uma chave equivalente (ou confirmar que a mesma chave está com múltiplas restrições de app configuradas corretamente).
+- [ ] (T-07, Etapa 1 da auditoria de mobilidade) A chave do bundle JS (`EXPO_PUBLIC_MAPS_API_KEY`, embutida no APK/IPA e legível por qualquer um que extraia o bundle) deve receber a **mesma restrição por pacote + SHA-1** e, em "Restrições de API", liberar só as APIs usadas pelo app (Maps SDK for Android/iOS, Places, Geocoding, Directions/Routes). Ação do dono da conta Google — ⏸ no `docs/auditoria/PROGRESSO.md`.
 - [ ] Revisar se a chave atual (a que estava hardcoded e commitada) precisa ser **rotacionada** — ela já esteve exposta no histórico do git; mesmo saindo do arquivo daqui pra frente, quem tiver acesso ao histórico do repositório ainda a vê nos commits antigos.
 
 ---

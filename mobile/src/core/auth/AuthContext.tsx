@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { authService } from './auth.service';
 import { secureStorage } from '@core/storage/secureStore';
-import { AuthContextValue, AuthUser, LoginPayload } from './auth.types';
+import { AuthContextValue, AuthUser, LoginPayload, LoginStep } from './auth.types';
 import { registerForceLogout } from './authEvents';
 import { device } from '@core/security/device';
 import { useAppStore } from '@store/app.store';
@@ -71,14 +71,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     })();
   }, []);
 
-  const login = useCallback(async (payload: LoginPayload) => {
-    const { user: authUser } = await authService.login(payload);
-    setUser(authUser);
-    syncTenantIdFromUser(authUser);
-    // Login tradicional bem-sucedido — a Home consome esta flag uma única vez
-    // pra decidir se mostra o modal de ativação de biometria.
-    setJustLoggedIn(true);
+  // P0-15 — só monta a sessão quando a etapa devolvida é 'session'. MFA,
+  // configuração de MFA e troca obrigatória de senha voltam para a tela
+  // decidir a navegação, sem nenhum token gravado.
+  const applyStep = useCallback((step: LoginStep): LoginStep => {
+    if (step.kind === 'session') {
+      setUser(step.user);
+      syncTenantIdFromUser(step.user);
+      // Login tradicional bem-sucedido — a Home consome esta flag uma única vez
+      // pra decidir se mostra o modal de ativação de biometria.
+      setJustLoggedIn(true);
+    }
+    return step;
   }, []);
+
+  const login = useCallback(async (payload: LoginPayload) => applyStep(await authService.login(payload)), [applyStep]);
+
+  const continueLogin = useCallback(async (step: () => Promise<LoginStep>) => applyStep(await step()), [applyStep]);
 
   // Digital/rosto na tela de Login (sem sessão). A biometria acabou de ser
   // confirmada pelo sistema, então a sessão já nasce destravada — o
@@ -99,6 +108,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setBiometricUnlocked(false);
     setJustLoggedIn(false);
+    // P0-16 — a situação da conta de motorista é por sessão.
+    useAppStore.getState().setDriverOperational(null);
+    useAppStore.getState().setIsOnline(false);
     // Por padrão (bloqueio automático, limite de tentativas na tela
     // biométrica), a próxima abertura do app cai no Login tradicional — é
     // uma medida de segurança deliberada, não algo pra relaxar por engano.
@@ -162,6 +174,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isAuthenticated: !!user,
       isLoading,
       login,
+      continueLogin,
       loginWithBiometrics,
       logout,
       refreshUser,
@@ -173,7 +186,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       justLoggedIn,
       consumeJustLoggedIn,
     }),
-    [user, isLoading, login, loginWithBiometrics, logout, refreshUser, biometricEnabled, biometricUnlocked, setBiometricEnabledLocal, confirmBiometricUnlock, lockApp, justLoggedIn, consumeJustLoggedIn],
+    [user, isLoading, login, continueLogin, loginWithBiometrics, logout, refreshUser, biometricEnabled, biometricUnlocked, setBiometricEnabledLocal, confirmBiometricUnlock, lockApp, justLoggedIn, consumeJustLoggedIn],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

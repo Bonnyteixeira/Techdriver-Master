@@ -3,6 +3,9 @@ import { ForbiddenException } from '@nestjs/common';
 import { FranchiseesController } from './franchisees.controller';
 import { FranchiseesService } from './franchisees.service';
 import { TenantsService } from '../tenants/tenants.service';
+import { TenantReadinessService } from '../tenants/tenant-readiness.service';
+
+const mockReadiness = { avaliar: jest.fn().mockResolvedValue({ tenantId: 'tenant-A', prontoPassageiro: true, prontoMotorista: false, itens: [] }) };
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Role } from '../roles/roles.enum';
@@ -39,6 +42,7 @@ describe('FranchiseesController', () => {
       providers: [
         { provide: FranchiseesService, useValue: mockSvc },
         { provide: TenantsService, useValue: mockTenantsSvc },
+        { provide: TenantReadinessService, useValue: mockReadiness },
       ],
     })
       .overrideGuard(JwtAuthGuard).useValue(allowGuard)
@@ -146,6 +150,18 @@ describe('FranchiseesController', () => {
     it('nega solicitar homologação de outra franquia', async () => {
       await expect(controller.requestHomologation('t1', { ...franqueadoT2, sub: 'u2' } as any)).rejects.toThrow(ForbiddenException);
       expect(mockTenantsSvc.markUnderReview).not.toHaveBeenCalled();
+    });
+  });
+
+  // RN-036 — prontidão para produção exposta ao portal da franquia.
+  describe('production-readiness (RN-036)', () => {
+    it('TENANT_ADMIN vê a do próprio tenant', async () => {
+      const r = await controller.productionReadiness('tenant-A', { role: Role.TENANT_ADMIN, tenantId: 'tenant-A' } as any);
+      expect(r.data.prontoMotorista).toBe(false);
+      expect(mockReadiness.avaliar).toHaveBeenCalledWith('tenant-A');
+    });
+    it('TENANT_ADMIN de outra franquia → 403', async () => {
+      await expect(controller.productionReadiness('tenant-B', { role: Role.TENANT_ADMIN, tenantId: 'tenant-A' } as any)).rejects.toThrow('outra franquia');
     });
   });
 });

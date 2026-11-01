@@ -105,7 +105,9 @@ export class BillingPlansService {
   async findPlanForDriver(driverId: string): Promise<DriverBillingPlan | null> {
     const motorista = await this.motoristaRepo.findOne({ where: { id: driverId } });
     if (!motorista?.billingPlanId) return null;
-    return this.planRepo.findOne({ where: { id: motorista.billingPlanId } });
+    // T-01 — o plano tem de ser da franquia do motorista (um billingPlanId de
+    // outro tenant nunca rege a comissão dele).
+    return this.planRepo.findOne({ where: { id: motorista.billingPlanId, tenantId: motorista.tenantId } });
   }
 
   /**

@@ -10,6 +10,8 @@ export interface MotoristaMeDto {
   tenantId: string;
   name: string;
   status: MotoristaStatus;
+  // P0-16 — estado online real no servidor (fonte do toggle da Home).
+  onlineStatus?: 'ONLINE' | 'OFFLINE' | 'BUSY';
   // Selfie enviada pelo próprio motorista no autocadastro (data URI base64,
   // gravada em motoristas.profile_photo_url) — é a foto do avatar do menu.
   profilePhotoUrl: string | null;

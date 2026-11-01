@@ -1,4 +1,5 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import { View, ActivityIndicator } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import * as SplashScreen from 'expo-splash-screen';
@@ -14,14 +15,46 @@ import { navigationRef } from './navigationRef';
 import GlobalDevNavBar from '@shared/components/DevNavBar/GlobalDevNavBar';
 import DriverRideOfferOverlay from '@modules/driver/home/DriverRideOfferOverlay';
 import BiometricGateScreen from '@modules/auth/biometric/BiometricGateScreen';
+import TermsReconsentScreen from '@modules/shared/legal-terms/TermsReconsentScreen';
+import PermissionsPrimerScreen from '@modules/shared/permissions/PermissionsPrimerScreen';
+import { precisaMostrarPrimer } from '@modules/shared/permissions/permissionsPrimer';
+import { legalTermsService, TermoVigente } from '@modules/shared/legal-terms/legalTerms.service';
 
 const Stack = createNativeStackNavigator();
+
+function BootGateVazio() {
+  return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator /></View>;
+}
 
 export default function AppNavigator() {
   const { isAuthenticated, isLoading, user, biometricEnabled, biometricUnlocked } = useAuth();
   const onboardingDone = useAppStore((s) => s.onboardingDone);
   const devHomeRole = useAppStore((s) => s.devHomeRole);
   const hasHydrated = useAppStore((s) => s.hasHydrated);
+  const driverOperational = useAppStore((s) => s.driverOperational);
+
+  // RN-040 / TELA-08 — termos com versão nova ainda não aceita bloqueiam o
+  // app até o reaceite. Falha de rede não prende o usuário (re-checa na
+  // próxima abertura); o servidor continua sendo a fonte da versão vigente.
+  const [termosPendentes, setTermosPendentes] = useState<TermoVigente[] | null>(null);
+  const sessaoApp = isAuthenticated && (user?.role === 'driver' || user?.role === 'passenger') && !(biometricEnabled && !biometricUnlocked);
+  useEffect(() => {
+    if (!sessaoApp) { setTermosPendentes(null); return; }
+    let ativo = true;
+    legalTermsService.pendentes().then((p) => { if (ativo) setTermosPendentes(p); }).catch(() => { if (ativo) setTermosPendentes([]); });
+    return () => { ativo = false; };
+  }, [sessaoApp, user?.id]);
+
+  // TELA-06 / COMP-F0-03 — primer de permissões antes da Home (que pede
+  // localização/notificações ao montar). Uma vez por aparelho e perfil.
+  const perfilApp = user?.role === 'driver' ? 'driver' : 'passenger';
+  const [primerPendente, setPrimerPendente] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!sessaoApp) { setPrimerPendente(null); return; }
+    let ativo = true;
+    precisaMostrarPrimer(perfilApp).then((p) => { if (ativo) setPrimerPendente(p); }).catch(() => { if (ativo) setPrimerPendente(false); });
+    return () => { ativo = false; };
+  }, [sessaoApp, perfilApp]);
 
   useEffect(() => {
     if (!isLoading && hasHydrated) {
@@ -41,7 +74,7 @@ export default function AppNavigator() {
   // da tela biométrica ser confirmada (senão o app tocaria som/mostraria
   // oferta de corrida por cima do gate, antes da identidade ser validada).
   const biometricPending = biometricEnabled && !biometricUnlocked;
-  const isDriverActive = (__DEV__ && devHomeRole === 'driver') || (onboardingDone && isAuthenticated && !biometricPending && user?.role === 'driver');
+  const isDriverActive = (__DEV__ && devHomeRole === 'driver') || (onboardingDone && isAuthenticated && !biometricPending && user?.role === 'driver' && driverOperational === true);
 
   const resolveScreen = () => {
     // Dev bypass: skip auth entirely to navigate directly to home modules
@@ -64,6 +97,25 @@ export default function AppNavigator() {
     // nunca aparece nesse caminho.
     if (biometricEnabled && !biometricUnlocked) {
       return <Stack.Screen name={Routes.BIOMETRIC_GATE} component={BiometricGateScreen} />;
+    }
+    // Enquanto termos (RN-040) e primer (TELA-06) são consultados, nada da Home
+    // monta — senão ela pediria permissões antes da explicação.
+    if (sessaoApp && (termosPendentes === null || primerPendente === null)) {
+      return <Stack.Screen name={Routes.APP_BOOT_GATE} component={BootGateVazio} />;
+    }
+    if (termosPendentes && termosPendentes.length > 0) {
+      return (
+        <Stack.Screen name={Routes.TERMS_RECONSENT}>
+          {() => <TermsReconsentScreen pendentes={termosPendentes} onDone={() => setTermosPendentes([])} />}
+        </Stack.Screen>
+      );
+    }
+    if (primerPendente) {
+      return (
+        <Stack.Screen name={Routes.PERMISSIONS_PRIMER}>
+          {() => <PermissionsPrimerScreen perfil={perfilApp} onDone={() => setPrimerPendente(false)} />}
+        </Stack.Screen>
+      );
     }
     if (user?.role === 'driver') {
       return <Stack.Screen name={Routes.DRIVER_ROOT} component={DriverNavigator} />;

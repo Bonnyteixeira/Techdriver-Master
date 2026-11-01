@@ -7,6 +7,8 @@ import { StepHeader } from '@shared/components/StepHeader';
 import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { Routes } from '@navigation/routes';
+import { useAuth } from '@core/auth/AuthContext';
+import { isContaExistente } from '@modules/shared/profiles/profiles.service';
 import { useDriverRegistrationStore } from '../driverRegistration.store';
 import { validateBanking } from '../validations/driverRegistration.schema';
 import { BANKS, ACCOUNT_TYPES, PIX_KEY_TYPES } from '../constants/banks';
@@ -43,11 +45,14 @@ export default function BankingScreen() {
 
   const [form, setForm] = useState(banking);
   const [errors, setErrors] = useState<Partial<Record<string, string>>>({});
+  const { user } = useAuth();
 
   const handleNext = () => {
     const errs = validateBanking(form);
     if (Object.keys(errs).length) { setErrors(errs); return; }
     setBanking(form);
+    // RN-075 — conta de passageiro já tem senha: pula a etapa de credenciais.
+    if (isContaExistente(user)) { setStep(STEP.CONTRACT); navigation.navigate(Routes.DRIVER_REG_CONTRACT); return; }
     setStep(STEP.CREDENTIALS);
     navigation.navigate(Routes.DRIVER_REG_CREDENTIALS);
   };

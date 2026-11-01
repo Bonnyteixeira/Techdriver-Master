@@ -28,6 +28,14 @@ const PROTOCOLO_PREFIXO: Record<TicketTipo, string> = {
   [TicketTipo.OBJETO_PERDIDO]: 'OP',
 };
 
+// T-01 — DRIVER/PASSENGER só usam categoria GLOBAL (tenant_id NULL) ou do
+// PRÓPRIO tenant (mesma regra da listagem). Antes a criação buscava a
+// categoria só pelo id: um id de categoria de outra franquia era aceito.
+export function categoriaValidaParaTenant(categoria: { ativo: boolean; tenantId?: string | null } | null | undefined, tenantId: string): boolean {
+  if (!categoria || !categoria.ativo) return false;
+  return !categoria.tenantId || categoria.tenantId === tenantId;
+}
+
 @Injectable()
 export class SupportService {
   constructor(
@@ -391,7 +399,7 @@ export class SupportService {
   async createComplaintSelf(userId: string, dto: CreateComplaintDto): Promise<SupportTicket> {
     const motorista = await this.resolveMotorista(userId);
     const categoria = await this.complaintCategoryRepo.findOne({ where: { id: dto.categoriaId } });
-    if (!categoria || !categoria.ativo) throw new BadRequestException('Categoria de reclamação inválida.');
+    if (!categoriaValidaParaTenant(categoria, motorista.tenantId)) throw new BadRequestException('Categoria de reclamação inválida.');
 
     return this.create({
       subject: dto.assunto,
@@ -474,7 +482,7 @@ export class SupportService {
   async createComplaintSelfPassageiro(userId: string, dto: CreateComplaintDto): Promise<SupportTicket> {
     const passageiro = await this.resolvePassageiro(userId);
     const categoria = await this.complaintCategoryRepo.findOne({ where: { id: dto.categoriaId } });
-    if (!categoria || !categoria.ativo) throw new BadRequestException('Categoria de reclamação inválida.');
+    if (!categoriaValidaParaTenant(categoria, passageiro.tenantId)) throw new BadRequestException('Categoria de reclamação inválida.');
     const relacionado = await this.resolveRelacionado(passageiro, dto.corridaId);
 
     return this.create({
@@ -521,7 +529,7 @@ export class SupportService {
   async createLostItemSelfPassageiro(userId: string, dto: CreateLostItemDto): Promise<SupportTicket> {
     const passageiro = await this.resolvePassageiro(userId);
     const categoria = await this.lostItemCategoryRepo.findOne({ where: { id: dto.categoriaId } });
-    if (!categoria || !categoria.ativo) throw new BadRequestException('Categoria de objeto inválida.');
+    if (!categoriaValidaParaTenant(categoria, passageiro.tenantId)) throw new BadRequestException('Categoria de objeto inválida.');
 
     const corrida = await this.corridaRepo.findOne({ where: { id: dto.corridaId } });
     if (!corrida || corrida.passageiroId !== passageiro.id) {

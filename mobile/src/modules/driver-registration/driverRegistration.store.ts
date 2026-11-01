@@ -10,6 +10,8 @@ interface DriverRegistrationState {
   personal: PersonalData;
   address: AddressData;
   vehicle: VehicleData;
+  // F0-04 — fotos do veículo (opcional): posição → uri local.
+  vehiclePhotos: Record<string, string>;
   documents: Record<string, DocumentDraft>;
   selectedServiceOptions: string[];
   banking: BankingData;
@@ -18,6 +20,10 @@ interface DriverRegistrationState {
   biometricOptIn: boolean;
   contractId: string | null;
   contractAccepted: boolean;
+  // P0-23 — aceite do tratamento de dados (LGPD), enviado ao backend.
+  lgpdAccepted: boolean;
+  // RN-040 — versões dos documentos legais aceitos (vindas do backend).
+  termos: Array<{ documentType: string; versao: string }>;
   billingPlanId: string | null;
   referralCode: string;
 
@@ -27,19 +33,20 @@ interface DriverRegistrationState {
   setPersonal: (fields: Partial<PersonalData>) => void;
   setAddress: (fields: Partial<AddressData>) => void;
   setVehicle: (fields: Partial<VehicleData>) => void;
+  setVehiclePhoto: (tipo: string, uri: string | null) => void;
   setDocument: (tipoDocumentoId: string, doc: DocumentDraft) => void;
   removeDocument: (tipoDocumentoId: string) => void;
   toggleServiceOption: (serviceOptionId: string) => void;
   setBanking: (fields: Partial<BankingData>) => void;
   setCredentials: (password: string, confirmPassword: string) => void;
   setBiometricOptIn: (optIn: boolean) => void;
-  setContract: (contractId: string, accepted: boolean) => void;
+  setContract: (contractId: string, accepted: boolean, lgpdAccepted: boolean, termos?: Array<{ documentType: string; versao: string }>) => void;
   setBillingPlan: (billingPlanId: string) => void;
   setReferralCode: (referralCode: string) => void;
   reset: () => void;
 }
 
-const emptyPersonal: PersonalData = { name: '', lastName: '', email: '', phone: '', cpf: '', birthDate: '', sexo: null };
+const emptyPersonal: PersonalData = { name: '', lastName: '', email: '', phone: '', cpf: '', birthDate: '', sexo: null, cnhNumero: '', cnhCategoria: null, cnhValidade: '' };
 const emptyAddress: AddressData = {
   zipCode: '', country: '', address: '', addressNumber: '', addressComplement: '', neighborhood: '', city: '', state: '',
 };
@@ -72,6 +79,7 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       personal: emptyPersonal,
       address: emptyAddress,
       vehicle: emptyVehicle,
+      vehiclePhotos: {},
       documents: {},
       selectedServiceOptions: [],
       banking: emptyBanking,
@@ -80,6 +88,8 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       biometricOptIn: false,
       contractId: null,
       contractAccepted: false,
+      lgpdAccepted: false,
+      termos: [],
       billingPlanId: null,
       referralCode: '',
 
@@ -89,6 +99,11 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       setPersonal: (fields) => set((s) => ({ personal: { ...s.personal, ...fields } })),
       setAddress: (fields) => set((s) => ({ address: { ...s.address, ...fields } })),
       setVehicle: (fields) => set((s) => ({ vehicle: { ...s.vehicle, ...fields } })),
+      setVehiclePhoto: (tipo, uri) => set((s) => {
+        const next = { ...s.vehiclePhotos };
+        if (uri) next[tipo] = uri; else delete next[tipo];
+        return { vehiclePhotos: next };
+      }),
       setDocument: (tipoDocumentoId, doc) => set((s) => ({ documents: { ...s.documents, [tipoDocumentoId]: doc } })),
       removeDocument: (tipoDocumentoId) => set((s) => {
         const next = { ...s.documents };
@@ -103,22 +118,22 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       setBanking: (fields) => set((s) => ({ banking: { ...s.banking, ...fields } })),
       setCredentials: (password, confirmPassword) => set({ password, confirmPassword }),
       setBiometricOptIn: (biometricOptIn) => set({ biometricOptIn }),
-      setContract: (contractId, contractAccepted) => set({ contractId, contractAccepted }),
+      setContract: (contractId, contractAccepted, lgpdAccepted, termos = []) => set({ contractId, contractAccepted, lgpdAccepted, termos }),
       setBillingPlan: (billingPlanId) => set({ billingPlanId }),
       setReferralCode: (referralCode) => set({ referralCode }),
       reset: () => set({
-        currentStep: 1, selfieUri: null, personal: emptyPersonal, address: emptyAddress, vehicle: emptyVehicle,
+        currentStep: 1, selfieUri: null, personal: emptyPersonal, address: emptyAddress, vehicle: emptyVehicle, vehiclePhotos: {},
         documents: {}, selectedServiceOptions: [], banking: emptyBanking, password: '', confirmPassword: '',
-        biometricOptIn: false, contractId: null, contractAccepted: false, billingPlanId: null, referralCode: '',
+        biometricOptIn: false, contractId: null, contractAccepted: false, lgpdAccepted: false, termos: [], billingPlanId: null, referralCode: '',
       }),
     }),
     {
       name: '@techdriver:driver-registration',
       storage: createJSONStorage(() => AsyncStorage),
       partialize: (s) => ({
-        currentStep: s.currentStep, selfieUri: s.selfieUri, personal: { ...s.personal, cpf: '' }, address: s.address, vehicle: s.vehicle,
+        currentStep: s.currentStep, selfieUri: s.selfieUri, personal: { ...s.personal, cpf: '', cnhNumero: '' }, address: s.address, vehicle: s.vehicle, vehiclePhotos: s.vehiclePhotos,
         documents: s.documents, selectedServiceOptions: s.selectedServiceOptions, contractId: s.contractId,
-        contractAccepted: s.contractAccepted, billingPlanId: s.billingPlanId, referralCode: s.referralCode,
+        contractAccepted: s.contractAccepted, lgpdAccepted: s.lgpdAccepted, termos: s.termos, billingPlanId: s.billingPlanId, referralCode: s.referralCode,
         // banking fica de fora de propósito — ver comentário acima do store.
       }),
       onRehydrateStorage: () => (state) => state?.setHasHydrated(true),

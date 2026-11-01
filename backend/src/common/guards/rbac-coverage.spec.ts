@@ -143,8 +143,10 @@ describe('RBAC coverage — item 6 §10 (Closure Audit)', () => {
       'BrandingController',             // GET /branding público por slug + GET próprio (tenant do JWT)
       'DriverRegistrationController',   // onboarding pré-vínculo
       'HealthController',               // liveness/readiness
+      'LegalTermsPublicController',     // RN-040: texto vigente dos termos antes do cadastro (só leitura)
       'MfaController',                  // setup/verify do próprio MFA
       'PassengerRegistrationController',// onboarding pré-vínculo
+      'PhoneVerificationController',    // RN-038: OTP do cadastro (pré-vínculo; limites por IP, telefone e código)
       'PublicLocationsController',      // catálogo público de operações ativas
       'SiteContentPublicController',    // site institucional: só conteúdo PUBLICADO + imagens + envio de formulário (5/min por IP)
     ].sort();

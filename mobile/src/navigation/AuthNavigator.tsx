@@ -19,11 +19,16 @@ export default function AuthNavigator() {
   return (
     <Stack.Navigator screenOptions={{ headerShown: false, statusBarHidden: true }} initialRouteName={initialRoute}>
       <Stack.Screen name={Routes.LOGIN} component={LoginScreen} />
+      <Stack.Screen name={Routes.MFA_VERIFY} getComponent={() => require('@modules/auth/login-steps/MfaVerifyScreen').default} />
+      <Stack.Screen name={Routes.PASSWORD_CHANGE_REQUIRED} getComponent={() => require('@modules/auth/login-steps/PasswordChangeRequiredScreen').default} />
+      <Stack.Screen name={Routes.SERVICE_UNAVAILABLE} getComponent={() => require('@modules/shared/service-unavailable/ServiceUnavailableScreen').default} />
+      <Stack.Screen name={Routes.CHANGE_CITY} getComponent={() => require('@modules/shared/service-unavailable/ChangeCityScreen').default} />
       <Stack.Screen name={Routes.FORGOT_PASSWORD} getComponent={() => require('@modules/auth/forgot-password/ForgotPasswordScreen').default} />
 
       {/* Passenger register — wizard dinâmico (7 etapas + conclusão) */}
       <Stack.Screen name={Routes.PASSENGER_REG_SELFIE} component={PassengerRegSelfieScreen} />
       <Stack.Screen name={Routes.PASSENGER_REG_PERSONAL} getComponent={() => require('@modules/passenger-registration/screens/PersonalDataScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_REG_PHONE_OTP} getComponent={() => require('@modules/shared/phone-otp/PhoneOtpScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_REG_ADDRESS} getComponent={() => require('@modules/passenger-registration/screens/AddressScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_REG_CREDENTIALS} getComponent={() => require('@modules/passenger-registration/screens/CredentialsScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_REG_EMERGENCY_CONTACT} getComponent={() => require('@modules/passenger-registration/screens/EmergencyContactScreen').default} />
@@ -33,6 +38,7 @@ export default function AuthNavigator() {
       {/* Driver register — wizard dinâmico (10 etapas) */}
       <Stack.Screen name={Routes.DRIVER_REG_PHOTO} component={ProfilePhotoScreen} />
       <Stack.Screen name={Routes.DRIVER_REG_PERSONAL} getComponent={() => require('@modules/driver-registration/screens/PersonalDataScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_PHONE_OTP} getComponent={() => require('@modules/shared/phone-otp/PhoneOtpScreen').default} />
       <Stack.Screen name={Routes.DRIVER_REG_ADDRESS} getComponent={() => require('@modules/driver-registration/screens/AddressScreen').default} />
       <Stack.Screen name={Routes.DRIVER_REG_VEHICLE} getComponent={() => require('@modules/driver-registration/screens/VehicleScreen').default} />
       <Stack.Screen name={Routes.DRIVER_REG_DOCUMENTS} getComponent={() => require('@modules/driver-registration/screens/DocumentsScreen').default} />

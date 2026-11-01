@@ -15,10 +15,26 @@ export const Routes = {
   LOGIN: 'Login',
   FORGOT_PASSWORD: 'ForgotPassword',
   BIOMETRIC_GATE: 'BiometricGate',
+  // P0-15 — etapas intermediárias do login (tempToken do backend).
+  MFA_VERIFY: 'MfaVerify',
+  PASSWORD_CHANGE_REQUIRED: 'PasswordChangeRequired',
+  // RN-040 / TELA-08 — reaceite de termos com versão nova.
+  TERMS_RECONSENT: 'TermsReconsent',
+  // RN-036 / TELA-09 e TELA-10 — operação da cidade indisponível + troca de cidade.
+  SERVICE_UNAVAILABLE: 'ServiceUnavailable',
+  CHANGE_CITY: 'ChangeCity',
+  // TELA-06 — explicação antes de pedir localização e notificações.
+  PERMISSIONS_PRIMER: 'PermissionsPrimer',
+  // Espera curta das consultas de boot (termos/primer) antes da Home.
+  APP_BOOT_GATE: 'AppBootGate',
+  // RN-075 / TELA-11 — troca de perfil na mesma conta.
+  SWITCH_PROFILE: 'SwitchProfile',
 
   // Auth — Passenger Register (wizard dinâmico, 7 etapas + conclusão)
   PASSENGER_REG_SELFIE: 'PassengerRegSelfie',
   PASSENGER_REG_PERSONAL: 'PassengerRegPersonal',
+  // RN-038 / TELA-03 — confirmação do telefone por SMS.
+  PASSENGER_REG_PHONE_OTP: 'PassengerRegPhoneOtp',
   PASSENGER_REG_ADDRESS: 'PassengerRegAddress',
   PASSENGER_REG_CREDENTIALS: 'PassengerRegCredentials',
   PASSENGER_REG_EMERGENCY_CONTACT: 'PassengerRegEmergencyContact',
@@ -33,6 +49,8 @@ export const Routes = {
   // Auth — Driver Register (wizard dinâmico, 10 etapas)
   DRIVER_REG_PHOTO: 'DriverRegPhoto',
   DRIVER_REG_PERSONAL: 'DriverRegPersonal',
+  // RN-038 / TELA-04 — confirmação do telefone por SMS.
+  DRIVER_REG_PHONE_OTP: 'DriverRegPhoneOtp',
   DRIVER_REG_ADDRESS: 'DriverRegAddress',
   DRIVER_REG_VEHICLE: 'DriverRegVehicle',
   DRIVER_REG_DOCUMENTS: 'DriverRegDocuments',
@@ -114,6 +132,8 @@ export const Routes = {
 
   // Driver — Documents
   DRIVER_DOCUMENTS: 'DriverDocuments',
+  // P0-16 / TELA-05 — conta não ATIVA (em análise, pendente, reprovada, suspensa, bloqueada).
+  DRIVER_ACCOUNT_STATUS: 'DriverAccountStatus',
   DRIVER_UPLOAD_DOCUMENT: 'DriverUploadDocument',
   DRIVER_DOCUMENT_DETAILS: 'DriverDocumentDetails',
   DRIVER_DOCUMENT_STATUS: 'DriverDocumentStatus',

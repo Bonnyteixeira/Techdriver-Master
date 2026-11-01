@@ -9,6 +9,7 @@ import { Routes } from '@navigation/routes';
 import { useDriverRegistrationStore } from '../driverRegistration.store';
 import { useDriverContract } from '../hooks/useDriverContract';
 import { useTenantId } from '../hooks/useTenantId';
+import { aceitesDe, textoDosTermos, useTermosVigentes } from '@modules/shared/legal-terms/legalTerms.service';
 import { STEP, TOTAL_REGISTRATION_STEPS } from '../constants/steps';
 
 function createStyles(c: ThemeColors, theme: ThemeMode) {
@@ -49,12 +50,15 @@ export default function ContractScreen() {
   const loading = contractLoading && !tenantError;
   const errorMessage = tenantError ?? contractError;
   const contractAcceptedStore = useDriverRegistrationStore((s) => s.contractAccepted);
+  const lgpdAcceptedStore = useDriverRegistrationStore((s) => s.lgpdAccepted);
+  // RN-040 — termo de dados (LGPD) do motorista servido pelo backend.
+  const { termos } = useTermosVigentes('MOTORISTA');
   const setContract = useDriverRegistrationStore((s) => s.setContract);
   const setStep = useDriverRegistrationStore((s) => s.setStep);
 
   const [scrolledToEnd, setScrolledToEnd] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(contractAcceptedStore);
-  const [dataAccepted, setDataAccepted] = useState(contractAcceptedStore);
+  const [dataAccepted, setDataAccepted] = useState(lgpdAcceptedStore);
 
   const [scrollViewHeight, setScrollViewHeight] = useState(0);
   const [contractHeight, setContractHeight] = useState(0);
@@ -74,11 +78,11 @@ export default function ContractScreen() {
     }
   }, [scrollViewHeight, contractHeight]);
 
-  const canContinue = !!contract && scrolledToEnd && termsAccepted && dataAccepted;
+  const canContinue = !!contract && !!termos && scrolledToEnd && termsAccepted && dataAccepted;
 
   const handleNext = () => {
     if (!contract || !canContinue) return;
-    setContract(contract.id, true);
+    setContract(contract.id, true, dataAccepted, aceitesDe(termos ?? []));
     setStep(STEP.MODALITY);
     navigation.navigate(Routes.DRIVER_REG_MODALITY);
   };
@@ -116,6 +120,7 @@ export default function ContractScreen() {
               onContentSizeChange={(_w, h) => setContractHeight(h)}
             >
               <Text style={styles.contractText}>{contract.description}</Text>
+              {!!termos?.length && <Text style={[styles.contractText, { marginTop: 18 }]}>{textoDosTermos(termos)}</Text>}
             </ScrollView>
             {!scrolledToEnd && <Text style={styles.scrollHint}>Role até o fim para continuar</Text>}
 

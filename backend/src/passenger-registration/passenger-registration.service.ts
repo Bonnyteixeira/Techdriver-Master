@@ -6,17 +6,22 @@ import { Role } from '../roles/roles.enum';
 import { Passageiro, PassageiroStatus } from '../passageiros/entities/passageiro.entity';
 import { PassengerEmergencyContact } from '../security/entities/passenger-emergency-contact.entity';
 import { PassengerPixKey } from '../security/entities/passenger-pix-key.entity';
-import { Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
+import { HOLDING_SLUG, Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
 import { hashPassword } from '../common/utils/password.util';
 import { isValidCpf, isAtLeast18 } from '../common/utils/cpf.util';
 import { AuthService } from '../auth/auth.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
-import { LgpdService } from '../lgpd/lgpd.service';
 import { ReferralsService } from '../referrals/referrals.service';
 import { UsersService } from '../users/users.service';
 import { RegisterPassengerDto } from './dto/register-passenger.dto';
+import { LegalTermsService } from '../legal-terms/legal-terms.service';
+import { TenantReadinessService } from '../tenants/tenant-readiness.service';
+import { PhoneVerificationService } from '../phone-verification/phone-verification.service';
+import { PhoneVerificationPurpose } from '../phone-verification/entities/phone-verification.entity';
+import { PublicoTermo } from '../legal-terms/entities/legal-term.entity';
 
-const CURRENT_TERMS_VERSION = '1.0';
+// Marketing é opt-in avulso (não é documento legal versionado).
+const MARKETING_OPT_IN_VERSION = 'opt-in';
 
 export interface PassengerRegistrationResult {
   access_token: string;
@@ -31,9 +36,11 @@ export class PassengerRegistrationService {
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly authService: AuthService,
     private readonly auditLogsService: AuditLogsService,
-    private readonly lgpdService: LgpdService,
     private readonly referralsService: ReferralsService,
     private readonly usersService: UsersService,
+    private readonly legalTermsService: LegalTermsService,
+    private readonly phoneVerificationService: PhoneVerificationService,
+    private readonly tenantReadiness: TenantReadinessService,
   ) {}
 
   async register(dto: RegisterPassengerDto, ip?: string): Promise<PassengerRegistrationResult> {
@@ -55,7 +62,18 @@ export class PassengerRegistrationService {
 
     const fullName = `${dto.name} ${dto.lastName}`.trim();
 
+    // RN-036 — só cadastra em operação pronta para atender passageiros.
+    await this.tenantReadiness.assertPronto(dto.tenantId, 'PASSAGEIRO');
+
+    // RN-040 — os documentos aceitos (booleans acima) precisam estar na
+    // versão VIGENTE servida pelo backend.
+    const mapaBool: Record<string, boolean> = {
+      TERMOS_USO: !!termosUso, POLITICA_PRIVACIDADE: !!politicaPrivacidade, LGPD: !!lgpd, REGRAS_USO: !!regrasUso,
+    };
+    const termosAceitos = (dto.termos ?? []).filter((t) => mapaBool[t.documentType] !== false);
+
     const { user, passageiro } = await this.dataSource.transaction(async (manager: EntityManager) => {
+      const termosVigentes = await this.legalTermsService.validarAceites(PublicoTermo.PASSAGEIRO, termosAceitos, manager);
       const userRepo = manager.getRepository(User);
       const passageiroRepo = manager.getRepository(Passageiro);
       const emergencyContactRepo = manager.getRepository(PassengerEmergencyContact);
@@ -84,7 +102,15 @@ export class PassengerRegistrationService {
       // novos usuários (nunca passou pela tela pública de Localização, que só
       // lista tenant ATIVO — ver GET /public/franchise-locations).
       const tenant = await tenantRepo.findOne({ where: { id: dto.tenantId, status: TenantStatus.ATIVO } });
-      if (!tenant) throw new NotFoundException('Operação inválida ou indisponível para autocadastro');
+      // F0-06 — a Holding (Matriz) não é operação de cadastro.
+      if (!tenant || tenant.slug === HOLDING_SLUG) throw new NotFoundException('Operação inválida ou indisponível para autocadastro');
+
+      // RN-038 / COMP-F0-02 — o passageiro nascia ATIVO sem verificação
+      // nenhuma. Agora o telefone precisa ter sido provado por OTP (token de
+      // uso único consumido nesta transação) e é único na operação.
+      await this.phoneVerificationService.consumir(manager, dto.phoneVerificationToken, {
+        tenantId: dto.tenantId, phone: dto.phone, purpose: PhoneVerificationPurpose.CADASTRO_PASSAGEIRO,
+      });
 
       const passwordHash = await hashPassword(dto.password);
       const savedUser = await userRepo.save(
@@ -95,7 +121,9 @@ export class PassengerRegistrationService {
           phone: dto.phone,
           passwordHash,
           role: Role.PASSENGER,
+          perfisApp: [Role.PASSENGER],
           status: UserStatus.ATIVO,
+          phoneVerifiedAt: new Date(),
           biometricEnabled: dto.biometricOptIn,
         }),
       );
@@ -168,6 +196,15 @@ export class PassengerRegistrationService {
         );
       }
 
+      // RN-040 — consentimentos na MESMA transação, com a versão vigente.
+      await this.legalTermsService.registrarAceites(manager, {
+        userId: savedUser.id, tenantId: dto.tenantId, ip,
+        termos: [
+          ...termosVigentes.map((t) => ({ documentType: t.documentType, versao: t.versao })),
+          ...(dto.consents.marketing ? [{ documentType: 'MARKETING', versao: MARKETING_OPT_IN_VERSION }] : []),
+        ],
+      });
+
       return { user: savedUser, passageiro: savedPassageiro };
     });
 
@@ -180,20 +217,12 @@ export class PassengerRegistrationService {
     const tokens = await this.authService.issueTokensForUser(user);
     void this.referralsService.registrarIndicacaoPassageiro(dto.referralCode, dto.tenantId, passageiro.id);
 
-    // BR-PASS-009 — um registro de consentimento por documento aceito, não um
-    // único blob. Marketing só entra se o passageiro de fato marcou (BR-PASS-010).
-    const acceptedDocs = [
-      dto.consents.termosUso && 'TERMOS_USO',
-      dto.consents.politicaPrivacidade && 'POLITICA_PRIVACIDADE',
-      dto.consents.lgpd && 'LGPD',
-      dto.consents.regrasUso && 'REGRAS_USO',
-      dto.consents.marketing && 'MARKETING',
-    ].filter((v): v is string => !!v);
-    for (const documentType of acceptedDocs) {
-      void this.lgpdService.recordConsent({
-        userId: user.id, tenantId: dto.tenantId, termVersion: CURRENT_TERMS_VERSION, ip, documentType,
-      });
-    }
+    // BR-PASS-009 — um registro por documento aceito (gravado na transação
+    // acima, RN-040). Aqui só a trilha de auditoria.
+    void this.auditLogsService.log({
+      tenantId: dto.tenantId, userId: user.id, action: 'CONSENT_RECORDED', resource: 'consent_records', resourceId: user.id, ip,
+      metadata: { origem: 'autocadastro_passageiro', documentos: termosAceitos, marketing: !!dto.consents.marketing },
+    });
 
     void this.auditLogsService.log({
       tenantId: dto.tenantId,

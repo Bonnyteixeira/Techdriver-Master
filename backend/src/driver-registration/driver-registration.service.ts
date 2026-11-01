@@ -3,14 +3,19 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { User, UserStatus } from '../users/entities/user.entity';
 import { Role } from '../roles/roles.enum';
-import { Motorista, MotoristaSatus } from '../motoristas/entities/motorista.entity';
+import { CnhCategoria, Motorista, MotoristaOrigem, MotoristaSatus } from '../motoristas/entities/motorista.entity';
+import { VeiculoFoto } from '../veiculos/entities/veiculo-foto.entity';
+import { POSICOES_FOTO_VEICULO } from '../veiculos/fotos-posicoes.config';
+import { StorageService } from '../storage/storage.service';
+import { StoredFile } from '../storage/storage-provider.interface';
+import { nomeArquivoSeguro, validarImagemDataUrl } from '../common/utils/imagem-segura.util';
 import { Veiculo, VeiculoCategoria, VeiculoStatus } from '../veiculos/entities/veiculo.entity';
 import { DriverDocument, DriverDocumentStatus } from '../motoristas/entities/driver-document.entity';
 import { DriverDocumentType } from '../motoristas/entities/driver-document-type.entity';
 import { ServiceCategory, VehicleType } from '../service-categories/entities/service-category.entity';
 import { DriverBillingPlan, BillingType } from '../billing-plans/entities/driver-billing-plan.entity';
 import { Contract, ContractStatus } from '../contracts/entities/contract.entity';
-import { Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
+import { HOLDING_SLUG, Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
 import { CustomService, CustomServiceDisponibilidade, CustomServiceStatus } from '../custom-services/entities/custom-service.entity';
 import { DriverServiceOption } from '../motoristas/entities/driver-service-option.entity';
 import { DriverPixKey, PixKeyType } from '../motoristas/entities/driver-pix-key.entity';
@@ -22,6 +27,12 @@ import { AuthService } from '../auth/auth.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { ReferralsService } from '../referrals/referrals.service';
 import { UsersService } from '../users/users.service';
+import { ConsentRecord } from '../lgpd/entities/consent-record.entity';
+import { LegalTermsService } from '../legal-terms/legal-terms.service';
+import { TenantReadinessService } from '../tenants/tenant-readiness.service';
+import { PhoneVerificationService } from '../phone-verification/phone-verification.service';
+import { PhoneVerificationPurpose } from '../phone-verification/entities/phone-verification.entity';
+import { PublicoTermo } from '../legal-terms/entities/legal-term.entity';
 import { RegisterDriverDto } from './dto/register-driver.dto';
 
 // Mapeamento de compatibilidade: ServiceCategory.vehicleType (catálogo dinâmico
@@ -40,6 +51,29 @@ const VEHICLE_TYPE_TO_CATEGORIA: Record<VehicleType, VeiculoCategoria> = {
 };
 
 const DRIVER_CONTRACT_TYPE = 'Contrato de Parceria';
+const AUTOCADASTRO_IMAGEM_MAX_BYTES = 3 * 1024 * 1024;
+
+// RN-039 — categoria da CNH compatível com o tipo de veículo da categoria
+// escolhida: moto exige A; carro/SUV/táxi/utilitário exige B ou superior;
+// van (transporte de passageiros acima de 8 lugares) exige D ou E.
+const CNH_POR_VEICULO: Partial<Record<VehicleType, CnhCategoria[]>> = {
+  [VehicleType.MOTO]: [CnhCategoria.A, CnhCategoria.AB],
+  [VehicleType.CARRO]: [CnhCategoria.B, CnhCategoria.AB, CnhCategoria.C, CnhCategoria.D, CnhCategoria.E],
+  [VehicleType.SUV]: [CnhCategoria.B, CnhCategoria.AB, CnhCategoria.C, CnhCategoria.D, CnhCategoria.E],
+  [VehicleType.TAXI]: [CnhCategoria.B, CnhCategoria.AB, CnhCategoria.C, CnhCategoria.D, CnhCategoria.E],
+  [VehicleType.UTILITARIO]: [CnhCategoria.B, CnhCategoria.AB, CnhCategoria.C, CnhCategoria.D, CnhCategoria.E],
+  [VehicleType.VAN]: [CnhCategoria.D, CnhCategoria.E],
+};
+
+export function assertCnhAutocadastro(cnhValidade: string, cnhCategoria: CnhCategoria, vehicleType: VehicleType): void {
+  const validade = new Date(`${String(cnhValidade).slice(0, 10)}T23:59:59`);
+  if (Number.isNaN(validade.getTime())) throw new BadRequestException('Validade da CNH inválida');
+  if (validade < new Date()) throw new BadRequestException('CNH vencida — renove a habilitação antes de se cadastrar');
+  const aceitas = CNH_POR_VEICULO[vehicleType];
+  if (aceitas && !aceitas.includes(cnhCategoria)) {
+    throw new BadRequestException(`A categoria ${cnhCategoria} da CNH não habilita o tipo de veículo escolhido (aceitas: ${aceitas.join(', ')})`);
+  }
+}
 
 export interface DriverRegistrationResult {
   access_token: string;
@@ -77,14 +111,25 @@ export class DriverRegistrationService {
     private readonly auditLogsService: AuditLogsService,
     private readonly referralsService: ReferralsService,
     private readonly usersService: UsersService,
+    private readonly legalTermsService: LegalTermsService,
+    private readonly phoneVerificationService: PhoneVerificationService,
+    private readonly tenantReadiness: TenantReadinessService,
+    private readonly storage: StorageService,
   ) {}
 
-  async getDefaultTenant(): Promise<Tenant | null> {
-    return this.dataSource.getRepository(Tenant).findOne({ where: { status: TenantStatus.ATIVO }, order: { createdAt: 'ASC' } });
+  // F0-04 — imagens do autocadastro passam pelo StorageService (local = data
+  // URL como antes; s3 = objeto no bucket), nunca mais base64 cru montado à
+  // mão. Valida o tipo real pelos bytes e o tamanho antes de subir.
+  private async subirImagem(dataUrlOuBase64: string, nome: string, folder: string): Promise<StoredFile> {
+    const dataUrl = /^data:/.test(dataUrlOuBase64) ? dataUrlOuBase64 : `data:image/jpeg;base64,${dataUrlOuBase64}`;
+    const img = await validarImagemDataUrl(dataUrl, AUTOCADASTRO_IMAGEM_MAX_BYTES);
+    return this.storage.upload({ dataUrl: img.dataUrl, fileName: nomeArquivoSeguro(undefined, `${nome}.${img.mime.split('/')[1]}`), mimeType: img.mime, folder });
   }
 
+  // F0-06 — a Holding (Matriz) nunca é operação de cadastro, mesmo ATIVA.
   async getTenantById(tenantId: string): Promise<Tenant | null> {
-    return this.dataSource.getRepository(Tenant).findOne({ where: { id: tenantId, status: TenantStatus.ATIVO } });
+    const tenant = await this.dataSource.getRepository(Tenant).findOne({ where: { id: tenantId, status: TenantStatus.ATIVO } });
+    return tenant && tenant.slug !== HOLDING_SLUG ? tenant : null;
   }
 
   async listDocumentTypes(tenantId: string): Promise<DriverDocumentType[]> {
@@ -164,10 +209,23 @@ export class DriverRegistrationService {
     };
   }
 
-  async register(dto: RegisterDriverDto, ip?: string): Promise<DriverRegistrationResult> {
+  // RN-075 / D8 — passageiro que vira motorista com a MESMA conta. Reaproveita
+  // todo o autocadastro (CNH, veículo, documentos, contrato, termos, prontidão);
+  // só não cria usuário novo: e-mail/tenant vêm da conta autenticada e o
+  // telefone já provado no cadastro de passageiro dispensa novo OTP.
+  async registerExistingAccount(userId: string, dto: Omit<RegisterDriverDto, 'email' | 'password' | 'tenantId' | 'phoneVerificationToken'> & { phoneVerificationToken?: string }, ip?: string): Promise<{ motorista: Motorista }> {
+    const conta = await this.dataSource.getRepository(User).findOne({ where: { id: userId } });
+    if (!conta || !conta.tenantId) throw new NotFoundException('Conta não encontrada');
+    if (conta.role !== Role.PASSENGER) throw new BadRequestException('Só uma conta de passageiro pode criar o perfil de motorista por aqui');
+    const { motorista } = await this.register({ ...dto, email: conta.email, password: '', tenantId: conta.tenantId } as RegisterDriverDto, ip, conta);
+    return { motorista };
+  }
+
+  async register(dto: RegisterDriverDto, ip?: string, contaExistente?: User): Promise<DriverRegistrationResult> {
     if (!isValidCpf(dto.cpf)) throw new BadRequestException('CPF inválido');
     if (!isAtLeast18(dto.birthDate)) throw new BadRequestException('É necessário ser maior de idade para se cadastrar como motorista');
     if (!dto.contractAccepted) throw new BadRequestException('É necessário aceitar o contrato de parceria');
+    if (!dto.lgpdAccepted) throw new BadRequestException('É necessário autorizar o tratamento dos dados pessoais (LGPD)');
     // Conta de recebimento obrigatória e utilizável pelo gateway de repasse
     // (saque automático) — chave Pix validada pelo tipo ANTES de criar qualquer coisa.
     let chavePix: { tipo: string; valor: string };
@@ -177,7 +235,42 @@ export class DriverRegistrationService {
       throw new BadRequestException((err as Error).message);
     }
 
-    const { user, motorista } = await this.dataSource.transaction(async (manager: EntityManager) => {
+    // F0-04 — posições de foto válidas e sem repetição, antes de subir qualquer coisa.
+    const posicoes = new Set(POSICOES_FOTO_VEICULO.map((p) => p.tipo));
+    const fotosVeiculo = dto.vehiclePhotos ?? [];
+    if (fotosVeiculo.some((f) => !posicoes.has(f.tipo)) || new Set(fotosVeiculo.map((f) => f.tipo)).size !== fotosVeiculo.length) {
+      throw new BadRequestException(`Posição de foto do veículo inválida ou repetida. Use: ${[...posicoes].join(', ')}.`);
+    }
+
+    // RN-036 — só autocadastra em operação pronta para receber motoristas
+    // (contrato, tipos de documento, modalidade, tarifa).
+    await this.tenantReadiness.assertPronto(dto.tenantId, 'MOTORISTA');
+
+    // F0-04 — sobe selfie e fotos do veículo ANTES da transação (storage é
+    // externo); se o cadastro falhar, os objetos enviados são apagados.
+    const enviados: StoredFile[] = [];
+    const pasta = `motoristas/${dto.tenantId}/autocadastro/${Date.now()}`;
+    let selfie: StoredFile | null = null;
+    const fotosSubidas: Array<{ tipo: string; stored: StoredFile; mime: string; tamanho: number }> = [];
+    try {
+      if (dto.selfieBase64) { selfie = await this.subirImagem(dto.selfieBase64, 'selfie', pasta); enviados.push(selfie); }
+      for (const f of fotosVeiculo) {
+        const img = await validarImagemDataUrl(f.dataUrl, AUTOCADASTRO_IMAGEM_MAX_BYTES);
+        const stored = await this.storage.upload({ dataUrl: img.dataUrl, fileName: nomeArquivoSeguro(undefined, `${f.tipo.toLowerCase()}.${img.mime.split('/')[1]}`), mimeType: img.mime, folder: `${pasta}/veiculo` });
+        enviados.push(stored);
+        fotosSubidas.push({ tipo: f.tipo, stored, mime: img.mime, tamanho: img.buffer.length });
+      }
+    } catch (e) {
+      await Promise.all(enviados.map((s) => this.storage.delete(s.provider, s.key).catch(() => undefined)));
+      throw e;
+    }
+    const principal = POSICOES_FOTO_VEICULO.find((p) => p.principal)?.tipo;
+
+    let resultado: { user: User; motorista: Motorista };
+    try {
+    resultado = await this.dataSource.transaction(async (manager: EntityManager) => {
+      // RN-040 — documentos legais do motorista na versão vigente.
+      const termosVigentes = await this.legalTermsService.validarAceites(PublicoTermo.MOTORISTA, dto.termos, manager);
       const userRepo = manager.getRepository(User);
       const veiculoRepo = manager.getRepository(Veiculo);
       const motoristaRepo = manager.getRepository(Motorista);
@@ -190,11 +283,17 @@ export class DriverRegistrationService {
       const customServiceRepo = manager.getRepository(CustomService);
       const driverServiceOptionRepo = manager.getRepository(DriverServiceOption);
 
-      if (await userRepo.findOne({ where: { email: dto.email } })) {
+      if (!contaExistente && await userRepo.findOne({ where: { email: dto.email } })) {
         throw new ConflictException('E-mail já cadastrado');
+      }
+      if (contaExistente && await motoristaRepo.findOne({ where: { userId: contaExistente.id } })) {
+        throw new ConflictException('Esta conta já tem perfil de motorista');
       }
       if (await motoristaRepo.findOne({ where: { cpf: dto.cpf.replace(/\D/g, '') } })) {
         throw new ConflictException('CPF já cadastrado');
+      }
+      if (await motoristaRepo.findOne({ where: { cnhNumber: dto.cnhNumero } })) {
+        throw new ConflictException('CNH já cadastrada');
       }
       // V-09 (hardening Veículos): identidade veicular única — o cadastro
       // administrativo (VeiculosService) já checava placa; o autocadastro não
@@ -216,10 +315,22 @@ export class DriverRegistrationService {
       // que a listagem pública de localização já aplica) — antes um payload
       // manipulado apontava pra tenant PENDENTE/suspenso/arquivado.
       const tenant = await tenantRepo.findOne({ where: { id: dto.tenantId, status: TenantStatus.ATIVO } });
-      if (!tenant) throw new NotFoundException('Operação inválida ou indisponível para autocadastro');
+      // F0-06 — a Holding não é operação de cadastro (payload manipulado).
+      if (!tenant || tenant.slug === HOLDING_SLUG) throw new NotFoundException('Operação inválida ou indisponível para autocadastro');
+
+      // RN-038 — telefone provado por OTP (uso único) e único na operação.
+      // Conta existente (RN-075) com o MESMO telefone já verificado não refaz o OTP.
+      const mesmoTelefoneVerificado = !!contaExistente?.phoneVerifiedAt
+        && String(contaExistente.phone ?? '').replace(/\D/g, '') === String(dto.phone ?? '').replace(/\D/g, '');
+      if (!mesmoTelefoneVerificado) {
+        await this.phoneVerificationService.consumir(manager, dto.phoneVerificationToken, {
+          tenantId: dto.tenantId, phone: dto.phone, purpose: PhoneVerificationPurpose.CADASTRO_MOTORISTA,
+        });
+      }
 
       const categoria = await categoriaRepo.findOne({ where: { id: dto.vehicle.serviceCategoryId, tenantId: dto.tenantId } });
       if (!categoria) throw new NotFoundException('Categoria de veículo inválida para esta operação');
+      assertCnhAutocadastro(dto.cnhValidade, dto.cnhCategoria, categoria.vehicleType);
 
       // Qualquer modalidade configurada pela franquia serve — não só o "Plano
       // Principal" (`active`). A escolha do motorista é gravada em
@@ -257,16 +368,26 @@ export class DriverRegistrationService {
         throw new BadRequestException(`Documentos obrigatórios pendentes: ${faltando.map((t) => t.nome).join(', ')}`);
       }
 
-      const passwordHash = await hashPassword(dto.password);
-      const savedUser = await userRepo.save(
+      const savedUser = contaExistente
+        ? await (async () => {
+          // RN-075 — mesma conta: só ganha o perfil DRIVER (papel ativo não muda).
+          await manager.query(
+            `UPDATE users SET perfis_app = (SELECT ARRAY(SELECT DISTINCT unnest(perfis_app || ARRAY['DRIVER', role::text]::varchar(20)[]))) WHERE id = $1`,
+            [contaExistente.id],
+          );
+          return contaExistente;
+        })()
+        : await userRepo.save(
         userRepo.create({
           tenantId: dto.tenantId,
           name: dto.name,
           email: dto.email,
           phone: dto.phone,
-          passwordHash,
+          passwordHash: await hashPassword(dto.password),
           role: Role.DRIVER,
+          perfisApp: [Role.DRIVER],
           status: UserStatus.ATIVO,
+          phoneVerifiedAt: new Date(),
         }),
       );
 
@@ -287,6 +408,10 @@ export class DriverRegistrationService {
           // Perfil (BR-PROF-001) mostraria o campo sempre vazio pra todo
           // motorista, mesmo quem preencheu no cadastro.
           sexo: dto.sexo,
+          // RN-039 — CNH coletada no autocadastro (exigida pela ativação).
+          cnhNumber: dto.cnhNumero,
+          cnhCategory: dto.cnhCategoria,
+          cnhExpiry: new Date(`${dto.cnhValidade.slice(0, 10)}T12:00:00Z`),
           zipCode: dto.zipCode,
           country: dto.country,
           address: dto.address,
@@ -296,7 +421,8 @@ export class DriverRegistrationService {
           city: dto.city ?? tenant.city,
           state: dto.state ?? tenant.state,
           status: MotoristaSatus.PENDENTE,
-          profilePhotoUrl: dto.selfieBase64 ? `data:image/jpeg;base64,${stripDataUriPrefix(dto.selfieBase64)}` : undefined,
+          origem: MotoristaOrigem.AUTOCADASTRO,
+          profilePhotoUrl: selfie?.url ?? undefined,
           pixKey: chavePix.valor,
           pixKeyType: dto.banking.pixKeyType,
           bank: dto.banking.bank,
@@ -328,10 +454,12 @@ export class DriverRegistrationService {
         holderName: dto.name.trim(), holderCpf: dto.cpf.replace(/\D/g, ''), isPrincipal: true,
       }));
 
-      await veiculoRepo.save(
+      const savedVeiculo = await veiculoRepo.save(
         veiculoRepo.create({
           tenantId: dto.tenantId,
           motoristaId: savedMotorista.id,
+          // F0-04 — foto principal (FRONTAL) do autocadastro.
+          fotoUrl: fotosSubidas.find((f) => f.tipo === principal)?.stored.url,
           placa: dto.vehicle.placa,
           marca: dto.vehicle.marca,
           modelo: dto.vehicle.modelo,
@@ -349,6 +477,15 @@ export class DriverRegistrationService {
           status: VeiculoStatus.INATIVO,
         }),
       );
+
+      // F0-04 — demais fotos do veículo na mesma tabela do painel (veiculo_fotos).
+      const fotoRepo = manager.getRepository(VeiculoFoto);
+      for (const f of fotosSubidas.filter((x) => x.tipo !== principal)) {
+        await fotoRepo.save(fotoRepo.create({
+          tenantId: dto.tenantId, veiculoId: savedVeiculo.id, tipo: f.tipo, nome: `${f.tipo.toLowerCase()}.${f.mime.split('/')[1]}`,
+          mime: f.mime, tamanho: f.tamanho, url: f.stored.url, storageKey: f.stored.key, provider: f.stored.provider, enviadoPor: savedUser.id,
+        }));
+      }
 
       for (const doc of dto.documents) {
         await documentoRepo.save(
@@ -374,14 +511,36 @@ export class DriverRegistrationService {
         );
       }
 
+      // P0-23 — consentimentos gravados NA MESMA transação do cadastro: não
+      // existe motorista autocadastrado sem o registro do aceite (antes nenhum
+      // era gravado). Um registro por documento aceito, como no passageiro
+      // (BR-PASS-009); o contrato guarda a versão do próprio contrato aceito.
+      const consentRepo = manager.getRepository(ConsentRecord);
+      await consentRepo.save(consentRepo.create({
+        userId: savedUser.id, tenantId: dto.tenantId, documentType: 'CONTRATO_PARCERIA',
+        termVersion: `${contrato.id}@v${contrato.version ?? 1}`, ip: ip ?? undefined, consentedAt: new Date(),
+      }));
+      // RN-040 — LGPD e demais documentos do motorista, na versão vigente.
+      await this.legalTermsService.registrarAceites(manager, {
+        userId: savedUser.id, tenantId: dto.tenantId, ip,
+        termos: termosVigentes.map((t) => ({ documentType: t.documentType, versao: t.versao })),
+      });
+
       return { user: savedUser, motorista: savedMotorista };
     });
+    } catch (e) {
+      await Promise.all(enviados.map((s) => this.storage.delete(s.provider, s.key).catch(() => undefined)));
+      throw e;
+    }
+    const { user, motorista } = resultado;
 
     // Efeitos colaterais não-transacionais (sessão + auditoria + Centro de
     // Indicações) — só depois do commit, mesmo raciocínio de
     // MasterService.onboardFranchise(). Código inválido/de outro tenant é
     // ignorado silenciosamente por registrarIndicacao — nunca bloqueia o cadastro.
-    const tokens = await this.authService.issueTokensForUser(user);
+    // Conta existente (RN-075) continua com a sessão atual; o app troca de
+    // perfil depois (POST /auth/profiles/switch).
+    const tokens = contaExistente ? { access_token: '', refresh_token: '' } : await this.authService.issueTokensForUser(user);
     void this.referralsService.registrarIndicacao(dto.referralCode, dto.tenantId, motorista.id);
     void this.auditLogsService.log({
       tenantId: dto.tenantId,
@@ -391,13 +550,12 @@ export class DriverRegistrationService {
       resourceId: motorista.id,
       metadata: { descricao: `Motorista ${motorista.name} concluiu o autocadastro pelo app` },
     });
+    void this.auditLogsService.log({
+      tenantId: dto.tenantId, userId: user.id, action: 'CONSENT_RECORDED', resource: 'consent_records', resourceId: user.id, ip,
+      metadata: { documentos: ['CONTRATO_PARCERIA', 'LGPD'], origem: 'autocadastro_motorista' },
+    });
 
     const safeUser = await this.usersService.findOne(user.id);
     return { ...tokens, user: safeUser, motorista };
   }
-}
-
-function stripDataUriPrefix(value: string): string {
-  const match = value.match(/^data:[^;]+;base64,(.*)$/s);
-  return match ? match[1] : value;
 }

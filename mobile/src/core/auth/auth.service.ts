@@ -1,7 +1,7 @@
 import { api } from '@core/api/axios';
 import { Endpoints } from '@core/api/endpoints';
 import { secureStorage } from '@core/storage/secureStore';
-import { AuthTokens, LoginPayload, AuthUser } from './auth.types';
+import { AuthTokens, LoginPayload, AuthUser, LoginStep } from './auth.types';
 
 export interface ChangePasswordPayload {
   currentPassword: string;
@@ -41,18 +41,55 @@ function normalizeUser(raw: any): AuthUser {
   return { ...raw, role: String(raw.role).toLowerCase() };
 }
 
+// P0-15 — POST /auth/login (e as rotas que continuam o login) nem sempre
+// devolvem a sessão: o backend pode pedir antes o código MFA
+// ({ mfaRequired, tempToken }), a configuração obrigatória do MFA
+// ({ mfaSetupRequired, tempToken }) ou a troca obrigatória de senha
+// ({ passwordChangeRequired, tempToken }). Antes o app lia `access_token`
+// direto e gravava `undefined` como token. Só grava sessão quando há tokens
+// de verdade; qualquer resposta sem tokens e sem etapa conhecida é erro.
+export async function resolveLoginResponse(raw: any): Promise<LoginStep> {
+  const data = raw ?? {};
+  if (data.passwordChangeRequired && data.tempToken) return { kind: 'password_change', tempToken: data.tempToken };
+  if (data.mfaRequired && data.tempToken) return { kind: 'mfa', tempToken: data.tempToken };
+  if (data.mfaSetupRequired && data.tempToken) return { kind: 'mfa_setup', tempToken: data.tempToken };
+  if (typeof data.access_token !== 'string' || !data.access_token || typeof data.refresh_token !== 'string' || !data.refresh_token || !data.user) {
+    throw new Error('login_resposta_invalida');
+  }
+  await secureStorage.setToken(data.access_token);
+  await secureStorage.setRefreshToken(data.refresh_token);
+  return { kind: 'session', user: normalizeUser(data.user) };
+}
+
 export const authService = {
-  async login(payload: LoginPayload): Promise<{ user: AuthUser; tokens: AuthTokens }> {
+  async login(payload: LoginPayload): Promise<LoginStep> {
     // Achado real em teste: o backend devolve { access_token, refresh_token,
     // user } direto em data.data (snake_case, plano) — não
     // { tokens: { accessToken, refreshToken } } como este código lia antes.
-    // Isso quebrava com um TypeError em TODO login, mascarado pelo catch
-    // genérico da LoginScreen como "e-mail ou senha incorretos".
     const { data } = await api.post('/auth/login', payload);
-    const { access_token, refresh_token, user } = data.data;
-    await secureStorage.setToken(access_token);
-    await secureStorage.setRefreshToken(refresh_token);
-    return { user: normalizeUser(user), tokens: { accessToken: access_token, refreshToken: refresh_token, expiresIn: 0 } };
+    return resolveLoginResponse(data?.data);
+  },
+
+  // Etapas intermediárias do login (P0-15) — cada uma troca o tempToken
+  // emitido pelo backend pela próxima etapa ou pela sessão final.
+  async validateMfa(tempToken: string, code: string): Promise<LoginStep> {
+    const { data } = await api.post(Endpoints.AUTH_MFA_VALIDATE, { tempToken, code });
+    return resolveLoginResponse(data?.data);
+  },
+
+  async startMfaSetup(tempToken: string): Promise<MfaSetupData> {
+    const { data } = await api.post(Endpoints.AUTH_MFA_SETUP_TOKEN, { tempToken });
+    return data.data;
+  },
+
+  async completeMfaSetup(tempToken: string, code: string): Promise<LoginStep> {
+    const { data } = await api.post(Endpoints.AUTH_MFA_VERIFY_SETUP_TOKEN, { tempToken, code });
+    return resolveLoginResponse(data?.data);
+  },
+
+  async completePasswordChange(tempToken: string, newPassword: string, confirmPassword: string): Promise<LoginStep> {
+    const { data } = await api.post(Endpoints.AUTH_COMPLETE_PASSWORD_CHANGE, { tempToken, newPassword, confirmPassword });
+    return resolveLoginResponse(data?.data);
   },
 
   async logout(): Promise<void> {

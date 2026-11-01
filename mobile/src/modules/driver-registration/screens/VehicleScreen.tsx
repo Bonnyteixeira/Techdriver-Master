@@ -15,6 +15,8 @@ import { useTenantId } from '../hooks/useTenantId';
 import { validateVehicle } from '../validations/driverRegistration.schema';
 import { VEHICLE_COLORS } from '../services/vehicleCatalog.service';
 import { STEP, TOTAL_REGISTRATION_STEPS } from '../constants/steps';
+import { useImagePicker } from '../hooks/useImagePicker';
+import { POSICOES_FOTO_VEICULO } from '../constants/vehiclePhotos';
 
 function createStyles(c: ThemeColors, theme: ThemeMode) {
   const textColor = theme === 'gold' ? c.authText : c.text;
@@ -46,6 +48,9 @@ export default function VehicleScreen() {
   const vehicle = useDriverRegistrationStore((s) => s.vehicle);
   const setVehicle = useDriverRegistrationStore((s) => s.setVehicle);
   const setStep = useDriverRegistrationStore((s) => s.setStep);
+  const vehiclePhotos = useDriverRegistrationStore((s) => s.vehiclePhotos);
+  const setVehiclePhoto = useDriverRegistrationStore((s) => s.setVehiclePhoto);
+  const { pick, picking } = useImagePicker({ variant: 'document' });
 
   const [form, setForm] = useState(vehicle);
   const [brandCode, setBrandCode] = useState<string | null>(null);
@@ -150,6 +155,21 @@ export default function VehicleScreen() {
               Nenhuma categoria disponível para sua cidade. Entre em contato com o suporte da operação.
             </Text>
           )}
+
+          {/* F0-04 — fotos do veículo (opcional; a franquia confere na análise). */}
+          <Text style={[styles.section, { marginTop: 8 }]}>Fotos do veículo (opcional)</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+            {POSICOES_FOTO_VEICULO.map((p) => {
+              const tem = !!vehiclePhotos[p.tipo];
+              return (
+                <TouchableOpacity key={p.tipo} disabled={picking}
+                  onPress={async () => { if (tem) { setVehiclePhoto(p.tipo, null); return; } const uri = await pick('camera'); if (uri) setVehiclePhoto(p.tipo, uri); }}
+                  style={{ paddingVertical: 8, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1.5, borderColor: tem ? colors.turquoise : colors.authBorder }}>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: tem ? colors.turquoise : colors.authTextSecondary }}>{tem ? `✓ ${p.rotulo}` : `+ ${p.rotulo}`}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
 
           <TouchableOpacity style={styles.btnPrimary} onPress={handleNext} activeOpacity={0.85}>
             <Text style={styles.btnText}>Continuar  →</Text>

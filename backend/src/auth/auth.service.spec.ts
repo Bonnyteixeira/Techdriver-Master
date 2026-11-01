@@ -14,6 +14,10 @@ import { SiemService } from '../siem/siem.service';
 import { SettingsService } from '../settings/settings.service';
 import { Role } from '../roles/roles.enum';
 import { TenantStatus } from '../tenants/entities/tenant.entity';
+import { TenantReadinessService } from '../tenants/tenant-readiness.service';
+import { ConflictException } from '@nestjs/common';
+
+const mockReadiness = { assertPronto: jest.fn() };
 
 const PASSWORD = 'Password@123';
 const PASSWORD_HASH = bcrypt.hashSync(PASSWORD, 10);
@@ -104,6 +108,7 @@ describe('AuthService', () => {
         { provide: SiemService, useValue: mockSiemService },
         { provide: LoginThrottleService, useValue: mockLoginThrottle },
         { provide: SettingsService, useValue: mockSettingsService },
+        { provide: TenantReadinessService, useValue: mockReadiness },
       ],
     }).compile();
 
@@ -203,6 +208,34 @@ describe('AuthService', () => {
 
       await service.login(userGlobal);
       expect(mockTenantsService.findOne).not.toHaveBeenCalled();
+    });
+  });
+
+  // RN-036 — app (DRIVER/PASSENGER) só entra em operação pronta para produção.
+  describe('login — prontidão do tenant (RN-036)', () => {
+    beforeEach(() => mockTenantsService.findOne.mockResolvedValue({ id: 'tenant-1', status: TenantStatus.ATIVO }));
+
+    it('PASSENGER em tenant não pronto → 409 TENANT_NOT_PRODUCTION_READY e nenhum token', async () => {
+      const passageiro = { ...mockUser, role: Role.PASSENGER, tenantId: 'tenant-1' };
+      mockReadiness.assertPronto.mockRejectedValueOnce(new ConflictException({ code: 'TENANT_NOT_PRODUCTION_READY', message: 'x' }));
+      await expect(service.login(passageiro)).rejects.toThrow(ConflictException);
+      expect(mockReadiness.assertPronto).toHaveBeenCalledWith('tenant-1', 'PASSAGEIRO');
+      expect(mockUsersService.updateRefreshToken).not.toHaveBeenCalled();
+    });
+
+    it('DRIVER é avaliado pelo público MOTORISTA', async () => {
+      const motorista = { ...mockUser, role: Role.DRIVER, tenantId: 'tenant-1' };
+      mockUsersService.findOne.mockResolvedValue(motorista);
+      mockReadiness.assertPronto.mockResolvedValueOnce(undefined);
+      await service.login(motorista);
+      expect(mockReadiness.assertPronto).toHaveBeenCalledWith('tenant-1', 'MOTORISTA');
+    });
+
+    it('admin da franquia (painel) não passa pela prontidão — é quem configura', async () => {
+      const admin = { ...mockUser, role: Role.TENANT_ADMIN, tenantId: 'tenant-1' };
+      mockUsersService.findOne.mockResolvedValue(admin);
+      await service.login(admin);
+      expect(mockReadiness.assertPronto).not.toHaveBeenCalled();
     });
   });
 

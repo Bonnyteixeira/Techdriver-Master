@@ -18,22 +18,22 @@ export interface RegisterDriverPayload {
   address: AddressData;
   selfieUri: string | null;
   vehicle: VehicleData;
+  vehiclePhotos?: Record<string, string>;
   documents: Record<string, { uri: string; nome: string }>;
   selectedServiceOptions: string[];
   banking: BankingData;
   password: string;
   contractId: string;
   contractAccepted: boolean;
+  lgpdAccepted: boolean;
+  termos: Array<{ documentType: string; versao: string }>;
+  // RN-038 — token de telefone verificado (PhoneOtpScreen).
+  phoneVerificationToken: string;
   billingPlanId: string;
   referralCode?: string;
 }
 
 export const driverRegistrationService = {
-  async fetchDefaultTenant(): Promise<{ id: string; name: string }> {
-    const { data } = await api.get(Endpoints.TENANT_PUBLIC_DEFAULT);
-    return data.data;
-  },
-
   async fetchDocumentTypes(tenantId: string): Promise<DriverDocumentTypeDto[]> {
     const { data } = await api.get(Endpoints.DRIVER_REGISTRATION_DOCUMENT_TYPES, { params: { tenantId } });
     return data.data;
@@ -63,7 +63,32 @@ export const driverRegistrationService = {
     return data.data;
   },
 
+  // RN-075 — mesma conta de passageiro (autenticada): sem e-mail/senha/tenant,
+  // que o backend tira da conta. Não troca a sessão.
+  async registerExistingAccount(payload: RegisterDriverPayload) {
+    const body = await montarCorpo(payload);
+    delete (body as any).email; delete (body as any).password; delete (body as any).tenantId;
+    if (!body.phoneVerificationToken) delete (body as any).phoneVerificationToken;
+    const { data } = await api.post(Endpoints.DRIVER_REGISTER_EXISTING, body);
+    return data.data as { motorista: { status: string } };
+  },
+
   async register(payload: RegisterDriverPayload) {
+    const body = await montarCorpo(payload);
+    const { data } = await api.post(Endpoints.DRIVER_REGISTER, body);
+    const result = data.data as { access_token: string; refresh_token: string; user: unknown; motorista: unknown };
+
+    // Login automático — o cadastro já retorna sessão válida, sem precisar
+    // passar pela tela de Login nem pelo hack devHomeRole.
+    await secureStorage.setToken(result.access_token);
+    await secureStorage.setRefreshToken(result.refresh_token);
+
+    return result;
+  },
+};
+
+async function montarCorpo(payload: RegisterDriverPayload) {
+  {
     const documents = await Promise.all(
       Object.entries(payload.documents).map(async ([tipoDocumentoId, doc]) => ({
         tipoDocumentoId,
@@ -80,6 +105,9 @@ export const driverRegistrationService = {
       cpf: payload.personal.cpf,
       birthDate: birthDateToIso(payload.personal.birthDate),
       sexo: payload.personal.sexo as Sexo,
+      cnhNumero: payload.personal.cnhNumero.replace(/\D/g, ''),
+      cnhCategoria: payload.personal.cnhCategoria,
+      cnhValidade: birthDateToIso(payload.personal.cnhValidade),
       zipCode: payload.address.zipCode || undefined,
       country: payload.address.country || undefined,
       address: payload.address.address || undefined,
@@ -98,6 +126,10 @@ export const driverRegistrationService = {
         serviceCategoryId: payload.vehicle.serviceCategoryId,
       },
       documents,
+      // F0-04 — fotos do veículo como data URL (o backend confere os bytes).
+      vehiclePhotos: await Promise.all(Object.entries(payload.vehiclePhotos ?? {}).map(async ([tipo, uri]) => ({
+        tipo, dataUrl: `data:image/jpeg;base64,${await fileToBase64(uri)}`,
+      }))),
       selectedServiceOptions: payload.selectedServiceOptions,
       banking: {
         bank: payload.banking.bank,
@@ -110,18 +142,13 @@ export const driverRegistrationService = {
       password: payload.password,
       contractId: payload.contractId,
       contractAccepted: payload.contractAccepted,
+      lgpdAccepted: payload.lgpdAccepted,
+      termos: payload.termos,
+      phoneVerificationToken: payload.phoneVerificationToken,
       billingPlanId: payload.billingPlanId,
       referralCode: payload.referralCode?.trim() ? payload.referralCode.trim().toUpperCase() : undefined,
     };
 
-    const { data } = await api.post(Endpoints.DRIVER_REGISTER, body);
-    const result = data.data as { access_token: string; refresh_token: string; user: unknown; motorista: unknown };
-
-    // Login automático — o cadastro já retorna sessão válida, sem precisar
-    // passar pela tela de Login nem pelo hack devHomeRole.
-    await secureStorage.setToken(result.access_token);
-    await secureStorage.setRefreshToken(result.refresh_token);
-
-    return result;
-  },
-};
+    return body;
+  }
+}

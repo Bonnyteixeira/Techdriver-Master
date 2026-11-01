@@ -1,10 +1,12 @@
 import { Type } from 'class-transformer';
 import {
-  IsArray, IsBoolean, IsDateString, IsEmail, IsEnum, IsInt, IsNotEmpty,
+  ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsEmail, IsEnum, IsInt, IsNotEmpty,
   IsOptional, IsString, IsUUID, Matches, MinLength, ValidateNested,
 } from 'class-validator';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { IsSafeFileBase64 } from '../../common/validators/safe-file-base64.validator';
+import { CnhCategoria } from '../../motoristas/entities/motorista.entity';
+import { AceiteTermoDto } from '../../legal-terms/dto/legal-terms.dto';
 
 // Wizard de autocadastro do motorista (app mobile) — corpo único de
 // POST /drivers/register, submetido no fim da Etapa 09 (Modalidade
@@ -42,6 +44,13 @@ export class RegisterDriverVehicleDto {
   serviceCategoryId: string;
 }
 
+// F0-04 — fotos do veículo no autocadastro (opcional). Posições = as da
+// plataforma (veiculos/fotos-posicoes.config.ts); FRONTAL é a principal.
+export class RegisterDriverVehiclePhotoDto {
+  @ApiProperty({ example: 'FRONTAL' }) @Matches(/^[A-Z][A-Z0-9_]{1,19}$/) tipo: string;
+  @ApiProperty({ description: 'data:image/...;base64,...' }) @IsString() dataUrl: string;
+}
+
 export class RegisterDriverDocumentDto {
   @ApiProperty({ description: 'DriverDocumentType.id' }) @IsUUID() tipoDocumentoId: string;
   @ApiProperty() @IsNotEmpty() @IsString() arquivoNome: string;
@@ -64,10 +73,27 @@ export class RegisterDriverDto {
   @ApiProperty() @IsNotEmpty() @MinLength(3) @IsString() name: string;
   @ApiProperty() @IsEmail() email: string;
   @ApiProperty() @IsNotEmpty() @IsString() phone: string;
+
+  // RN-038 — token devolvido por POST /public/phone-verification/verify
+  // (telefone provado por OTP; uso único, consumido na transação do cadastro).
+  @ApiProperty({ description: 'Token de telefone verificado (POST /public/phone-verification/verify)' })
+  @IsNotEmpty() @IsString() phoneVerificationToken: string;
   // Checksum real validado em DriverRegistrationService (isValidCpf) — aqui só a forma.
   @ApiProperty() @IsNotEmpty() @IsString() cpf: string;
   @ApiProperty() @IsDateString() birthDate: string;
   @ApiProperty({ enum: Sexo }) @IsEnum(Sexo) sexo: Sexo;
+
+  // RN-039 — CNH obrigatória no autocadastro. assertDriverEligibility exige
+  // CNH para ativar o motorista, mas o wizard nunca a coletava: todo
+  // autocadastro ficava travado em PENDENTE até a franquia digitar a CNH.
+  // Formato aqui; validade (não vencida) e categoria × veículo no service.
+  @ApiProperty({ description: 'Número de registro da CNH (11 dígitos)' })
+  @Matches(/^\d{11}$/, { message: 'Número da CNH deve ter 11 dígitos' })
+  cnhNumero: string;
+
+  @ApiProperty({ enum: CnhCategoria }) @IsEnum(CnhCategoria, { message: 'Categoria da CNH inválida' }) cnhCategoria: CnhCategoria;
+
+  @ApiProperty({ description: 'Validade da CNH (YYYY-MM-DD)' }) @IsDateString({}, { message: 'Validade da CNH inválida' }) cnhValidade: string;
 
   // Endereço (Etapa de Endereço) — opcional, nenhum campo bloqueia o
   // cadastro (mesmo raciocínio de RegisterPassengerDto/BR-PASS-002).
@@ -92,6 +118,10 @@ export class RegisterDriverDto {
   @ApiProperty({ type: [RegisterDriverDocumentDto] })
   @IsArray() @ValidateNested({ each: true }) @Type(() => RegisterDriverDocumentDto)
   documents: RegisterDriverDocumentDto[];
+
+  @ApiPropertyOptional({ type: [RegisterDriverVehiclePhotoDto] })
+  @IsOptional() @IsArray() @ArrayMaxSize(6) @ValidateNested({ each: true }) @Type(() => RegisterDriverVehiclePhotoDto)
+  vehiclePhotos?: RegisterDriverVehiclePhotoDto[];
 
   // ─── Etapa 05 — Serviços Personalizados (opcional) ──────────────────────
   // CustomService.id (backend/src/custom-services) — catálogo 100% dinâmico
@@ -124,6 +154,18 @@ export class RegisterDriverDto {
 
   @ApiProperty() @IsBoolean() contractAccepted: boolean;
 
+  // P0-23 — "Autorizo o tratamento dos meus dados conforme a LGPD" (mesma
+  // tela do contrato). Antes o app coletava o aceite e nunca o enviava: o
+  // autocadastro do motorista criava a conta sem nenhum registro de
+  // consentimento (só o cadastro pelo admin gravava). Obrigatório e `true`.
+  @ApiProperty({ description: 'Aceite do tratamento de dados (LGPD) — obrigatório' }) @IsBoolean() lgpdAccepted: boolean;
+
+  // RN-040 — versões dos documentos legais do motorista exibidos no app
+  // (GET /public/legal-terms?publico=MOTORISTA). Versão defasada → 409.
+  @ApiProperty({ type: [AceiteTermoDto] })
+  @IsArray() @ValidateNested({ each: true }) @Type(() => AceiteTermoDto)
+  termos: AceiteTermoDto[];
+
   // ─── Etapa 09 — Modalidade operacional ───────────────────────────────────
   @ApiProperty({ description: 'DriverBillingPlan.id — uma das modalidades habilitadas retornadas por GET /drivers/registration/billing-modalities' })
   @IsUUID()
@@ -135,4 +177,11 @@ export class RegisterDriverDto {
   // cadastro (ver DriverRegistrationService.register).
   @ApiPropertyOptional({ description: 'Código de indicação de outro motorista (Centro de Indicações), se o cadastro veio de um convite' })
   @IsOptional() @IsString() referralCode?: string;
+}
+
+// RN-075 / D8 — mesmo corpo do autocadastro, sem e-mail/senha/tenant (vêm da
+// conta de passageiro autenticada). O token de OTP só é exigido se o
+// telefone informado for diferente do já verificado na conta.
+export class RegisterDriverExistingAccountDto extends OmitType(RegisterDriverDto, ['email', 'password', 'tenantId', 'phoneVerificationToken'] as const) {
+  @ApiPropertyOptional() @IsOptional() @IsString() phoneVerificationToken?: string;
 }

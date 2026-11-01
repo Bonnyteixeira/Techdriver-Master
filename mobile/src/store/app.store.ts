@@ -11,6 +11,10 @@ type AppState = {
   pendingRole: 'passenger' | 'driver' | null;
   language: 'pt' | 'en' | 'es';
   isOnline: boolean;
+  // P0-16 / RN-037 — resultado de GET /motoristas/me/account-status nesta
+  // sessão: null = ainda não consultado; false = conta não ATIVA (app fica
+  // na tela DRIVER_ACCOUNT_STATUS, sem Online nem ofertas). Nunca persistido.
+  driverOperational: boolean | null;
   devHomeRole: 'passenger' | 'driver' | null;
   // Seleção feita na CountryScreen (onboarding) — a cidade só pode ser uma
   // com franquia ATIVO (GET /public/franchise-locations); detecção por GPS
@@ -32,6 +36,7 @@ type AppState = {
   setPendingRole: (role: 'passenger' | 'driver' | null) => void;
   setLanguage: (lang: 'pt' | 'en' | 'es') => void;
   setIsOnline: (online: boolean) => void;
+  setDriverOperational: (operational: boolean | null) => void;
   setDevHomeRole: (role: 'passenger' | 'driver' | null) => void;
   setLocation: (location: { country: string; state: string; city: string }) => void;
   setTenantId: (tenantId: string | null) => void;
@@ -47,7 +52,9 @@ export const useAppStore = create<AppState>()(
       onboardingDone: false,
       pendingRole: null,
       language: 'pt',
-      isOnline: true,
+      // P0-16 — nasce OFFLINE: o estado real vem do servidor (motoristas/me).
+      isOnline: false,
+      driverOperational: null,
       devHomeRole: null,
       country: '',
       state: '',
@@ -58,6 +65,7 @@ export const useAppStore = create<AppState>()(
       setPendingRole: (pendingRole) => set({ pendingRole }),
       setLanguage: (language) => set({ language }),
       setIsOnline: (isOnline) => set({ isOnline }),
+      setDriverOperational: (driverOperational) => set({ driverOperational }),
       setDevHomeRole: (devHomeRole) => set({ devHomeRole }),
       setLocation: (location) => set(location),
       setTenantId: (tenantId) => set({ tenantId }),

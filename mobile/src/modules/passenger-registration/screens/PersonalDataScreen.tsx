@@ -7,6 +7,7 @@ import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { maskCPF, maskPhone, maskDate } from '@shared/utils/masks';
 import { Routes } from '@navigation/routes';
+import { telefoneJaVerificado } from '@modules/shared/phone-otp/phoneOtp';
 import { usePassengerRegistrationStore } from '../passengerRegistration.store';
 import { validatePersonalData } from '../validations/passengerRegistration.schema';
 import { STEP, TOTAL_REGISTRATION_STEPS } from '../constants/steps';
@@ -48,7 +49,9 @@ export default function PersonalDataScreen() {
     const errs = validatePersonalData(form);
     if (Object.keys(errs).length) { setErrors(errs); return; }
     setPersonal(form);
-    navigation.navigate(Routes.PASSENGER_REG_ADDRESS);
+    // RN-038 — telefone precisa ser confirmado por SMS (uma vez por número).
+    if (telefoneJaVerificado(form.phone)) navigation.navigate(Routes.PASSENGER_REG_ADDRESS);
+    else navigation.navigate(Routes.PASSENGER_REG_PHONE_OTP, { phone: form.phone, purpose: 'CADASTRO_PASSAGEIRO', next: Routes.PASSENGER_REG_ADDRESS });
   };
 
   return (

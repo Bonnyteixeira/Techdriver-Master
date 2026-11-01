@@ -111,6 +111,16 @@ export class MotoristasController {
     return { success: true, data };
   }
 
+  // P0-16 / TELA-05 — situação da conta (status, motivo, pendências). Rota
+  // fixa: vem antes de GET ':id'.
+  @Get('me/account-status')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Situação da conta do motorista logado — só ATIVO entra no modo operacional (RN-037)' })
+  async getMyAccountStatus(@CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.motoService.getAccountStatus(user.sub);
+    return { success: true, data };
+  }
+
   // Mesmo motivo do getMe acima — rota de UM segmento fixo, precisa vir
   // ANTES de GET ':id'/':id/servicos-personalizados' no registro.
   @Get('me/servicos-personalizados')

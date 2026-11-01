@@ -1,10 +1,15 @@
 import { ContextoRlsDaRota } from '../common/rls/rls.interceptor';
-import { Body, Controller, Get, NotFoundException, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, NotFoundException, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiTags, ApiOperation, ApiQuery } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { DriverRegistrationService } from './driver-registration.service';
-import { RegisterDriverDto } from './dto/register-driver.dto';
+import { RegisterDriverDto, RegisterDriverExistingAccountDto } from './dto/register-driver.dto';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { Roles } from '../common/decorators/roles.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Role } from '../roles/roles.enum';
 
 // Controller PÚBLICO (sem JwtAuthGuard/RolesGuard) — deliberado: um motorista
 // se autocadastrando ainda não tem conta, então tudo aqui roda sem sessão.
@@ -18,17 +23,21 @@ import { RegisterDriverDto } from './dto/register-driver.dto';
 export class DriverRegistrationController {
   constructor(private readonly svc: DriverRegistrationService) {}
 
+  // F0-06 — o fallback "1º tenant ATIVO" foi removido: podia ser a Holding
+  // (Matriz, ATIVA e sem operação) e cadastrar passageiros/motoristas numa
+  // operação que não é a cidade deles. O tenant SEMPRE vem da tela de
+  // Localização (GET /public/franchise-locations); sem ele → 400.
   @Get('tenants/public/default')
-  @ApiQuery({ name: 'tenantId', required: false, description: 'Quando informado (tenant já resolvido pela tela de Localização), devolve ESTE tenant em vez do 1º ATIVO' })
-  @ApiOperation({ summary: 'Ponte temporária: 1º tenant ATIVO (ou o tenantId informado), até toda tela de cadastro consumir só a Localização' })
-  async defaultTenant(@Query('tenantId') tenantId?: string) {
+  @ApiQuery({ name: 'tenantId', required: true, description: 'Tenant já resolvido pela tela de Localização' })
+  @ApiOperation({ summary: 'Dados públicos (id/nome/métodos de pagamento) da operação escolhida na Localização' })
+  async defaultTenant(@Query('tenantId', ParseUUIDPipe) tenantId: string) {
     // O wizard de passageiro (Etapa 05 — Métodos de Pagamento) reusa este
     // mesmo endpoint pra ler enabledPaymentMethods, mas precisa do tenant
     // REAL já resolvido pela Localização (@store/app.store tenantId) — nunca
     // do "1º ATIVO" quando esse já existe, senão mostraria métodos de
     // pagamento de uma franquia errada.
-    const tenant = tenantId ? await this.svc.getTenantById(tenantId) : await this.svc.getDefaultTenant();
-    if (!tenant) throw new NotFoundException('Nenhuma operação ativa encontrada');
+    const tenant = await this.svc.getTenantById(tenantId);
+    if (!tenant) throw new NotFoundException('Operação indisponível para cadastro');
     return { success: true, data: { id: tenant.id, name: tenant.name, enabledPaymentMethods: tenant.enabledPaymentMethods } };
   }
 
@@ -79,5 +88,23 @@ export class DriverRegistrationController {
   async register(@Body() dto: RegisterDriverDto, @Req() req: Request) {
     const data = await this.svc.register(dto, req.ip);
     return { success: true, message: 'Cadastro enviado com sucesso', data };
+  }
+}
+
+// RN-075 / D8 — passageiro autenticado vira motorista com a MESMA conta
+// (sem criar usuário novo). Sempre pelo `sub` do JWT; tenant da conta.
+@ApiTags('Autocadastro de Motorista (app mobile)')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Controller('drivers/register')
+export class DriverRegistrationExistingAccountController {
+  constructor(private readonly svc: DriverRegistrationService) {}
+
+  @Post('existing-account')
+  @Roles(Role.PASSENGER)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @ApiOperation({ summary: 'RN-075 — cria o perfil de motorista na conta de passageiro autenticada' })
+  async registerExisting(@CurrentUser('sub') userId: string, @Body() dto: RegisterDriverExistingAccountDto, @Req() req: Request) {
+    const data = await this.svc.registerExistingAccount(userId, dto, req.ip);
+    return { success: true, message: 'Cadastro de motorista enviado para análise', data };
   }
 }

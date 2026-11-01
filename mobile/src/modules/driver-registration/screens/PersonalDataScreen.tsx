@@ -7,9 +7,14 @@ import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { maskCPF, maskPhone, maskDate } from '@shared/utils/masks';
 import { Routes } from '@navigation/routes';
+import { soDigitos, telefoneJaVerificado } from '@modules/shared/phone-otp/phoneOtp';
+import { useAuth } from '@core/auth/AuthContext';
+import { isContaExistente } from '@modules/shared/profiles/profiles.service';
 import { useDriverRegistrationStore } from '../driverRegistration.store';
 import { validatePersonalData } from '../validations/driverRegistration.schema';
-import { Sexo } from '../types/driverRegistration.types';
+import { CnhCategoria, Sexo } from '../types/driverRegistration.types';
+
+const CNH_CATEGORIAS: CnhCategoria[] = ['A', 'B', 'AB', 'C', 'D', 'E'];
 import { STEP, TOTAL_REGISTRATION_STEPS } from '../constants/steps';
 
 const SEXO_OPTIONS: { value: Sexo; label: string }[] = [
@@ -58,7 +63,9 @@ export default function PersonalDataScreen() {
   const setPersonal = useDriverRegistrationStore((s) => s.setPersonal);
   const setStep = useDriverRegistrationStore((s) => s.setStep);
 
-  const [form, setForm] = useState(personal);
+  const { user } = useAuth();
+  // RN-075 — cadastro de motorista da conta de passageiro: e-mail é o da conta.
+  const [form, setForm] = useState(isContaExistente(user) ? { ...personal, email: personal.email || user?.email || '', phone: personal.phone || user?.phone || '' } : personal);
   const [errors, setErrors] = useState<Partial<Record<string, string>>>({});
 
   const update = (field: keyof typeof form, value: string) => setForm((f) => ({ ...f, [field]: value }));
@@ -68,7 +75,11 @@ export default function PersonalDataScreen() {
     if (Object.keys(errs).length) { setErrors(errs); return; }
     setPersonal(form);
     setStep(STEP.ADDRESS);
-    navigation.navigate(Routes.DRIVER_REG_ADDRESS);
+    // RN-038 — telefone precisa ser confirmado por SMS (uma vez por número).
+    // RN-075 — conta existente com o mesmo telefone já verificado não refaz o OTP.
+    const mesmoTelefoneDaConta = isContaExistente(user) && soDigitos(user?.phone ?? '') === soDigitos(form.phone);
+    if (mesmoTelefoneDaConta || telefoneJaVerificado(form.phone)) navigation.navigate(Routes.DRIVER_REG_ADDRESS);
+    else navigation.navigate(Routes.DRIVER_REG_PHONE_OTP, { phone: form.phone, purpose: 'CADASTRO_MOTORISTA', next: Routes.DRIVER_REG_ADDRESS });
   };
 
   return (
@@ -133,6 +144,30 @@ export default function PersonalDataScreen() {
             })}
           </View>
           {errors.sexo && <Text style={styles.errorText}>{errors.sexo}</Text>}
+
+          {/* RN-039 — CNH obrigatória (a ativação do motorista exige). */}
+          <Text style={styles.section}>Habilitação (CNH)</Text>
+          <Input dark label="Número de registro da CNH" value={form.cnhNumero}
+            onChangeText={(v) => update('cnhNumero', v.replace(/\D/g, '').slice(0, 11))}
+            keyboardType="numeric" maxLength={11}
+            placeholder="00000000000" error={errors.cnhNumero} />
+          <Text style={styles.label}>Categoria</Text>
+          <View style={styles.sexoRow}>
+            {CNH_CATEGORIAS.map((cat) => {
+              const active = form.cnhCategoria === cat;
+              return (
+                <TouchableOpacity key={cat} style={[styles.chip, { flex: 1 }, active && styles.chipActive]}
+                  onPress={() => setForm((f) => ({ ...f, cnhCategoria: cat }))} activeOpacity={0.8}>
+                  <Text style={[styles.chipText, active && styles.chipTextActive]}>{cat}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          {errors.cnhCategoria && <Text style={styles.errorText}>{errors.cnhCategoria}</Text>}
+          <Input dark label="Validade da CNH" value={form.cnhValidade}
+            onChangeText={(v) => update('cnhValidade', maskDate(v))}
+            keyboardType="numeric" maxLength={10}
+            placeholder="dd/mm/aaaa" error={errors.cnhValidade} />
 
           <TouchableOpacity style={styles.btnPrimary} onPress={handleNext} activeOpacity={0.85}>
             <Text style={styles.btnText}>Continuar  →</Text>

@@ -16,6 +16,26 @@ export const Endpoints = {
   AUTH_MFA_VERIFY_SETUP: '/auth/mfa/verify-setup',
   AUTH_MFA_DISABLE: '/auth/mfa/disable',
   AUTH_VERIFY_PASSWORD: '/auth/verify-password',
+  // P0-15 — etapas intermediárias do login (tempToken de login()).
+  AUTH_MFA_VALIDATE: '/auth/mfa/validate',
+  AUTH_MFA_SETUP_TOKEN: '/auth/mfa/setup-token',
+  AUTH_MFA_VERIFY_SETUP_TOKEN: '/auth/mfa/verify-setup-token',
+  AUTH_COMPLETE_PASSWORD_CHANGE: '/auth/complete-password-change',
+
+  // RN-040 — termos versionados (vigentes, pendências e reaceite).
+  LEGAL_TERMS_PUBLIC: '/public/legal-terms',
+  LEGAL_TERMS_ME_PENDING: '/legal-terms/me/pending',
+  LEGAL_TERMS_ME_ACCEPT: '/legal-terms/me/accept',
+
+  // RN-038 — OTP de telefone no cadastro.
+  PHONE_OTP_SEND: '/public/phone-verification/send',
+  PHONE_OTP_VERIFY: '/public/phone-verification/verify',
+
+  // RN-075 — perfis da mesma conta (passageiro ↔ motorista).
+  AUTH_PROFILES: '/auth/profiles',
+  AUTH_PROFILES_SWITCH: '/auth/profiles/switch',
+  AUTH_PROFILES_PASSENGER: '/auth/profiles/passenger',
+  DRIVER_REGISTER_EXISTING: '/drivers/register/existing-account',
 
   // Excluir Conta — App Motorista
   ACCOUNT_DELETION_REASONS: '/motoristas/me/account-deletion/reasons',
@@ -92,6 +112,8 @@ export const Endpoints = {
   // prefixo /motoristas, distinto do bloco "Driver" acima que aponta pra
   // /drivers/me/* — scaffold antigo, sem rota real correspondente hoje).
   MOTORISTA_ME: '/motoristas/me',
+  // P0-16 / TELA-05 — situação da conta (só ATIVO opera).
+  MOTORISTA_ME_ACCOUNT_STATUS: '/motoristas/me/account-status',
   // Tela "Informações do Veículo" — Central de Consulta/Documentação real
   // (ver backend/src/veiculos/veiculos.controller.ts GET /veiculos/me e
   // backend/src/motoristas/driver-documents.controller.ts GET/POST

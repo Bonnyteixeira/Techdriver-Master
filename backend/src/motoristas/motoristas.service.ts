@@ -2,7 +2,7 @@ import { Injectable, NotFoundException, ConflictException, ForbiddenException, B
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In, IsNull } from 'typeorm';
 import { createHash, randomInt } from 'crypto';
-import { Motorista, MotoristaSatus, MotoristaOnlineStatus } from './entities/motorista.entity';
+import { Motorista, MotoristaSatus, MotoristaOnlineStatus, MotoristaOrigem } from './entities/motorista.entity';
 import { DriverServiceOption } from './entities/driver-service-option.entity';
 import { DriverOnlineSession } from './entities/driver-online-session.entity';
 import { DriverDocument, DriverDocumentStatus } from './entities/driver-document.entity';
@@ -185,7 +185,7 @@ export class MotoristasService {
   // padrão de CorridasService.getOfertaPendente) — só o suficiente pro app
   // montar POST /tracking/location ({driverId, tenantId}) sozinho, sem
   // precisar de nenhuma corrida existir antes.
-  async getMe(userId: string): Promise<{ id: string; tenantId: string; name: string; status: MotoristaSatus; profilePhotoUrl: string | null }> {
+  async getMe(userId: string): Promise<{ id: string; tenantId: string; name: string; status: MotoristaSatus; onlineStatus: MotoristaOnlineStatus; profilePhotoUrl: string | null }> {
     const motorista = await this.motoristasRepository.findOne({ where: { userId } });
     if (!motorista) throw new NotFoundException('Motorista não encontrado para este usuário');
     // profilePhotoUrl é a selfie enviada no próprio autocadastro (gravada como
@@ -196,8 +196,77 @@ export class MotoristasService {
       tenantId: motorista.tenantId,
       name: motorista.name,
       status: motorista.status,
+      // P0-16 — o app inicializa o toggle Online/Offline a partir DESTE valor
+      // (antes o store nascia com isOnline=true, sem perguntar ao servidor).
+      onlineStatus: (motorista.onlineStatus as MotoristaOnlineStatus) ?? MotoristaOnlineStatus.OFFLINE,
       profilePhotoUrl: motorista.profilePhotoUrl ?? null,
     };
+  }
+
+  // P0-16 / TELA-05 (DRIVER_ACCOUNT_STATUS) — situação da conta do motorista
+  // logado: só ATIVO entra no modo operacional (RN-037). Para os demais
+  // status devolve o motivo gravado pela franquia (suspensionReason) e as
+  // pendências reais (mesmas regras de assertDriverEligibility), pro app
+  // mostrar "o que falta" em vez de cair na Home com o botão Online.
+  async getAccountStatus(userId: string): Promise<{
+    motoristaId: string; status: MotoristaSatus; operacional: boolean; onlineStatus: MotoristaOnlineStatus;
+    motivo: string | null; pendencias: string[];
+    documentos: Array<{ tipoDocumentoId: string; nome: string; obrigatorio: boolean; status: DriverDocumentStatus | 'NAO_ENVIADO'; motivoReprovacao: string | null }>;
+    veiculoAtivo: boolean;
+  }> {
+    const motorista = await this.motoristasRepository.findOne({ where: { userId } });
+    if (!motorista) throw new NotFoundException('Motorista não encontrado para este usuário');
+
+    const tipos = await this.driverDocumentTypeRepository.find({ where: { tenantId: motorista.tenantId, ativo: true } });
+    const docs = await this.driverDocumentRepository.find({ where: { motoristaId: motorista.id } });
+    // Último envio de cada tipo vale (reenvio substitui o anterior).
+    const porTipo = new Map<string, (typeof docs)[number]>();
+    for (const d of docs) {
+      const atual = porTipo.get(d.tipoDocumentoId);
+      if (!atual || new Date((d as any).createdAt ?? 0) >= new Date((atual as any).createdAt ?? 0)) porTipo.set(d.tipoDocumentoId, d);
+    }
+    const documentos = tipos.map((t) => {
+      const d = porTipo.get(t.id);
+      return {
+        tipoDocumentoId: t.id, nome: t.nome, obrigatorio: !!t.obrigatorio,
+        status: (d?.status ?? 'NAO_ENVIADO') as DriverDocumentStatus | 'NAO_ENVIADO',
+        motivoReprovacao: d?.motivoReprovacao ?? null,
+      };
+    });
+    const veiculoAtivo = (await this.veiculoRepository.count({ where: { motoristaId: motorista.id, status: VeiculoStatus.ATIVO } })) > 0;
+
+    const pendencias: string[] = [];
+    if (!motorista.cnhNumber || !String(motorista.cnhNumber).trim()) pendencias.push('CNH não informada');
+    if (motorista.cnhExpiry && new Date(motorista.cnhExpiry) < new Date()) pendencias.push('CNH vencida');
+    for (const d of documentos) {
+      if (!d.obrigatorio || d.status === DriverDocumentStatus.APROVADO) continue;
+      if (d.status === DriverDocumentStatus.REPROVADO) {
+        pendencias.push(d.motivoReprovacao ? `${d.nome}: reprovado — ${d.motivoReprovacao} (reenvie)` : `${d.nome}: reprovado (reenvie)`);
+      } else if (d.status === 'NAO_ENVIADO') pendencias.push(`${d.nome}: não enviado`);
+      else pendencias.push(`${d.nome}: em análise`);
+    }
+    if (!veiculoAtivo) pendencias.push('Veículo aguardando liberação pela franquia');
+
+    const operacional = motorista.status === MotoristaSatus.ATIVO;
+    return {
+      motoristaId: motorista.id,
+      status: motorista.status,
+      operacional,
+      onlineStatus: (motorista.onlineStatus as MotoristaOnlineStatus) ?? MotoristaOnlineStatus.OFFLINE,
+      motivo: operacional ? null : (motorista.suspensionReason ?? null),
+      pendencias: operacional ? [] : pendencias,
+      documentos,
+      veiculoAtivo,
+    };
+  }
+
+  // P0-16 / RN-037 — motorista que deixa de ser ATIVO sai do ar na hora:
+  // onlineStatus OFFLINE no servidor (o despacho filtra por ele — contrato
+  // com COMP-F4-01) e a sessão online aberta é fechada.
+  private async forcarOffline(motorista: Motorista): Promise<void> {
+    if (!this.ESTADOS_ONLINE.has(motorista.onlineStatus as MotoristaOnlineStatus)) return;
+    await this.syncOnlineSession(motorista, MotoristaOnlineStatus.OFFLINE);
+    await this.motoristasRepository.update(motorista.id, { onlineStatus: MotoristaOnlineStatus.OFFLINE });
   }
 
   // "Editar Perfil" (app motorista) — BR-PROF-001: perfil completo, carregado
@@ -210,7 +279,8 @@ export class MotoristasService {
     if (!motorista) throw new NotFoundException('Motorista não encontrado para este usuário');
 
     const plano = motorista.billingPlanId
-      ? await this.billingPlanRepository.findOne({ where: { id: motorista.billingPlanId } })
+      // T-01 — escopo de tenant também na leitura do plano do próprio motorista.
+      ? await this.billingPlanRepository.findOne({ where: { id: motorista.billingPlanId, tenantId: motorista.tenantId } })
       : null;
 
     const categoriasAtivas = Object.entries(motorista.enabledCategories ?? DEFAULT_ENABLED_CATEGORIES)
@@ -335,7 +405,8 @@ export class MotoristasService {
     const existingCpf = await this.motoristasRepository.findOne({ where: { cpf: dto.cpf } });
     if (existingCpf) throw new ConflictException('CPF já cadastrado');
 
-    const motorista = this.motoristasRepository.create({ ...dto, tenantId });
+    // F0-04 — cadastro feito pelo painel (admin da franquia/Matriz).
+    const motorista = this.motoristasRepository.create({ ...dto, tenantId, origem: MotoristaOrigem.PAINEL });
     const saved = await this.motoristasRepository.save(motorista);
     // RN-LGPD-001: registrar consentimento no momento do cadastro
     void this.lgpdService.recordConsent({ userId: saved.id, tenantId: saved.tenantId, termVersion: '1.0' });
@@ -473,6 +544,7 @@ export class MotoristasService {
     const atual = await this.findOne(id);
     assertTenantAccess(atual.tenantId, requester);
     await this.motoristasRepository.update(id, { status: MotoristaSatus.SUSPENSO, suspensionReason: reason });
+    await this.forcarOffline(atual);
     void this.auditLogsService.log({ tenantId: atual.tenantId, userId: requester.sub, action: 'SUSPENSAO', resource: 'motorista', resourceId: id, metadata: { descricao: `${atual.name} suspenso: ${reason}` } });
     const motorista = await this.findOne(id);
     this.notify(motorista, 'Cadastro suspenso', reason, 'motorista_status');
@@ -483,6 +555,7 @@ export class MotoristasService {
     const atual = await this.findOne(id);
     assertTenantAccess(atual.tenantId, requester);
     await this.motoristasRepository.update(id, { status: MotoristaSatus.BLOQUEADO, suspensionReason: reason });
+    await this.forcarOffline(atual);
     void this.auditLogsService.log({ tenantId: atual.tenantId, userId: requester.sub, action: 'BLOQUEIO', resource: 'motorista', resourceId: id, metadata: { descricao: `${atual.name} bloqueado: ${reason}` } });
     const motorista = await this.findOne(id);
     this.notify(motorista, 'Cadastro bloqueado', reason, 'motorista_status');
@@ -535,6 +608,7 @@ export class MotoristasService {
     assertTenantAccess(atual.tenantId, requester);
     const motivoCompleto = observacao ? `${motivo} — ${observacao}` : motivo;
     await this.motoristasRepository.update(id, { status: MotoristaSatus.REPROVADO, suspensionReason: motivoCompleto });
+    await this.forcarOffline(atual);
     const motorista = await this.findOne(id);
     this.notify(motorista, 'Cadastro reprovado', motivoCompleto, 'motorista_status');
     void this.auditLogsService.log({ tenantId: atual.tenantId, userId: requester.sub, action: 'REPROVACAO_CADASTRO', resource: 'motorista', resourceId: id, metadata: { descricao: `Cadastro de ${atual.name} reprovado: ${motivoCompleto}`, motivo, observacao } });

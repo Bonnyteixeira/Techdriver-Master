@@ -28,6 +28,11 @@ export enum MotoristaSatus {
 // real via `tracking`, ver dispatch.service.ts) — é só o status manual que
 // o próprio motorista/atendimento pode alternar na tela, sem efeito no
 // motor de despacho.
+export enum MotoristaOrigem {
+  AUTOCADASTRO = 'AUTOCADASTRO',
+  PAINEL = 'PAINEL',
+}
+
 export enum MotoristaOnlineStatus {
   ONLINE = 'ONLINE',
   OFFLINE = 'OFFLINE',
@@ -215,6 +220,10 @@ export class Motorista {
   // tela de Análise de Cadastro, valor probatório do aceite.
   @Column({ name: 'contract_accepted_ip', nullable: true })
   contractAcceptedIp: string | null;
+
+  // F0-04 — de onde veio o cadastro (wizard do app × painel). NULL = legado.
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  origem: MotoristaOrigem | null;
 
   // Dados bancários coletados na Etapa 05 do wizard (pixKey/pixKeyType já
   // existiam — banco/agência/conta/tipo de conta eram descartados até aqui).

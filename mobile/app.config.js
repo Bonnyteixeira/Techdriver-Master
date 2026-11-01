@@ -143,6 +143,9 @@ module.exports = {
     },
     android: {
       predictiveBackGestureEnabled: false,
+      // T-07 — sem backup do Android (mesmo valor do AndroidManifest versionado;
+      // aqui só para um prebuild futuro não voltar ao padrão 'true' do Expo).
+      allowBackup: false,
       adaptiveIcon: {
         backgroundColor: '#080E1A',
         foregroundImage: './assets/adaptive-icon.png',
