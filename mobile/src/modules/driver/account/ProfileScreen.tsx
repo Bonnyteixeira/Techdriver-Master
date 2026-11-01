@@ -8,9 +8,12 @@ import { Routes } from '@navigation/routes';
 import { motoristaService, DriverProfile } from '../services/motorista.service';
 import { walletService } from '../services/wallet.service';
 import { vehicleInfoService, MeuVeiculo } from '../services/vehicleInfo.service';
+import { fetchDriverAccountStatus, resumirDocumentos, DriverAccountStatusDto } from '../account-status/driverAccountStatus';
 
-const DOCS_STATUS_LABEL: Record<string, string> = {
-  ATIVO: 'Aprovado', INATIVO: 'Inativo', EM_MANUTENCAO: 'Em manutenção', BLOQUEADO: 'Bloqueado',
+// F8-03 — isto é a situação do VEÍCULO; o rótulo "Documentos" antes lia
+// este mesmo status (ATIVO → "Aprovado") mesmo com documento reprovado.
+const VEHICLE_STATUS_LABEL: Record<string, string> = {
+  ATIVO: 'Liberado', INATIVO: 'Aguardando liberação', EM_MANUTENCAO: 'Em manutenção', BLOQUEADO: 'Bloqueado',
 };
 
 const fmtCurrency = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -55,13 +58,16 @@ export default function ProfileScreen() {
   const [profile, setProfile] = useState<DriverProfile | null>(null);
   const [earnings, setEarnings] = useState<number | null>(null);
   const [vehicle, setVehicle] = useState<MeuVeiculo | null>(null);
+  const [conta, setConta] = useState<DriverAccountStatusDto | null>(null);
 
   useEffect(() => {
     Promise.all([
       motoristaService.getMyProfile().catch(() => null),
       walletService.getMinhaCarteira().catch(() => null),
       vehicleInfoService.getVeiculo().catch(() => null),
-    ]).then(([p, wallet, v]) => {
+      fetchDriverAccountStatus().catch(() => null),
+    ]).then(([p, wallet, v, st]) => {
+      setConta(st);
       setProfile(p);
       setEarnings(wallet ? wallet.totalRecebido : null);
       setVehicle(v);
@@ -153,7 +159,8 @@ export default function ProfileScreen() {
             <View style={s.card}>
               <InfoRow color={colors.turquoise} label="Modelo" value={`${vehicle.marca} ${vehicle.modelo} · ${vehicle.cor}`} />
               <InfoRow color={colors.pinOrigin} label="Placa" value={vehicle.placa} />
-              <InfoRow color={colors.success} label="Documentos" value={DOCS_STATUS_LABEL[vehicle.status] ?? vehicle.status} last />
+              <InfoRow color={colors.warning} label="Situação do veículo" value={VEHICLE_STATUS_LABEL[vehicle.status] ?? vehicle.status} />
+              <InfoRow color={colors.success} label="Documentos" value={conta ? resumirDocumentos(conta.documentos) : '—'} last />
             </View>
             <TouchableOpacity
               style={s.editBtn}
