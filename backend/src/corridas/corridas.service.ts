@@ -3,8 +3,9 @@ import { TenantReadinessService } from '../tenants/tenant-readiness.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
-import { Brackets, In, Repository, SelectQueryBuilder } from 'typeorm';
+import { Brackets, In, Raw, Repository, SelectQueryBuilder } from 'typeorm';
 import { DISPATCH_FOLLOWUP_QUEUE } from '../queue/queue.module';
+import { janelaBuscaSeg, ondaDevida, particionarConvocados, raioDaOnda, segundosRestantesOferta, totalExpansoes } from './despacho-janela';
 import { Corrida, CorridaStatus, CancelamentoMotivo, PagamentoMetodo, PagamentoStatus } from './entities/corrida.entity';
 import { CorridaMensagem, CorridaMensagemTexto, CORRIDA_MENSAGEM_LABEL } from './entities/corrida-mensagem.entity';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
@@ -30,7 +31,7 @@ import { CategoryPricingEngine } from '../pricing-engine/category-pricing.engine
 import { BillingPlansService } from '../billing-plans/billing-plans.service';
 import { TenantsService } from '../tenants/tenants.service';
 import { ADMIN_ROLES, MASTER_ROLES, Role } from '../roles/roles.enum';
-import { DispatchService } from '../dispatch/dispatch.service';
+import { DispatchService, EffectiveDispatchConfig } from '../dispatch/dispatch.service';
 import { haversineKm } from '../common/utils/haversine.util';
 import { DynamicFaresService } from '../dynamic-fares/dynamic-fares.service';
 import { GeofenceRulesService } from '../geofences/geofence-rules.service';
@@ -210,6 +211,10 @@ const OCUPADO_STATUSES = [
   CorridaStatus.MOTORISTA_CHEGOU,
   CorridaStatus.EM_ANDAMENTO,
 ];
+
+// P0-08 — status de onde iniciarDespacho() pode partir (a corrida ainda não
+// começou a busca). Qualquer outro status = já despachada ou encerrada.
+const STATUS_PRE_DESPACHO = [CorridaStatus.SOLICITADA];
 
 // TD-M16: um passageiro só pode ter UMA corrida em curso por vez. Estes são os
 // status não-terminais — se o passageiro já tem uma corrida em qualquer um
@@ -1339,6 +1344,21 @@ export class CorridasService {
     if (corrida.aprovacaoOperacionalStatus === 'PENDENTE') return;
     try {
       const cfg = await this.dispatchService.resolveEffectiveDispatchConfig(corrida.tenantId, corrida.categoriaId ?? null);
+      // P0-08 — o relógio da busca começa AQUI (aprovação do pagamento ou da
+      // operação), não em created_at: a corrida entra em BUSCANDO_MOTORISTA
+      // mesmo sem nenhum convocado nesta primeira onda (a busca está rodando;
+      // as ondas seguintes e o repasse cuidam do resto). UPDATE condicional:
+      // corrida cancelada enquanto esperava o pagamento nunca é ressuscitada.
+      const claim = await this.corridasRepository.update(
+        { id: corrida.id, status: In(STATUS_PRE_DESPACHO) } as any,
+        {
+          status: CorridaStatus.BUSCANDO_MOTORISTA, despachoIniciadoAt: () => 'now()',
+          raioAtualKm: cfg.raioInicialKm, dispatchWave: 0,
+          motoristasConvocados: [], ofertasEnviadasEm: {}, motoristasExpiraram: [],
+        },
+      );
+      if (!claim.affected) return;
+
       const [ocupados, corridasHoje] = await Promise.all([
         this.motoristasOcupados(corrida.tenantId),
         this.corridasHojePorMotorista(corrida.tenantId),
@@ -1353,28 +1373,19 @@ export class CorridasService {
         corridasHojePorMotorista: corridasHoje,
         raioAtualKm: cfg.raioInicialKm,
       });
-      await this.corridasRepository.update(corrida.id, {
-        status: convocados.length > 0 ? CorridaStatus.BUSCANDO_MOTORISTA : corrida.status,
+      const agora = await this.agoraEpochDb();
+      await this.corridasRepository.update({ id: corrida.id, status: CorridaStatus.BUSCANDO_MOTORISTA } as any, {
         metodoDespacho: metodo,
         motoristasConvocados: convocados,
-        raioAtualKm: cfg.raioInicialKm,
-        dispatchWave: 0,
+        ofertasEnviadasEm: Object.fromEntries(convocados.map((id) => [id, agora])),
       });
       await this.notificarMotoristasConvocados(corrida.id, corrida.tenantId, convocados);
 
       // Gate Enterprise — dispara a cadeia de acompanhamento (expansão
-      // progressiva de raio e/ou cancelamento automático ao expirar). Antes
-      // desta implementação, "Raio Inicial"/"Incremento"/"Tempo Entre
-      // Expansões" eram configuráveis na tela mas nunca aplicados — a busca
-      // sempre era uma única tentativa com o raio máximo. Um job só (não um
-      // setTimeout in-process) sobrevive a restart/deploy do backend.
-      const gerais = await this.dispatchService.getGerais(corrida.tenantId);
-      if (cfg.expandirAutomatico || gerais.cancelarAutomaticamenteExpiradas !== false) {
-        const primeiroTick = cfg.expandirAutomatico && cfg.raioInicialKm < cfg.raioMaximoKm
-          ? cfg.tempoEntreExpansoesSeg
-          : cfg.tempoAceiteSeg;
-        await this.agendarDispatchFollowUp(corrida.id, primeiroTick);
-      }
+      // progressiva de raio, vencimento de cada oferta com repasse ao
+      // próximo e cancelamento automático ao fim da janela). Um job só (não
+      // um setTimeout in-process) sobrevive a restart/deploy do backend.
+      await this.agendarDispatchFollowUp(corrida.id, this.proximoTickDespachoSeg(cfg, 0, 0, convocados.length > 0 ? [cfg.tempoAceiteSeg] : []));
     } catch (err) {
       this.logger.warn(`Dispatch falhou pra corrida ${corrida.id}, seguindo disponível pra atribuição manual: ${(err as Error).message}`);
     }
@@ -1390,9 +1401,13 @@ export class CorridasService {
 
   // Gate Enterprise — executado pelo DispatchFollowUpProcessor a cada tick da
   // cadeia de uma corrida. Idempotente/autolimitado: para de se reagendar
-  // assim que a corrida sai de SOLICITADA/BUSCANDO_MOTORISTA (aceite manual
-  // ou automático, cancelamento) ou quando não há mais nada a fazer (raio no
-  // teto E cancelamento automático desligado).
+  // assim que a corrida sai de BUSCANDO_MOTORISTA (aceite, cancelamento) ou
+  // quando a janela termina com o cancelamento automático desligado.
+  // P0-08 / RN-053 — a cada tick: (1) janela da busca contada do início do
+  // despacho, com espaço pra TODAS as expansões configuradas; (2) expansão
+  // pela onda devida no instante atual (não "uma por tick" — os ticks agora
+  // também vencem ofertas); (3) oferta de cada convocado com timer próprio:
+  // a que venceu sai da lista e a corrida passa ao próximo elegível.
   async processarDispatchFollowUp(corridaId: string): Promise<void> {
     const corrida = await this.corridasRepository.findOne({ where: { id: corridaId } });
     if (!corrida || ![CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA].includes(corrida.status)) return;
@@ -1402,81 +1417,131 @@ export class CorridasService {
       this.dispatchService.getGerais(corrida.tenantId),
     ]);
 
-    const elapsed = await this.segundosDesdeCriacao(corridaId);
-    const expirou = elapsed !== null && elapsed >= cfg.tempoAceiteSeg;
+    const tempo = await this.tempoDoDespacho(corridaId);
+    if (!tempo) return;
+    const janelaSeg = janelaBuscaSeg(cfg);
 
-    if (expirou) {
+    if (tempo.decorridoSeg >= janelaSeg) {
       if (gerais.cancelarAutomaticamenteExpiradas === false) return; // expirou mas fica disponível pra atribuição manual
-      const claim = await this.corridasRepository.update(
-        { id: corridaId, status: In([CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA]) } as any,
-        {
-          status: CorridaStatus.CANCELADA, cancelamentoMotivo: CancelamentoMotivo.MOTORISTA_NAO_ENCONTRADO,
-          cancelamentoDescricao: 'Nenhum motorista aceitou dentro da janela de despacho configurada.', canceladoAt: new Date(),
-        },
-      );
-      if (claim.affected) {
-        this.metricsService.incDispatchAutoCancelled();
-        const atualizada = await this.findOne(corridaId).catch(() => null);
-        if (atualizada) {
-          await this.reverterPagamento(atualizada).catch((err) => this.logger.warn(`Reversão de pagamento falhou (corrida ${corridaId}): ${(err as Error).message}`));
-          this.eventsGateway.broadcastToRide(corridaId, 'ride.cancelled', { corridaId, motivo: CancelamentoMotivo.MOTORISTA_NAO_ENCONTRADO });
-          void this.rideEventsService.registrar({
-            rideId: corridaId, tenantId: corrida.tenantId, event: 'RIDE_CANCELLED',
-            metadata: { motivo: CancelamentoMotivo.MOTORISTA_NAO_ENCONTRADO, automatico: true },
-          });
-        }
-      }
+      await this.cancelarPorMotoristaNaoEncontrado(corrida);
       return;
     }
 
-    const raioAtualAntes = Number(corrida.raioAtualKm ?? cfg.raioInicialKm);
-    const podeExpandir = cfg.expandirAutomatico && raioAtualAntes < cfg.raioMaximoKm;
+    const inicioEpoch = tempo.agoraEpoch - tempo.decorridoSeg;
+    const { ativos, vencidos } = particionarConvocados({
+      convocados: corrida.motoristasConvocados ?? [], ofertas: corrida.ofertasEnviadasEm,
+      agoraEpoch: tempo.agoraEpoch, inicioEpoch, tempoAceiteSeg: cfg.tempoAceiteSeg, janelaSeg,
+    });
 
-    if (podeExpandir) {
-      const novoRaio = Math.min(raioAtualAntes + cfg.incrementoKm, cfg.raioMaximoKm);
+    const ondaAnterior = corrida.dispatchWave ?? 0;
+    // Meio segundo de folga: o job dispara `delay` depois do UPDATE que gravou
+    // o início, mas o relógio do Postgres pode ler um tantinho antes.
+    const onda = Math.max(ondaAnterior, ondaDevida(cfg, tempo.decorridoSeg + 0.5));
+    const raioAnterior = Number(corrida.raioAtualKm ?? cfg.raioInicialKm);
+    const novoRaio = Math.max(raioAnterior, raioDaOnda(cfg, onda));
+    const expandiu = novoRaio > raioAnterior;
+
+    let novos: string[] = [];
+    let metodo = corrida.metodoDespacho ?? cfg.metodo;
+    if (expandiu || ativos.length === 0) {
       const [ocupados, corridasHoje] = await Promise.all([
         this.motoristasOcupados(corrida.tenantId),
         this.corridasHojePorMotorista(corrida.tenantId),
       ]);
-      // reencaminharRecusadas=false: motorista que já recusou explicitamente
-      // esta corrida (ver recusar()) nunca é reconvocado numa onda seguinte.
-      const excluirIds = gerais.reencaminharRecusadas === false ? new Set(corrida.motoristasRecusaram ?? []) : undefined;
-
-      const { convocados, metodo } = await this.dispatchService.resolve({
+      // Quem deixou a oferta vencer nunca é reconvocado nesta busca; quem
+      // recusou explicitamente, só quando reencaminharRecusadas=false.
+      const excluirIds = new Set<string>([
+        ...ativos, ...vencidos, ...(corrida.motoristasExpiraram ?? []),
+        ...(gerais.reencaminharRecusadas === false ? corrida.motoristasRecusaram ?? [] : []),
+      ]);
+      const resultado = await this.dispatchService.resolve({
         tenantId: corrida.tenantId, origemLat: corrida.origemLat, origemLng: corrida.origemLng,
         categoriaId: corrida.categoriaId, serviceOptionIds: corrida.serviceOptionIds,
         ocupados, excluirIds, raioAtualKm: novoRaio, corridasHojePorMotorista: corridasHoje,
       });
+      metodo = resultado.metodo;
+      // Oferta sequencial (todo método exceto Oferta Aberta): enquanto o
+      // convocado da vez ainda tem oferta válida, ninguém mais é chamado.
+      const sequencial = (resultado.algoritmoAplicado ?? resultado.metodo) !== 'OFERTA_ABERTA';
+      novos = sequencial && ativos.length > 0 ? [] : resultado.convocados.filter((id) => !excluirIds.has(id));
+    }
 
-      const jaConvocados = new Set(corrida.motoristasConvocados ?? []);
-      const novos = convocados.filter((id) => !jaConvocados.has(id));
-      const todosConvocados = [...jaConvocados, ...novos];
-
+    if (expandiu || novos.length > 0 || vencidos.length > 0) {
+      const ofertas = { ...(corrida.ofertasEnviadasEm ?? {}) };
+      for (const id of novos) ofertas[id] = tempo.agoraEpoch;
+      const expiraram = [...new Set([...(corrida.motoristasExpiraram ?? []), ...vencidos])];
+      // Concorrência otimista: só grava se a lista de convocados ainda for a
+      // que foi lida (um aceite/recusa no meio do tick não é sobrescrito — o
+      // tick seguinte recalcula a partir do estado novo).
+      const snapshot = JSON.stringify(corrida.motoristasConvocados ?? []);
       const claim = await this.corridasRepository.update(
-        { id: corridaId, status: In([CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA]) } as any,
         {
-          raioAtualKm: novoRaio, dispatchWave: (corrida.dispatchWave ?? 0) + 1, motoristasConvocados: todosConvocados,
-          status: todosConvocados.length > 0 ? CorridaStatus.BUSCANDO_MOTORISTA : corrida.status,
+          id: corridaId, status: In([CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA]),
+          motoristasConvocados: Raw((col) => `COALESCE(${col}, '[]'::jsonb) = :snapshot::jsonb`, { snapshot }),
+        } as any,
+        {
+          status: CorridaStatus.BUSCANDO_MOTORISTA, raioAtualKm: novoRaio, dispatchWave: onda,
+          motoristasConvocados: [...ativos, ...novos], ofertasEnviadasEm: ofertas, motoristasExpiraram: expiraram,
         },
       );
 
-      if (claim.affected) {
+      if (!claim.affected) {
+        await this.agendarDispatchFollowUp(corridaId, 1);
+        return;
+      }
+      if (expandiu) {
         this.metricsService.incDispatchWaveExpanded(metodo);
         if (gerais.registrarHistoricoDistribuicao !== false) {
           void this.rideEventsService.registrar({
             rideId: corridaId, tenantId: corrida.tenantId, event: 'DISPATCH_WAVE_EXPANDED',
-            metadata: { raioAnteriorKm: raioAtualAntes, raioNovoKm: novoRaio, novosConvocados: novos, metodo, onda: (corrida.dispatchWave ?? 0) + 1 },
+            metadata: { raioAnteriorKm: raioAnterior, raioNovoKm: novoRaio, novosConvocados: novos, metodo, onda },
           });
         }
-        if (novos.length > 0) await this.notificarMotoristasConvocados(corridaId, corrida.tenantId, novos);
       }
+      if (novos.length > 0) await this.notificarMotoristasConvocados(corridaId, corrida.tenantId, novos);
     }
 
-    // Sempre reagenda até a corrida ser aceita/cancelada/expirar de vez —
-    // mesmo já no teto do raio, ainda precisa rodar de novo perto da
-    // expiração pra aplicar cancelarAutomaticamenteExpiradas.
-    const proximoTickSeg = podeExpandir ? cfg.tempoEntreExpansoesSeg : Math.max(1, cfg.tempoAceiteSeg - (elapsed ?? 0));
-    await this.agendarDispatchFollowUp(corridaId, proximoTickSeg);
+    // Sempre reagenda até a corrida ser aceita/cancelada/expirar de vez: o
+    // próximo tick é o primeiro entre a próxima expansão, o vencimento da
+    // oferta ativa mais curta e o fim da janela.
+    const restantes = [
+      ...ativos.map((id) => segundosRestantesOferta({
+        ofertas: corrida.ofertasEnviadasEm, motoristaId: id, agoraEpoch: tempo.agoraEpoch, inicioEpoch, tempoAceiteSeg: cfg.tempoAceiteSeg, janelaSeg,
+      })),
+      ...(novos.length > 0 ? [cfg.tempoAceiteSeg] : []),
+    ];
+    await this.agendarDispatchFollowUp(corridaId, this.proximoTickDespachoSeg(cfg, tempo.decorridoSeg, onda, restantes));
+  }
+
+  // Primeiro evento futuro da busca, em segundos a partir de `decorridoSeg`:
+  // próxima expansão de raio, vencimento da oferta mais curta ou fim da janela.
+  private proximoTickDespachoSeg(cfg: EffectiveDispatchConfig, decorridoSeg: number, onda: number, restantesOfertasSeg: number[]): number {
+    const candidatos = [janelaBuscaSeg(cfg) - decorridoSeg, ...restantesOfertasSeg];
+    if (onda < totalExpansoes(cfg)) candidatos.push((onda + 1) * Math.max(1, Number(cfg.tempoEntreExpansoesSeg)) - decorridoSeg);
+    return Math.max(1, Math.ceil(Math.min(...candidatos)));
+  }
+
+  // Fim da janela sem aceite (cancelarAutomaticamenteExpiradas=true): cancela
+  // como MOTORISTA_NAO_ENCONTRADO, reverte o pagamento e avisa o app.
+  private async cancelarPorMotoristaNaoEncontrado(corrida: Corrida): Promise<void> {
+    const corridaId = corrida.id;
+    const claim = await this.corridasRepository.update(
+      { id: corridaId, status: In([CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA]) } as any,
+      {
+        status: CorridaStatus.CANCELADA, cancelamentoMotivo: CancelamentoMotivo.MOTORISTA_NAO_ENCONTRADO,
+        cancelamentoDescricao: 'Nenhum motorista aceitou dentro da janela de despacho configurada.', canceladoAt: new Date(),
+      },
+    );
+    if (!claim.affected) return;
+    this.metricsService.incDispatchAutoCancelled();
+    const atualizada = await this.findOne(corridaId).catch(() => null);
+    if (!atualizada) return;
+    await this.reverterPagamento(atualizada).catch((err) => this.logger.warn(`Reversão de pagamento falhou (corrida ${corridaId}): ${(err as Error).message}`));
+    this.eventsGateway.broadcastToRide(corridaId, 'ride.cancelled', { corridaId, motivo: CancelamentoMotivo.MOTORISTA_NAO_ENCONTRADO });
+    void this.rideEventsService.registrar({
+      rideId: corridaId, tenantId: corrida.tenantId, event: 'RIDE_CANCELLED',
+      metadata: { motivo: CancelamentoMotivo.MOTORISTA_NAO_ENCONTRADO, automatico: true },
+    });
   }
 
   // Gate Enterprise (Fila Rotativa — critério MENOS_CORRIDAS_DIA): contagem
@@ -1658,33 +1723,52 @@ export class CorridasService {
   }
 
   // Janela de aceite da oferta (BR-CORRIDA-EXP-001/002/003) — segundos
-  // decorridos desde a criação da corrida, calculados DENTRO do próprio
-  // Postgres (now() - created_at), nunca comparando corrida.createdAt (lido
-  // via TypeORM) contra Date.now() do Node — achado ao vivo verificando esta
-  // correção: `created_at` é `timestamp without time zone` numa sessão com
-  // TIMEZONE America/Sao_Paulo, e o driver pg lê o valor de volta como se já
-  // fosse UTC, sem reaplicar o offset — todo Date lido assim fica ~3h
-  // atrasado em relação a um `new Date()` real. Comparar dois valores
-  // computados pelo mesmo Postgres cancela esse desvio. `getOfertaPendente`
-  // (exibição) e `aceitar` (reforço) usam ESTE mesmo cálculo — uma única
-  // regra, sem margem pra UI e backend discordarem no limite da janela.
-  private async segundosDesdeCriacao(corridaId: string): Promise<number | null> {
+  // decorridos desde o INÍCIO DO DESPACHO (P0-08; antes era desde a criação,
+  // o que fazia a espera do Pix/aprovação operacional comer a janela),
+  // calculados DENTRO do próprio Postgres, nunca comparando uma coluna lida
+  // via TypeORM contra Date.now() do Node — achado ao vivo: `created_at` é
+  // `timestamp without time zone` numa sessão com TIMEZONE
+  // America/Sao_Paulo, e o driver pg lê o valor de volta como se já fosse
+  // UTC, sem reaplicar o offset — todo Date lido assim fica ~3h atrasado.
+  // `agora` (epoch do Postgres) acompanha pra comparar com
+  // `ofertas_enviadas_em`, que também é gravado com o relógio do banco.
+  // `getOfertaPendente` (exibição) e `aceitar` (reforço) usam ESTE mesmo
+  // cálculo — uma única regra, sem margem pra UI e backend discordarem.
+  private async tempoDoDespacho(corridaId: string): Promise<{ decorridoSeg: number; agoraEpoch: number } | null> {
     const rows = await this.corridasRepository.manager.query(
-      `SELECT EXTRACT(EPOCH FROM (now() - created_at)) AS elapsed FROM corridas WHERE id = $1`,
+      `SELECT EXTRACT(EPOCH FROM (now() - COALESCE(despacho_iniciado_at, created_at))) AS elapsed,
+              EXTRACT(EPOCH FROM now()) AS agora
+         FROM corridas WHERE id = $1`,
       [corridaId],
     );
     if (!rows?.length) return null;
-    return Number(rows[0].elapsed);
+    const decorridoSeg = Number(rows[0].elapsed);
+    const agoraEpoch = rows[0].agora != null ? Number(rows[0].agora) : Date.now() / 1000;
+    return { decorridoSeg, agoraEpoch };
   }
 
-  // Gate Enterprise — antes só lia `gerais.tempoPadraoAceiteSeg`, ignorando
-  // por completo o `tempoAceiteSeg` de uma Regra por Categoria ativa e o
-  // campo específico do método ativo (ambos editáveis, nenhum nunca lido em
-  // runtime) — agora resolve pela MESMA cascata Categoria→Tenant→Rede usada
-  // pelo motor de matching (resolveEffectiveDispatchConfig).
-  private async janelaAceiteSeg(tenantId: string, categoriaId?: string | null): Promise<number> {
-    const cfg = await this.dispatchService.resolveEffectiveDispatchConfig(tenantId, categoriaId ?? null);
-    return cfg.tempoAceiteSeg;
+  // Relógio do Postgres em epoch (s) — carimbo das ofertas (ofertas_enviadas_em).
+  private async agoraEpochDb(): Promise<number> {
+    const rows = await this.corridasRepository.manager.query(`SELECT EXTRACT(EPOCH FROM now()) AS agora`);
+    const agora = Number(rows?.[0]?.agora);
+    return Number.isFinite(agora) ? agora : Date.now() / 1000;
+  }
+
+  // Segundos que restam na oferta DESTE motorista (timer próprio, limitado
+  // pelo fim da janela da busca) — mesma conta do follow-up. Gate Enterprise:
+  // tempo de aceite pela cascata Categoria→Tenant→Rede.
+  private async restanteOfertaSeg(corrida: Corrida, motoristaId: string): Promise<{ restanteSeg: number; decorridoOfertaSeg: number; tempoAceiteSeg: number } | null> {
+    const cfg = await this.dispatchService.resolveEffectiveDispatchConfig(corrida.tenantId, corrida.categoriaId ?? null);
+    const tempo = await this.tempoDoDespacho(corrida.id);
+    if (!tempo) return null;
+    const inicioEpoch = tempo.agoraEpoch - tempo.decorridoSeg;
+    const restanteSeg = segundosRestantesOferta({
+      ofertas: corrida.ofertasEnviadasEm, motoristaId, agoraEpoch: tempo.agoraEpoch, inicioEpoch,
+      tempoAceiteSeg: cfg.tempoAceiteSeg, janelaSeg: janelaBuscaSeg(cfg),
+    });
+    const enviada = corrida.ofertasEnviadasEm?.[motoristaId];
+    const decorridoOfertaSeg = typeof enviada === 'number' ? tempo.agoraEpoch - enviada : tempo.decorridoSeg;
+    return { restanteSeg, decorridoOfertaSeg, tempoAceiteSeg: cfg.tempoAceiteSeg };
   }
 
   // BR-CORRIDA-EXP-001/002/003 — achado real da auditoria operacional: a
@@ -1759,9 +1843,11 @@ export class CorridasService {
       }
     }
 
-    const tempoAceiteSeg = await this.janelaAceiteSeg(corridaAtual.tenantId, corridaAtual.categoriaId);
-    const elapsed = await this.segundosDesdeCriacao(id);
-    if (elapsed !== null && elapsed > tempoAceiteSeg) {
+    // P0-08 / RN-053 — vale o timer da oferta DESTE motorista (e o fim da
+    // janela da busca), não mais o tempo desde a criação da corrida.
+    const oferta = await this.restanteOfertaSeg(corridaAtual, motoristaId);
+    if (oferta && (oferta.restanteSeg < 0 || (corridaAtual.motoristasExpiraram ?? []).includes(motoristaId))) {
+      const { decorridoOfertaSeg: elapsed, tempoAceiteSeg } = oferta;
       // BR-CORRIDA-EXP-004 — não altera status/motorista/fila, só rejeita.
       // BR-CORRIDA-EXP-005 — auditoria da tentativa fora da janela.
       void this.rideEventsService.registrar({
@@ -3027,10 +3113,12 @@ export class CorridasService {
     // Postgres, nunca corrida.createdAt (TypeORM) vs Date.now(). expiresAt no
     // DTO é derivado do mesmo par (now - elapsed + janela) pro app exibir o
     // contador; some da tela exatamente quando o backend passa a recusar.
-    const tempoAceiteSeg = await this.janelaAceiteSeg(corrida.tenantId, corrida.categoriaId);
-    const elapsed = await this.segundosDesdeCriacao(corrida.id);
-    if (elapsed !== null && elapsed > tempoAceiteSeg) return null;
-    const expiresAt = new Date(Date.now() + (tempoAceiteSeg - (elapsed ?? 0)) * 1000);
+    // P0-08 / RN-053 — timer da oferta deste motorista (limitado pelo fim da
+    // janela da busca).
+    const oferta = await this.restanteOfertaSeg(corrida, motorista.id);
+    if (!oferta || oferta.restanteSeg < 0) return null;
+    const { tempoAceiteSeg } = oferta;
+    const expiresAt = new Date(Date.now() + oferta.restanteSeg * 1000);
 
     const [passageiro, veiculoAtivo, categoriasDisponiveis] = await Promise.all([
       this.passageirosRepository.findOne({ where: { id: corrida.passageiroId } }),
@@ -3400,7 +3488,7 @@ export class CorridasService {
   // isso também corrige um desvio de fuso que o cálculo no navegador tinha —
   // `created_at` é `timestamp without time zone` gravado com a sessão do
   // Postgres em America/Sao_Paulo (já é hora local, sem tzinfo — ver comentário
-  // de segundosDesdeCriacao acima), mas o driver pg devolve esse valor pro
+  // de tempoDoDespacho acima), mas o driver pg devolve esse valor pro
   // Node como se fosse UTC; o navegador então reconvertia pra local e
   // subtraía ~3h que não deveriam ser subtraídas. `EXTRACT`/`TO_CHAR` direto
   // no Postgres, sem cruzar essa fronteira, evita o desvio.

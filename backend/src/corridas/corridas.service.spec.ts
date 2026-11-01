@@ -356,7 +356,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       expect(mockCorridasRepo.save).not.toHaveBeenCalled();
     });
 
-    it('chama o Dispatch Engine e mantém SOLICITADA quando nenhum motorista é convocado (P3 — hardening)', async () => {
+    it('P0-08: chama o Dispatch Engine e já entra em BUSCANDO_MOTORISTA (início da janela) mesmo sem convocado', async () => {
       const dto = { tenantId: 'tenant-A', passageiroId: 'pass-1', origemEndereco: 'A', destinoEndereco: 'B' } as any;
       const saved = { ...dto, id: 'new-1', status: CorridaStatus.SOLICITADA };
       mockCorridasRepo.create.mockReturnValue(saved);
@@ -367,9 +367,29 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       await service.create(dto);
 
       expect(mockDispatchService.resolve).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 'tenant-A' }));
-      expect(mockCorridasRepo.update).toHaveBeenCalledWith('new-1', expect.objectContaining({
-        status: CorridaStatus.SOLICITADA, metodoDespacho: 'PROXIMIDADE', motoristasConvocados: [],
-      }));
+      // claim condicional (só a partir de SOLICITADA) grava o início do despacho no relógio do banco
+      expect(mockCorridasRepo.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'new-1' }),
+        expect.objectContaining({ status: CorridaStatus.BUSCANDO_MOTORISTA, despachoIniciadoAt: expect.any(Function), dispatchWave: 0 }),
+      );
+      expect(mockCorridasRepo.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'new-1', status: CorridaStatus.BUSCANDO_MOTORISTA }),
+        expect.objectContaining({ metodoDespacho: 'PROXIMIDADE', motoristasConvocados: [] }),
+      );
+    });
+
+    it('P0-08: corrida cancelada antes do despacho não é ressuscitada (claim condicional sem efeito)', async () => {
+      const dto = { tenantId: 'tenant-A', passageiroId: 'pass-1', origemEndereco: 'A', destinoEndereco: 'B' } as any;
+      const saved = { ...dto, id: 'new-1', status: CorridaStatus.SOLICITADA };
+      mockCorridasRepo.create.mockReturnValue(saved);
+      mockCorridasRepo.save.mockResolvedValue(saved);
+      mockCorridasRepo.findOne.mockResolvedValue(saved);
+      mockCorridasRepo.update.mockResolvedValueOnce({ affected: 0 });
+
+      await service.create(dto);
+
+      expect(mockDispatchService.resolve).not.toHaveBeenCalled();
+      expect(mockDispatchFollowUpQueue.add).not.toHaveBeenCalled();
     });
 
     it('move para BUSCANDO_MOTORISTA e grava os convocados quando o Dispatch Engine encontra candidatos', async () => {
@@ -382,9 +402,14 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
 
       await service.create(dto);
 
-      expect(mockCorridasRepo.update).toHaveBeenCalledWith('new-1', expect.objectContaining({
-        status: CorridaStatus.BUSCANDO_MOTORISTA, metodoDespacho: 'OFERTA_ABERTA', motoristasConvocados: ['driver-1', 'driver-2'],
-      }));
+      expect(mockCorridasRepo.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'new-1', status: CorridaStatus.BUSCANDO_MOTORISTA }),
+        expect.objectContaining({
+          metodoDespacho: 'OFERTA_ABERTA', motoristasConvocados: ['driver-1', 'driver-2'],
+          // RN-053 — cada convocado ganha o próprio timer de oferta
+          ofertasEnviadasEm: { 'driver-1': expect.any(Number), 'driver-2': expect.any(Number) },
+        }),
+      );
     });
 
     it('envia push de Nova Corrida (BR-SOUND-003) pra cada motorista convocado, usando o newRideSoundId dele', async () => {
@@ -3074,8 +3099,8 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       }));
       mockDispatchService.resolveEffectiveDispatchConfig.mockResolvedValueOnce(cfgExpansivel);
       mockDispatchService.getGerais.mockResolvedValueOnce({ tempoPadraoAceiteSeg: 30, cancelarAutomaticamenteExpiradas: true, reencaminharRecusadas: true, registrarHistoricoDistribuicao: true });
-      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: '5' }]); // bem dentro da janela de 30s
-      mockDispatchService.resolve.mockResolvedValueOnce({ metodo: 'PROXIMIDADE', algoritmoAplicado: 'PROXIMIDADE', convocados: ['d-ja-convocado', 'd-novo'] });
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: '10' }]); // 1ª expansão devida (10s), oferta de 30s ainda válida
+      mockDispatchService.resolve.mockResolvedValueOnce({ metodo: 'OFERTA_ABERTA', algoritmoAplicado: 'OFERTA_ABERTA', convocados: ['d-novo'] });
 
       await service.processarDispatchFollowUp('corrida-1');
 
@@ -3088,7 +3113,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       // só notifica quem é novo — quem já tinha sido convocado não recebe push de novo.
       expect(mockNotificationsService.notifyNewRideOffer).not.toHaveBeenCalled(); // sem fcmToken nos mocks, mas motoristasRepo.find precisa ter sido chamado com o novo
       expect(mockRideEventsService.registrar).toHaveBeenCalledWith(expect.objectContaining({ event: 'DISPATCH_WAVE_EXPANDED', metadata: expect.objectContaining({ novosConvocados: ['d-novo'] }) }));
-      // ainda não chegou no teto (4 < 10) — reagenda a próxima onda.
+      // ainda não chegou no teto (4 < 10) — reagenda a próxima onda (aos 20s).
       expect(mockDispatchFollowUpQueue.add).toHaveBeenCalledWith('follow-up', { corridaId: 'corrida-1' }, expect.objectContaining({ delay: 10 * 1000 }));
     });
 
@@ -3119,10 +3144,10 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     });
 
     it('raio já no teto: não expande de novo, mas reagenda 1 tick final pra checar a expiração', async () => {
-      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, { raioAtualKm: 10 as any }));
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, { raioAtualKm: 10 as any, dispatchWave: 4, motoristasConvocados: ['d1'] }));
       mockDispatchService.resolveEffectiveDispatchConfig.mockResolvedValueOnce(cfgExpansivel); // raioMaximoKm: 10
       mockDispatchService.getGerais.mockResolvedValueOnce({ tempoPadraoAceiteSeg: 30, cancelarAutomaticamenteExpiradas: true });
-      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: '20' }]); // 10s restantes até expirar (30-20)
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: '20' }]); // oferta de d1 vence em 10s (30-20)
 
       await service.processarDispatchFollowUp('corrida-1');
 
@@ -3131,7 +3156,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     });
 
     it('expandirAutomatico=false: nunca expande, só reagenda o tick final de expiração', async () => {
-      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, { raioAtualKm: 2 as any }));
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, { raioAtualKm: 2 as any, motoristasConvocados: ['d1'] }));
       mockDispatchService.resolveEffectiveDispatchConfig.mockResolvedValueOnce({ ...cfgExpansivel, expandirAutomatico: false });
       mockDispatchService.getGerais.mockResolvedValueOnce({ tempoPadraoAceiteSeg: 30, cancelarAutomaticamenteExpiradas: true });
       mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: '5' }]);
@@ -3140,6 +3165,108 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
 
       expect(mockDispatchService.resolve).not.toHaveBeenCalled();
       expect(mockDispatchFollowUpQueue.add).toHaveBeenCalledWith('follow-up', { corridaId: 'corrida-1' }, expect.objectContaining({ delay: 25 * 1000 }));
+    });
+  });
+
+  // P0-08 / RN-053 — antes, a janela inteira era tempoAceiteSeg contado de
+  // created_at: a espera do Pix/aprovação operacional comia a janela e cabia
+  // no máximo uma expansão de raio; a oferta não tinha timer próprio.
+  describe('P0-08 / RN-053 — janela desde o início do despacho e timer por oferta', () => {
+    const cfgPadrao = {
+      metodo: 'PROXIMIDADE', tempoAceiteSeg: 15, raioInicialKm: 3, raioMaximoKm: 10, incrementoKm: 1,
+      tempoEntreExpansoesSeg: 10, expandirAutomatico: true, criterioFilaRotativa: 'MAIS_TEMPO_SEM_CORRIDA', origemCascata: 'TENANT' as const,
+    };
+
+    it('o tempo da busca é medido no Postgres a partir de despacho_iniciado_at (created_at só como legado)', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, { motoristasConvocados: ['d1'] }));
+      mockDispatchService.resolveEffectiveDispatchConfig.mockResolvedValueOnce(cfgPadrao);
+      mockDispatchService.getGerais.mockResolvedValueOnce({});
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: '1', agora: '1000' }]);
+
+      await service.processarDispatchFollowUp('corrida-1');
+
+      expect(mockCorridasRepo.manager.query).toHaveBeenCalledWith(
+        expect.stringContaining('COALESCE(despacho_iniciado_at, created_at)'), ['corrida-1'],
+      );
+    });
+
+    it('janela cabe todas as expansões: aos 40s (> tempoAceiteSeg de 15s) NÃO cancela e expande até a onda devida', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, {
+        raioAtualKm: 4 as any, dispatchWave: 1, motoristasConvocados: ['d1'], ofertasEnviadasEm: { d1: 995 },
+      }));
+      mockDispatchService.resolveEffectiveDispatchConfig.mockResolvedValueOnce(cfgPadrao); // janela = 7×10 + 15 = 85s
+      mockDispatchService.getGerais.mockResolvedValueOnce({ cancelarAutomaticamenteExpiradas: true });
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: '40', agora: '1000' }]);
+      mockDispatchService.resolve.mockResolvedValueOnce({ metodo: 'PROXIMIDADE', algoritmoAplicado: 'PROXIMIDADE', convocados: ['d2'] });
+
+      await service.processarDispatchFollowUp('corrida-1');
+
+      expect(mockCorridasRepo.update).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ status: CorridaStatus.CANCELADA }));
+      expect(mockDispatchService.resolve).toHaveBeenCalledWith(expect.objectContaining({ raioAtualKm: 7 })); // onda 4 = 3 + 4×1
+      // sequencial: d1 ainda tem oferta válida (5s de 15s) — ninguém mais é chamado
+      expect(mockCorridasRepo.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'corrida-1' }),
+        expect.objectContaining({ raioAtualKm: 7, dispatchWave: 4, motoristasConvocados: ['d1'] }),
+      );
+    });
+
+    it('cancela como MOTORISTA_NAO_ENCONTRADO só quando a janela inteira (85s) termina', async () => {
+      mockCorridasRepo.findOne
+        .mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA))
+        .mockResolvedValueOnce(makeCorrida(CorridaStatus.CANCELADA, { pagamentoMetodo: null as any }));
+      mockDispatchService.resolveEffectiveDispatchConfig.mockResolvedValueOnce(cfgPadrao);
+      mockDispatchService.getGerais.mockResolvedValueOnce({ cancelarAutomaticamenteExpiradas: true });
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: '85', agora: '1000' }]);
+
+      await service.processarDispatchFollowUp('corrida-1');
+
+      expect(mockCorridasRepo.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'corrida-1' }),
+        expect.objectContaining({ status: CorridaStatus.CANCELADA, cancelamentoMotivo: CancelamentoMotivo.MOTORISTA_NAO_ENCONTRADO }),
+      );
+    });
+
+    it('timer por oferta: oferta vencida sai dos convocados, vai pra motoristasExpiraram e a corrida passa ao próximo', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, {
+        raioAtualKm: 3 as any, dispatchWave: 0, motoristasConvocados: ['d1'], ofertasEnviadasEm: { d1: 984 },
+      }));
+      mockDispatchService.resolveEffectiveDispatchConfig.mockResolvedValueOnce({ ...cfgPadrao, expandirAutomatico: false });
+      mockDispatchService.getGerais.mockResolvedValueOnce({});
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: '9', agora: '1000' }]); // oferta de d1 tem 16s > 15s
+      mockDispatchService.resolve.mockResolvedValueOnce({ metodo: 'PROXIMIDADE', algoritmoAplicado: 'PROXIMIDADE', convocados: ['d2'] });
+
+      await service.processarDispatchFollowUp('corrida-1');
+
+      expect(mockDispatchService.resolve).toHaveBeenCalledWith(expect.objectContaining({ excluirIds: new Set(['d1']) }));
+      expect(mockCorridasRepo.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'corrida-1' }),
+        expect.objectContaining({ motoristasConvocados: ['d2'], motoristasExpiraram: ['d1'], ofertasEnviadasEm: { d1: 984, d2: 1000 } }),
+      );
+      // próximo tick = vencimento da oferta nova (15s), antes do fim da janela (15 − 9 = 6s)
+      expect(mockDispatchFollowUpQueue.add).toHaveBeenCalledWith('follow-up', { corridaId: 'corrida-1' }, expect.objectContaining({ delay: 6 * 1000 }));
+    });
+
+    it('aceitar: oferta recém-enviada a este motorista vale mesmo com a busca rodando há mais que tempoAceiteSeg', async () => {
+      mockCorridasRepo.findOne
+        .mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, { ofertasEnviadasEm: { 'driver-1': 995 } }))
+        .mockResolvedValueOnce(makeCorrida(CorridaStatus.MOTORISTA_ACEITO));
+      mockDispatchService.resolveEffectiveDispatchConfig.mockResolvedValueOnce(cfgPadrao);
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: '40', agora: '1000' }]);
+      mockCorridasRepo.update.mockResolvedValueOnce({ affected: 1 });
+
+      const result = await service.aceitar('corrida-1', 'driver-1', 'veiculo-1');
+      expect(result.status).toBe(CorridaStatus.MOTORISTA_ACEITO);
+    });
+
+    it('aceitar: motorista cuja oferta já venceu (motoristasExpiraram) recebe 409 OFFER_EXPIRED', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, {
+        motoristasExpiraram: ['driver-1'], ofertasEnviadasEm: { 'driver-1': 980 },
+      }));
+      mockDispatchService.resolveEffectiveDispatchConfig.mockResolvedValueOnce(cfgPadrao);
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: '20', agora: '1000' }]);
+
+      await expect(service.aceitar('corrida-1', 'driver-1', 'veiculo-1')).rejects.toMatchObject({ status: 409, response: { code: 'OFFER_EXPIRED' } });
+      expect(mockCorridasRepo.update).not.toHaveBeenCalled();
     });
   });
 

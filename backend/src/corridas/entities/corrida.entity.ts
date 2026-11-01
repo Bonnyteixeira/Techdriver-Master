@@ -222,6 +222,21 @@ export class Corrida {
   @Column({ name: 'dispatch_wave', type: 'int', default: 0 })
   dispatchWave: number;
 
+  // P0-08 / RN-053 — relógios da busca (ver corridas/despacho-janela.ts).
+  // despachoIniciadoAt: instante em que a corrida entrou em BUSCANDO_MOTORISTA
+  // (aprovação do pagamento/operação), não a criação. ofertasEnviadasEm:
+  // motoristaId → epoch (s, relógio do Postgres) em que a oferta chegou a ele —
+  // o timer de cada oferta. motoristasExpiraram: quem deixou a oferta vencer
+  // sem responder; como quem recusou, não é reconvocado na mesma busca.
+  @Column({ name: 'despacho_iniciado_at', type: 'timestamptz', nullable: true })
+  despachoIniciadoAt: Date | null;
+
+  @Column({ name: 'ofertas_enviadas_em', type: 'jsonb', nullable: true })
+  ofertasEnviadasEm: Record<string, number> | null;
+
+  @Column({ name: 'motoristas_expiraram', type: 'jsonb', nullable: true })
+  motoristasExpiraram: string[] | null;
+
   // Serviços Personalizados solicitados pelo passageiro (Split 2 — Card de
   // Oferta de Corrida). Aponta para o mesmo catálogo real já usado no
   // autocadastro do motorista (CustomService/custom_services, ver
