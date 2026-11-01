@@ -1,4 +1,5 @@
-import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException, ConflictException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException, ConflictException, Optional } from '@nestjs/common';
+import { TenantReadinessService } from '../tenants/tenant-readiness.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
@@ -272,6 +273,9 @@ export class CorridasService {
     @InjectQueue(DISPATCH_FOLLOWUP_QUEUE) private readonly dispatchFollowUpQueue: Queue,
     private readonly metricsService: MetricsService,
     private readonly storageService: StorageService,
+    // RN-036 — opcional só para os testes que montam o service sem ele; no app
+    // o TenantsModule é global e sempre o fornece.
+    @Optional() private readonly tenantReadiness?: TenantReadinessService,
   ) {}
 
   // Estados 02 e 05 — lê CORRIDAS_CONFIG do tenant de uma vez só (mesma
@@ -1049,6 +1053,13 @@ export class CorridasService {
           throw new BadRequestException('Passageiro informado não pertence ao tenant da corrida.');
         }
       }
+    }
+
+    // RN-036 / P1-13 — corrida solicitada por usuário só numa operação pronta
+    // (status ATIVO, tarifa, meio de pagamento). Antes a criação imediata não
+    // olhava nem tenant.status.
+    if (requester && tenantId && this.tenantReadiness) {
+      await this.tenantReadiness.assertPronto(tenantId, 'PASSAGEIRO');
     }
 
     // CAT-03 — a categoria precisa existir, pertencer ao tenant da corrida e

@@ -14,6 +14,8 @@ import { TenantsService } from '../tenants/tenants.service';
 import { SiemService } from '../siem/siem.service';
 import { SiemAction } from '../siem/entities/siem-event.entity';
 import { SettingsService } from '../settings/settings.service';
+import { TenantReadinessService } from '../tenants/tenant-readiness.service';
+import { Role } from '../roles/roles.enum';
 import { parseHrSecurityPolicy, HrSecurityPolicy, HR_SETTINGS_KEYS } from '../hr/hr-security-policy.util';
 
 @Injectable()
@@ -28,6 +30,7 @@ export class AuthService {
     private readonly siemService: SiemService,
     private readonly loginThrottle: LoginThrottleService,
     private readonly settingsService: SettingsService,
+    private readonly tenantReadiness: TenantReadinessService,
   ) {}
 
   // GATE HR — Configurações real enforcement. Única leitura da política de
@@ -123,6 +126,12 @@ export class AuthService {
       }
     }
 
+    // RN-036 — app (DRIVER/PASSENGER) só entra numa operação pronta para
+    // produção; senão 409 TENANT_NOT_PRODUCTION_READY e o app mostra a tela
+    // "serviço indisponível". Painel (admin da franquia) não passa por isto —
+    // é justamente quem configura o que falta.
+    await this.assertTenantProntoParaApp(user);
+
     const hrPolicy = await this.resolveHrPolicy(user.tenantId);
 
     // GATE HR — Configurações real enforcement ("Forçar Troca de Senha no
@@ -141,6 +150,12 @@ export class AuthService {
     }
 
     return this.finishAfterPasswordVerified(user, hrPolicy, ip, userAgent);
+  }
+
+  private async assertTenantProntoParaApp(user: { role?: string; tenantId?: string | null }): Promise<void> {
+    if (!user.tenantId) return;
+    if (user.role === Role.PASSENGER) await this.tenantReadiness.assertPronto(user.tenantId, 'PASSAGEIRO');
+    else if (user.role === Role.DRIVER) await this.tenantReadiness.assertPronto(user.tenantId, 'MOTORISTA');
   }
 
   // Continuação comum de login()/completePasswordChange() depois que a

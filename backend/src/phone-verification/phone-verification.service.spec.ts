@@ -29,9 +29,10 @@ function montar(opts: { tenant?: any; emUso?: boolean; recentes?: any[]; verific
     getRepository: jest.fn((e: any) => (e.name === 'Tenant' ? tenantRepo : verifRepo)),
   };
   const sms = opts.sms === undefined ? { nome: 'teste', enviar: jest.fn() } : opts.sms;
-  const svc = new PhoneVerificationService(dataSource, sms, jwt, config);
+  const readiness = { assertPronto: jest.fn().mockResolvedValue(undefined) };
+  const svc = new PhoneVerificationService(dataSource, sms, jwt, config, readiness as any);
   const manager: any = { createQueryBuilder: jest.fn(() => updateQb), query };
-  return { svc, verifRepo, sms, updateExec, manager, jwt, query };
+  return { svc, verifRepo, sms, updateExec, manager, jwt, query, readiness };
 }
 
 describe('PhoneVerificationService — RN-038', () => {
@@ -56,6 +57,14 @@ describe('PhoneVerificationService — RN-038', () => {
     it('telefone já cadastrado na operação → 409 (único por tenant)', async () => {
       const { svc, sms } = montar({ emUso: true });
       await expect(svc.enviar({ tenantId: TENANT, phone: '11999999999', purpose: PhoneVerificationPurpose.CADASTRO_MOTORISTA })).rejects.toThrow(ConflictException);
+      expect(sms.enviar).not.toHaveBeenCalled();
+    });
+
+    it('RN-036: tenant não pronto para motoristas → 409 antes de gastar SMS', async () => {
+      const { svc, sms, readiness } = montar();
+      readiness.assertPronto.mockRejectedValueOnce(new ConflictException('nao pronto'));
+      await expect(svc.enviar({ tenantId: TENANT, phone: '11999999999', purpose: PhoneVerificationPurpose.CADASTRO_MOTORISTA })).rejects.toThrow(ConflictException);
+      expect(readiness.assertPronto).toHaveBeenCalledWith(TENANT, 'MOTORISTA');
       expect(sms.enviar).not.toHaveBeenCalled();
     });
 

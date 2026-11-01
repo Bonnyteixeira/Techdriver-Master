@@ -2,6 +2,7 @@ import { Controller, ForbiddenException, Get, Patch, Post, Param, Query, Body, U
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { FranchiseesService } from './franchisees.service';
 import { TenantsService } from '../tenants/tenants.service';
+import { TenantReadinessService } from '../tenants/tenant-readiness.service';
 import { ConfigureRoyaltyDto } from './dto/configure-royalty.dto';
 import { CalculateRoyaltyDto } from './dto/calculate-royalty.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -23,6 +24,7 @@ export class FranchiseesController {
   constructor(
     private readonly franchiseesService: FranchiseesService,
     private readonly tenantsService: TenantsService,
+    private readonly tenantReadiness: TenantReadinessService,
   ) {}
 
   // Portal do franqueado: TENANT_ADMIN é o admin operacional real de uma franquia
@@ -44,6 +46,18 @@ export class FranchiseesController {
   async activationReadiness(@Param('tenantId', ParseUUIDPipe) tenantId: string, @CurrentUser() user: RequestingUser) {
     this.assertPortalAccess(tenantId, user);
     const data = await this.tenantsService.getActivationReadiness(tenantId);
+    return { success: true, data };
+  }
+
+  // RN-036 — prontidão para PRODUÇÃO (o que o app exige para cadastro, login
+  // e corrida): tarifa, pagamento, contrato/documentos/modalidade do motorista,
+  // FCM. Mesmo escopo de acesso do checklist de ativação.
+  @Get(':tenantId/production-readiness')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FRANCHISEE, Role.TENANT_ADMIN)
+  @ApiOperation({ summary: 'RN-036 — itens de prontidão para o app (passageiro/motorista) — GET /franchisees/:tenantId/production-readiness' })
+  async productionReadiness(@Param('tenantId', ParseUUIDPipe) tenantId: string, @CurrentUser() user: RequestingUser) {
+    this.assertPortalAccess(tenantId, user);
+    const data = await this.tenantReadiness.avaliar(tenantId);
     return { success: true, data };
   }
 

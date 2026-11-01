@@ -10,6 +10,7 @@ import { createHash, randomInt } from 'crypto';
 import { PhoneVerification, PhoneVerificationPurpose } from './entities/phone-verification.entity';
 import { HOLDING_SLUG, Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
 import { SMS_PROVIDER, SmsProvider } from './sms/sms-provider';
+import { TenantReadinessService } from '../tenants/tenant-readiness.service';
 
 const VALIDADE_MIN = 10;
 const MAX_TENTATIVAS = 5;
@@ -48,6 +49,7 @@ export class PhoneVerificationService {
     @Inject(SMS_PROVIDER) private readonly sms: SmsProvider | null,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    private readonly tenantReadiness: TenantReadinessService,
   ) {}
 
   // Telefone único por operação (comparado só pelos dígitos — o legado grava
@@ -68,6 +70,8 @@ export class PhoneVerificationService {
     const telefone = normalizarTelefone(params.phone);
     const tenant = await this.dataSource.getRepository(Tenant).findOne({ where: { id: params.tenantId, status: TenantStatus.ATIVO } });
     if (!tenant || tenant.slug === HOLDING_SLUG) throw new NotFoundException('Operação inválida ou indisponível para cadastro');
+    // RN-036 — não gasta SMS com cadastro que seria recusado na prontidão.
+    await this.tenantReadiness.assertPronto(params.tenantId, params.purpose === PhoneVerificationPurpose.CADASTRO_MOTORISTA ? 'MOTORISTA' : 'PASSAGEIRO');
     if (await this.telefoneEmUso(params.tenantId, telefone)) throw new ConflictException('Telefone já cadastrado nesta operação');
     if (!this.sms) {
       throw new ServiceUnavailableException({ code: 'SMS_PROVIDER_NOT_CONFIGURED', message: 'Envio de SMS indisponível no momento. Tente mais tarde.' });

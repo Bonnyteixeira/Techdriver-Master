@@ -75,6 +75,18 @@ describe('HttpExceptionFilter (P9 — observabilidade)', () => {
     expect(response2.json).toHaveBeenCalledWith(expect.not.objectContaining({ code: expect.anything() }));
   });
 
+  // RN-036 — detalhes estruturados (pendências de prontidão) chegam ao app.
+  it('inclui "details" (objeto) quando a exceção o define, e omite quando ausente', () => {
+    const { host, response } = makeHost();
+    filter.catch(new ConflictException({ code: 'TENANT_NOT_PRODUCTION_READY', message: 'x', details: { pendencias: ['tarifa'] } }), host);
+    expect(response.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'TENANT_NOT_PRODUCTION_READY', details: { pendencias: ['tarifa'] } }));
+
+    jest.clearAllMocks();
+    const { host: host2, response: response2 } = makeHost();
+    filter.catch(new ConflictException({ code: 'X', message: 'y', details: ['lista não vale'] }), host2);
+    expect(response2.json).toHaveBeenCalledWith(expect.not.objectContaining({ details: expect.anything() }));
+  });
+
   it('captura e reporta uma exceção não-HTTP (erro inesperado) como 500, em vez de deixar escapar sem tratamento', () => {
     const { host, response } = makeHost();
     const erroInesperado = new Error('falha de driver do banco');

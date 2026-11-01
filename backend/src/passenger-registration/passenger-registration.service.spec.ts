@@ -11,6 +11,8 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { LgpdService } from '../lgpd/lgpd.service';
 import { LegalTermsService } from '../legal-terms/legal-terms.service';
 import { PhoneVerificationService } from '../phone-verification/phone-verification.service';
+import { TenantReadinessService } from '../tenants/tenant-readiness.service';
+const mockReadiness = { assertPronto: jest.fn() };
 import { ReferralsService } from '../referrals/referrals.service';
 import { UsersService } from '../users/users.service';
 import { RegisterPassengerDto } from './dto/register-passenger.dto';
@@ -44,6 +46,7 @@ describe('PassengerRegistrationService', () => {
         { provide: LgpdService, useValue: mockLgpdService },
         { provide: LegalTermsService, useValue: mockLegalTerms },
         { provide: PhoneVerificationService, useValue: mockPhone },
+        { provide: TenantReadinessService, useValue: mockReadiness },
         { provide: ReferralsService, useValue: mockReferralsService },
         { provide: UsersService, useValue: mockUsersService },
       ],
@@ -190,6 +193,15 @@ describe('PassengerRegistrationService', () => {
 
     await expect(service.register(baseDto())).rejects.toThrow('Operação inválida ou indisponível para autocadastro');
     expect(repos.passageiro.save).not.toHaveBeenCalled();
+  });
+
+  // RN-036 — cadastro só em operação pronta para passageiros.
+  it('RN-036: tenant não pronto → 409 e nenhuma transação', async () => {
+    mockDataSource.transaction.mockClear();
+    mockReadiness.assertPronto.mockRejectedValueOnce(new Error('TENANT_NOT_PRODUCTION_READY'));
+    await expect(service.register(baseDto())).rejects.toThrow('TENANT_NOT_PRODUCTION_READY');
+    expect(mockReadiness.assertPronto).toHaveBeenCalledWith('tenant-A', 'PASSAGEIRO');
+    expect(mockDataSource.transaction).not.toHaveBeenCalled();
   });
 
   // RN-038 / COMP-F0-02 — passageiro nascia ATIVO sem verificar o telefone.

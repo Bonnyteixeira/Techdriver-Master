@@ -2,6 +2,7 @@ import { Global, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { TenantsService } from './tenants.service';
 import { TenantsController } from './tenants.controller';
+import { TenantReadinessService } from './tenant-readiness.service';
 import { Tenant } from './entities/tenant.entity';
 import { ServiceCategory } from '../service-categories/entities/service-category.entity';
 import { SiemModule } from '../siem/siem.module';
@@ -14,7 +15,7 @@ import { SiemModule } from '../siem/siem.module';
 @Module({
   imports: [TypeOrmModule.forFeature([Tenant, ServiceCategory]), SiemModule],
   controllers: [TenantsController],
-  providers: [TenantsService],
-  exports: [TenantsService],
+  providers: [TenantsService, TenantReadinessService],
+  exports: [TenantsService, TenantReadinessService],
 })
 export class TenantsModule {}

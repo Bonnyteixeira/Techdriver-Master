@@ -24,6 +24,7 @@ import { ReferralsService } from '../referrals/referrals.service';
 import { UsersService } from '../users/users.service';
 import { ConsentRecord } from '../lgpd/entities/consent-record.entity';
 import { LegalTermsService } from '../legal-terms/legal-terms.service';
+import { TenantReadinessService } from '../tenants/tenant-readiness.service';
 import { PhoneVerificationService } from '../phone-verification/phone-verification.service';
 import { PhoneVerificationPurpose } from '../phone-verification/entities/phone-verification.entity';
 import { PublicoTermo } from '../legal-terms/entities/legal-term.entity';
@@ -106,6 +107,7 @@ export class DriverRegistrationService {
     private readonly usersService: UsersService,
     private readonly legalTermsService: LegalTermsService,
     private readonly phoneVerificationService: PhoneVerificationService,
+    private readonly tenantReadiness: TenantReadinessService,
   ) {}
 
   // F0-06 — a Holding (Matriz) nunca é operação de cadastro, mesmo ATIVA.
@@ -204,6 +206,10 @@ export class DriverRegistrationService {
     } catch (err) {
       throw new BadRequestException((err as Error).message);
     }
+
+    // RN-036 — só autocadastra em operação pronta para receber motoristas
+    // (contrato, tipos de documento, modalidade, tarifa).
+    await this.tenantReadiness.assertPronto(dto.tenantId, 'MOTORISTA');
 
     const { user, motorista } = await this.dataSource.transaction(async (manager: EntityManager) => {
       // RN-040 — documentos legais do motorista na versão vigente.

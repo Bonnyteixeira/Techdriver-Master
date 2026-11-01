@@ -66,6 +66,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
     let message: string | string[];
     let code: string | undefined;
+    // RN-036 — detalhes estruturados opcionais (ex.: pendências de prontidão
+    // do tenant), para o app decidir a tela sem interpretar a mensagem.
+    let details: Record<string, unknown> | undefined;
     if (isHttpException) {
       const exceptionResponse = exception.getResponse();
       message = typeof exceptionResponse === 'string' ? exceptionResponse : (exceptionResponse as any).message || 'Erro interno do servidor';
@@ -73,6 +76,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
       // opcional — quem lança a exceção decide se o caso vale um code além da
       // mensagem em português; a maioria das exceções não define um.
       code = typeof exceptionResponse === 'object' ? (exceptionResponse as any).code : undefined;
+      const d = typeof exceptionResponse === 'object' ? (exceptionResponse as any).details : undefined;
+      details = d && typeof d === 'object' && !Array.isArray(d) ? d : undefined;
     } else if (statusBodyParser) {
       message = statusBodyParser === 413 ? 'Corpo da requisição acima do limite permitido.' : 'Corpo da requisição inválido.';
       code = statusBodyParser === 413 ? 'PAYLOAD_TOO_LARGE' : 'INVALID_BODY';
@@ -105,6 +110,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       success: false,
       statusCode: status,
       ...(code ? { code } : {}),
+      ...(details ? { details } : {}),
       message: Array.isArray(message) ? message[0] : message,
       errors: Array.isArray(message) ? message : undefined,
       timestamp: new Date().toISOString(),

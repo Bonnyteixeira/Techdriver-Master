@@ -15,6 +15,7 @@ import { ReferralsService } from '../referrals/referrals.service';
 import { UsersService } from '../users/users.service';
 import { RegisterPassengerDto } from './dto/register-passenger.dto';
 import { LegalTermsService } from '../legal-terms/legal-terms.service';
+import { TenantReadinessService } from '../tenants/tenant-readiness.service';
 import { PhoneVerificationService } from '../phone-verification/phone-verification.service';
 import { PhoneVerificationPurpose } from '../phone-verification/entities/phone-verification.entity';
 import { PublicoTermo } from '../legal-terms/entities/legal-term.entity';
@@ -39,6 +40,7 @@ export class PassengerRegistrationService {
     private readonly usersService: UsersService,
     private readonly legalTermsService: LegalTermsService,
     private readonly phoneVerificationService: PhoneVerificationService,
+    private readonly tenantReadiness: TenantReadinessService,
   ) {}
 
   async register(dto: RegisterPassengerDto, ip?: string): Promise<PassengerRegistrationResult> {
@@ -59,6 +61,9 @@ export class PassengerRegistrationService {
     }
 
     const fullName = `${dto.name} ${dto.lastName}`.trim();
+
+    // RN-036 — só cadastra em operação pronta para atender passageiros.
+    await this.tenantReadiness.assertPronto(dto.tenantId, 'PASSAGEIRO');
 
     // RN-040 — os documentos aceitos (booleans acima) precisam estar na
     // versão VIGENTE servida pelo backend.

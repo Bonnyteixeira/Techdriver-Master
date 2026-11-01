@@ -3,6 +3,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { getQueueToken } from '@nestjs/bullmq';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { CorridasService } from './corridas.service';
+import { TenantReadinessService } from '../tenants/tenant-readiness.service';
 import { DISPATCH_FOLLOWUP_QUEUE } from '../queue/queue.module';
 import { deterministicUuid } from '../common/utils/deterministic-uuid.util';
 import { Corrida, CorridaStatus, CancelamentoMotivo, PagamentoMetodo } from './entities/corrida.entity';
@@ -118,6 +119,8 @@ mockCorridasRepo.manager.transaction.mockImplementation(async (cb: any) => cb({
 
 const mockMotoristasRepo = { findOne: jest.fn(), find: jest.fn(), increment: jest.fn(), update: jest.fn() };
 const mockUsersRepo = { find: jest.fn() };
+// RN-036 — prontidão do tenant na criação de corrida.
+const mockTenantReadiness = { assertPronto: jest.fn().mockResolvedValue(undefined) };
 const mockPassageirosRepo = { findOne: jest.fn(), find: jest.fn(), increment: jest.fn(), update: jest.fn(), manager: { query: jest.fn() } };
 const mockVeiculosRepo = { findOne: jest.fn() };
 const mockServiceCategoriesRepo = { findOne: jest.fn(), find: jest.fn() };
@@ -266,6 +269,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         { provide: getQueueToken(DISPATCH_FOLLOWUP_QUEUE), useValue: mockDispatchFollowUpQueue },
         { provide: MetricsService, useValue: mockMetricsService },
         { provide: StorageService, useValue: mockStorageService },
+        { provide: TenantReadinessService, useValue: mockTenantReadiness },
       ],
     }).compile();
 
@@ -440,6 +444,17 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       await expect(
         service.create({ tenantId: 'tenant-A', passageiroId: 'p1', origemEndereco: 'A', destinoEndereco: 'B', categoriaId: 'cat-fantasma' } as any),
       ).rejects.toThrow('Categoria de corrida inválida');
+      expect(mockCorridasRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('RN-036: corrida de PASSENGER em operação não pronta → 409 e nada é criado', async () => {
+      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-real', tenantId: 'tenant-real' });
+      mockTenantReadiness.assertPronto.mockRejectedValueOnce(new ConflictException({ code: 'TENANT_NOT_PRODUCTION_READY', message: 'x' }));
+      await expect(service.create(
+        { origemEndereco: 'A', destinoEndereco: 'B' } as any,
+        { role: Role.PASSENGER, sub: 'user-x', tenantId: 'tenant-real' } as any,
+      )).rejects.toThrow(ConflictException);
+      expect(mockTenantReadiness.assertPronto).toHaveBeenCalledWith('tenant-real', 'PASSAGEIRO');
       expect(mockCorridasRepo.save).not.toHaveBeenCalled();
     });
 
