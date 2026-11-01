@@ -68,6 +68,16 @@ describe('BillingPlansService — calculateCommission (RN-QA-004)', () => {
   // anteriores deixava mais de um ativo pro mesmo tenant — findActivePlan()
   // (ordem createdAt ASC) ignorava silenciosamente qualquer plano além do
   // mais antigo, mesmo depois de o operador configurar uma comissão nova.
+  // T-01 — plano do motorista sempre escopado ao tenant dele.
+  describe('findPlanForDriver — escopo de tenant (T-01)', () => {
+    it('busca o plano por id E tenant do motorista', async () => {
+      mockMotoristaRepo.findOne.mockResolvedValue({ id: 'm1', tenantId: 'tenant-A', billingPlanId: 'plan-x' });
+      mockPlanRepo.findOne.mockResolvedValue(null);
+      await service.findPlanForDriver('m1');
+      expect(mockPlanRepo.findOne).toHaveBeenCalledWith({ where: { id: 'plan-x', tenantId: 'tenant-A' } });
+    });
+  });
+
   describe('createPlan — no máximo um plano "active" por tenant (achado crítico)', () => {
     it('cria o primeiro plano do tenant — a desativação prévia roda mas não afeta nenhuma linha (idempotente)', async () => {
       mockPlanRepo.create.mockImplementation((v: any) => v);

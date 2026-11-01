@@ -419,6 +419,23 @@ describe('SupportService — auditoria (Fase 2 item 6)', () => {
         .rejects.toThrow();
     });
 
+    // T-01 — id de categoria de OUTRA franquia era aceito (busca só por id).
+    it('T-01: createComplaintSelfPassageiro() recusa categoria de outro tenant', async () => {
+      mockPassageiroRepo.findOne.mockResolvedValue(passageiro);
+      mockComplaintCategoryRepo.findOne.mockResolvedValue({ id: 'cat-b', nome: 'X', ativo: true, ticketCategory: 'OUTROS', tenantId: 'tenant-B' });
+      await expect(service.createComplaintSelfPassageiro('user-1', { categoriaId: 'cat-b', assunto: 'a', descricao: 'b'.repeat(20) } as any))
+        .rejects.toThrow('Categoria de reclamação inválida.');
+      expect(mockTicketRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('T-01: categoria global (tenant NULL) continua aceita', async () => {
+      mockPassageiroRepo.findOne.mockResolvedValue(passageiro);
+      mockComplaintCategoryRepo.findOne.mockResolvedValue({ id: 'cat-g', nome: 'Geral', ativo: true, ticketCategory: 'OUTROS', tenantId: null });
+      mockTicketRepo.create.mockReturnValue({ id: 't-9' });
+      mockTicketRepo.save.mockResolvedValue({ id: 't-9' });
+      await expect(service.createComplaintSelfPassageiro('user-1', { categoriaId: 'cat-g', assunto: 'a', descricao: 'b'.repeat(20) } as any)).resolves.toBeDefined();
+    });
+
     it('createComplaintSelfPassageiro() cria o ticket com relacionadoTipo=PASSAGEIRO e tenantId/relacionadoId resolvidos do passageiro', async () => {
       mockPassageiroRepo.findOne.mockResolvedValue(passageiro);
       mockComplaintCategoryRepo.findOne.mockResolvedValue({ id: 'cat-1', nome: 'Cobrança', ativo: true, ticketCategory: 'FINANCEIRO' });
@@ -483,6 +500,12 @@ describe('SupportService — auditoria (Fase 2 item 6)', () => {
       mockLostItemCategoryRepo.findOne.mockResolvedValue(null);
       await expect(service.createLostItemSelfPassageiro('user-1', { categoriaId: 'cat-x', corridaId: 'ride-1', descricao: 'x' } as any))
         .rejects.toThrow();
+    });
+
+    it('T-01: createLostItemSelfPassageiro() recusa categoria de objeto de outro tenant', async () => {
+      mockLostItemCategoryRepo.findOne.mockResolvedValue({ ...categoria, tenantId: 'tenant-B' });
+      await expect(service.createLostItemSelfPassageiro('user-1', { categoriaId: 'cat-b', corridaId: 'ride-1', descricao: 'x' } as any))
+        .rejects.toThrow('Categoria de objeto inválida.');
     });
 
     it('createLostItemSelfPassageiro() rejeita corrida que não pertence ao passageiro autenticado', async () => {

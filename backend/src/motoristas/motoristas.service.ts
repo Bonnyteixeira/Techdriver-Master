@@ -279,7 +279,8 @@ export class MotoristasService {
     if (!motorista) throw new NotFoundException('Motorista não encontrado para este usuário');
 
     const plano = motorista.billingPlanId
-      ? await this.billingPlanRepository.findOne({ where: { id: motorista.billingPlanId } })
+      // T-01 — escopo de tenant também na leitura do plano do próprio motorista.
+      ? await this.billingPlanRepository.findOne({ where: { id: motorista.billingPlanId, tenantId: motorista.tenantId } })
       : null;
 
     const categoriasAtivas = Object.entries(motorista.enabledCategories ?? DEFAULT_ENABLED_CATEGORIES)
