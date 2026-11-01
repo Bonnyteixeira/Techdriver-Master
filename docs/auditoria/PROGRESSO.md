@@ -37,11 +37,11 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | D1 | **Matriz NÃO recebe por corrida.** Remover `ROYALTY_RIDE_SPLIT` (`svc:2447-2480`); Matriz só recebe mensalidade/taxas fixas; alinhar docs | Coerente com `doc/FINANCIAL_RULES.md:30-47`; o código é que diverge. Atenção: `liquidacao`, `operational-rules` (percentual matriz que soma 100%) e Controladoria/DRE leem esse split. O agente-fechamento-financeiro deve varrer `ROYALTY_RIDE_SPLIT`, `percentualMatriz` e `TransactionType.ROYALTY` antes de remover | 6 (código) / 8 (docs) | ⬜ |
 | D2 | **Revisada pelo usuário em 2026-11-01** (substitui "Asaas" e a versão intermediária "só Stripe"): o pagamento **não é amarrado a um gateway**. Todo fluxo de corrida (cadastro/tokenização de cartão, pré-autorização, captura, estorno, webhook, idempotência) passa **sempre** pelo Motor de Roteamento existente (`b/payment-providers`: `PaymentRouterService.resolveChain`, `PaymentProviderRegistry`, `payment_routing_rules`, `tenant_payment_providers`) + interface `IPaymentProvider` — nunca chamada direta a SDK/classe de gateway. Capacidade que falta entra na **interface comum** e é implementada por adapter; adapter sem a capacidade a declara ausente e o roteador faz fallback ou recusa explícita. **Stripe = primeiro adapter de cartão completo e validado ponta a ponta.** No app, a tokenização segue o provider resolvido para o tenant (endpoint que informa provider + chave pública) | Análise da interface atual e lacunas: seção "Motor de roteamento — capacidades para o fluxo de corrida" (CAP-xx) e "Lacunas por adapter" (GAP-xx). Achados: a interface não tem tokenização, autorização/captura, estorno parcial, idempotência nem erro tipado; cartão hoje fura o roteador (`instanceof AsaasAdapter` em `payments.service.ts:272` e Asaas fixo em `passenger-payment-methods.service.ts:185-190`); o `StripeAdapter` existe (Pix/boleto via PaymentIntent, webhook `Stripe-Signature` com HMAC + tolerância de 5 min sobre `rawBody`, refund total, cancel) mas `createCreditCard`/`createDebitCard` lançam erro. Histórico: o Asaas não tem tokenização client-side com chave pública (`POST /v3/creditCard/tokenizeCreditCard` exige `access_token` secreto) — por isso não serve como primeiro adapter de cartão | 2 | ⬜ (chaves ⏸ B-01) |
 | D3 | **Revisada em 2026-11-01:** Pix também passa pelo roteador, por método (`PaymentRoutingRule.metodoPagamento = PIX`); o gateway é o que a regra do tenant definir. **Fluxo Pix da corrida passa a ser pós-pago:** cobrança gerada **no fim da corrida** pelo valor final validado no servidor, QR/copia-e-cola no app, confirmação **só por webhook assinado** (nunca pelo cliente), expiração + idempotência | Adapters com Pix implementado: Asaas, Efí, Mercado Pago, Pagar.me, PagBank, Stripe. **Mais completo para ser o primeiro validado: Mercado Pago** — único com webhook realmente assinado (HMAC `x-signature` sobre `id;request-id;ts`) **e** confirmação por consulta ao gateway (`webhooks.service.ts:221-222` faz `getStatus` antes de aprovar), QR base64 + copia-e-cola, `refund`. Lacunas dele: expiração só por dia (`date_of_expiration` = fim do `dueDate`), sem tolerância de timestamp no webhook (replay), sem `X-Idempotency-Key`. Asaas (o mais exercitado) e Efí **não** atendem "webhook assinado" (token estático no header / hmac fixo na query). Stripe Pix tem HMAC + expiração em segundos, mas depende de conta Stripe Brasil com Pix habilitado (GAP-06). Mudança de modelo: P0-07, P0-08 e EST-07 foram reescopados (Pix deixa de ser pré-pago) | 2 | ⬜ (chaves ⏸ B-01) |
-| D4 | SMS do OTP: interface `SmsProvider` + adapter de log em dev; adapter real bloqueado | Nenhuma variável/setting de SMS existe (backend/.env.example nem `settings`) | 1 | ⏸ adapter real (B-03) |
+| D4 | SMS do OTP: interface `SmsProvider` + adapter de log em dev; adapter real bloqueado | Nenhuma variável/setting de SMS existe (backend/.env.example nem `settings`) | 1 | ✅ interface + adapter de log (17a40fc) / ⏸ adapter real (B-03) |
 | D5 | Proxy de voz: interface + pendência | Nada de telefonia no código; hoje é `tel:` direto | 5 | ⏸ adapter real (B-04) |
 | D6 | Pins reais de certificate pinning: bloqueado | `mobile/config/api-pins.json` só tem placeholders (`AAAA…=` e `////…8=`); build de produção já é barrado por `pins.mjs checar-build` | 1 | ⏸ (B-05) |
 | D7 | Avaliação pulável, com lembrete na próxima abertura | — | 7 | ⬜ |
-| D8 | Mesma conta com dois papéis (passageiro e motorista) | Hoje `users.role` é único (enum). Exige modelo de papéis múltiplos ou contexto ativo + migration; impacta JwtStrategy (revalida `payload.role === user.role`), RLS e `RolesGuard` | 1 | ⬜ |
+| D8 | Mesma conta com dois papéis (passageiro e motorista) | Hoje `users.role` é único (enum). Exige modelo de papéis múltiplos ou contexto ativo + migration; impacta JwtStrategy (revalida `payload.role === user.role`), RLS e `RolesGuard` | 1 | ✅ Etapa 1 (0999ebd): users.perfis_app + users.role como papel ativo; JwtStrategy/RolesGuard/RLS sem mudança |
 | D9 | TypeORM + `tenant_id` + RLS; dispatch migra para PostGIS `ST_DWithin` com índice GIST | **PostGIS NÃO está disponível** na imagem atual (`postgres:16-alpine`; `pg_available_extensions` só tem `cube`, `earthdistance`, `btree_gist` entre as geográficas). Mudança de infra necessária: ver B-06 | 4 (infra+código) / 8 (docs) | ⏸ parcial (B-06) |
 
 ### Itens gerados pelas decisões
@@ -85,16 +85,16 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P0-12 | C | Cotação com `quote_id`, TTL e preço travado + rota real (Directions) no preço (`svc:2939-2944`, `svc:63-64`, `svc:2989-2994`) | 2 | P0 | 3 | ⬜ (B-07) | RN-041, RN-042, F2-01, F2-09, F3-01 | | |
 | P0-13 | C | Cobertura obrigatória já na estimativa + estado "fora da área" no app | 2 | P0 | 3 | ⬜ | RN-043, F2-10, F2-11 | | |
 | P0-14 | C | Contrato de paradas (`address` × `endereco`) + máximo de 3 paradas validado no backend + paradas na polyline | 1 | P0 | 3 | ⬜ | F1-01, DOC-23 | | |
-| P0-15 | C | Tratar `mfaRequired`, `mfaSetupRequired` e `passwordChangeRequired` no login do app (hoje grava `undefined` como token) | 0 | P0 | 1 | ⬜ | F0-01, TELA-01, TELA-02 | | |
-| P0-16 | C | Bloqueio do app por status do motorista + estado online vindo do servidor (`app.store.ts:50`, `HomeScreen.tsx:590-595`) | 0/4 | P0 | 1 | ⬜ | RN-037, F0-05, F4-07, TELA-05 | | |
+| P0-15 | C | Tratar `mfaRequired`, `mfaSetupRequired` e `passwordChangeRequired` no login do app (hoje grava `undefined` como token) | 0 | P0 | 1 | ✅ | F0-01, TELA-01, TELA-02 | f32e7b9 | mobile/src/core/auth/auth.service.test.ts › P0-15 — etapas do login (8) |
+| P0-16 | C | Bloqueio do app por status do motorista + estado online vindo do servidor (`app.store.ts:50`, `HomeScreen.tsx:590-595`) | 0/4 | P0 | 1 | ✅ | RN-037, F0-05, F4-07, TELA-05 | f33531f | backend/src/motoristas/motoristas.service.spec.ts › P0-16 (saída forçada do ar, getAccountStatus); mobile/src/modules/driver/account-status/driverAccountStatus.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › motorista não ATIVO não fica online |
 | P0-17 | C | GPS e alerta de oferta em segundo plano (TaskManager, foreground service, `ACCESS_BACKGROUND_LOCATION`, full-screen intent, som em loop) | 0/4 | P0 | 5 | ⬜ | RN-072, F0-09, F4-08, T-10, TELA-07 | | |
 | P0-18 | C | Rastreamento ao vivo do motorista para o passageiro (WS `driver.location.update` → `driver.location`) + mapa real | 5 | P0 | 5 | ⬜ | F5-12, F5-14, TELA-22 | | |
 | P0-19 | C | Retomada da corrida ativa ao abrir o app (passageiro e motorista) + reconexão do socket com volta às salas | 5 | P0 | 5 | ⬜ | RN-073, F5-11, F5-21, F5-22, TELA-30, EST-06 | | |
 | P0-20 | C | PIN de embarque: mostrar ao passageiro, digitar no app do motorista, esconder do DTO do motorista (`svc:440-449`) | 5 | P0 | 5 | ⬜ | RN-060, F5-06, F5-15, TELA-26, TELA-27 | | |
 | P0-21 | C | Notificações do passageiro gravadas com `userId` em vez de `passageiro.id` (`svc:1625,1632,1638,1645`) | 8 | P0 | 7 | ⬜ | F8-01, RN-070 | | |
 | P0-22 | C | Push ao passageiro em cancelamento e "sem motorista" + tela `PASSENGER_NO_DRIVER_FOUND` | 4/8 | P0 | 4 | ⬜ | F4-05, PUSH-02, PUSH-03, TELA-21, EST-03 | | |
-| P0-23 | C | Gravar consentimento LGPD no autocadastro do motorista (`recordConsent` só no cadastro admin, `b/motoristas/motoristas.service.ts:341`) | 0 | P0 | 1 | ⬜ | F0-11, RN-040 | | |
-| P0-24 | C | Certificate pinning com valores reais; cleartext só em debug (`network_security_config.xml`) | T | P0 | 1 | ⏸ parcial — pins reais (B-05); "cleartext só em debug" é executável | D6, T-06 | | |
+| P0-23 | C | Gravar consentimento LGPD no autocadastro do motorista (`recordConsent` só no cadastro admin, `b/motoristas/motoristas.service.ts:341`) | 0 | P0 | 1 | ✅ | F0-11, RN-040 | d3054f3 | backend/src/driver-registration/driver-registration.service.spec.ts › P0-23 (3); mobile/src/modules/driver-registration/services/driverRegistration.service.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › consentimentos contrato + LGPD |
+| P0-24 | C | Certificate pinning com valores reais; cleartext só em debug (`network_security_config.xml`) | T | P0 | 1 | ⏸ parcial — cleartext só em debug ✅ (b7c2619); pins reais ⏸ B-05 | D6, T-06 | b7c2619 | mobile/src/core/security/nativeSecurityConfig.test.ts › P0-24 |
 
 ## P1 — necessário para operar com qualidade (17 linhas do plano)
 
@@ -111,8 +111,8 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P1-09 | C | Contestação de valor (prazo, estados, efeito financeiro, reversão proporcional motorista/franquia — sem Matriz por corrida, D1) | 7 | P1 | 7 | ⬜ | RN-068, F7-10, TELA-34, TELA-35 | | |
 | P1-10 | A | Métodos por franquia e `aceitaDinheiro` no backend; escolha de cartão; telas de falha e Pix expirado | 3 | P1 | 2 | ⬜ | RN-045, F3-02, TELA-16, TELA-19, TELA-20 | | |
 | P1-11 | A | Idempotência: `Idempotency-Key`, deduplicação de webhook, timeout no gateway, failover seguro | 3/T | P1 | 2 | ⬜ | RN-051, RN-047, F3-12 | | |
-| P1-12 | A | CNH no autocadastro; OTP de telefone; termos versionados; remover tenant padrão no cadastro | 0 | P1 | 1 | ⬜ | RN-038, RN-039, RN-040, F0-06 | | |
-| P1-13 | A | Prontidão do tenant (RN-036); corrida imediata verifica `tenant.status`; tela "serviço indisponível" | 0 | P1 | 1 | ⬜ | RN-036, F0-08, TELA-09, TELA-10 | | |
+| P1-12 | A | CNH no autocadastro; OTP de telefone; termos versionados; remover tenant padrão no cadastro | 0 | P1 | 1 | ✅ (SMS real ⏸ B-03) | RN-038, RN-039, RN-040, F0-06 | — | filhos |
+| P1-13 | A | Prontidão do tenant (RN-036); corrida imediata verifica `tenant.status`; tela "serviço indisponível" | 0 | P1 | 1 | ✅ | RN-036, F0-08, TELA-09, TELA-10 | — | filhos |
 | P1-14 | A | Push de aprovação, documentos e saque; job de vencimento; reenvio reabre a análise | 8 | P1 | 7 | ⬜ | RN-071, PUSH-05, PUSH-06, PUSH-07 | | |
 | P1-15 | A | Pin de embarque arrastável; agendamento pelo passageiro; ETA real por categoria | 1/2 | P1 | 3 | ⬜ | TELA-12, RN-078, F2-07 | | |
 | P1-16 | A | Dinâmica geográfica na estimativa; filtro `serviceType`; erros de estimativa visíveis | 2 | P1 | 3 | ⬜ | F2-05, F2-06, F2-08 | | |
@@ -127,10 +127,10 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P2-03 | C | Compartilhar viagem (link público com token, sem PII além do necessário, expira no fim da corrida) | 5 | P2 | 5 | ⬜ | F5-16, TELA-29 | | |
 | P2-04 | A | Gorjeta e tags de avaliação; fonte única da nota do passageiro | 7 | P2 | 7 | ⬜ | RN-067, F7-03, F7-05 | | |
 | P2-05 | A | Capacidade, pet e bagagem na categoria; `includedDistanceKm`/`includedTimeMinutes`; dinâmica por demanda | 2 | P2 | 3 | ⬜ | RN-077, F2-03, F2-12 | | |
-| P2-06 | D | Alternância de perfil passageiro ↔ motorista | 0 | P2 | 1 | ⬜ | ↪ RN-075 | | |
-| P2-07 | A | Taxa de aceitação e desempenho no app; fotos do veículo; detecção de cidade por GPS | 8/0 | P2 | 7/1 | ⬜ | RN-074, TELA-40, COMP-F0-01 | | |
+| P2-06 | D | Alternância de perfil passageiro ↔ motorista | 0 | P2 | 1 | ✅ (↪ RN-075) | ↪ RN-075 | 0999ebd | ↪ |
+| P2-07 | A | Taxa de aceitação e desempenho no app; fotos do veículo; detecção de cidade por GPS | 8/0 | P2 | 7/1 | 🔄 parte da Etapa 1 ✅ (COMP-F0-01, ff2e236); RN-074/TELA-40 na Etapa 7 | RN-074, TELA-40, COMP-F0-01 | — | — |
 | P2-08 | C | Endpoint de estimativa em lote (substitui N chamadas a `/estimar`); esconder campos de preço em `GET /service-categories` para papéis de app | 2 | P2 | 3 | ⬜ | F2-06 | | |
-| P2-09 | A | Restringir a chave do Maps; revisar `allowBackup`; categorias de suporte com escopo de tenant | T | P2 | 1 | ⬜ | T-07, T-01 | | |
+| P2-09 | A | Restringir a chave do Maps; revisar `allowBackup`; categorias de suporte com escopo de tenant | T | P2 | 1 | ✅ código / ⏸ console Google (T-07) | T-07, T-01 | — | filhos |
 
 ## Regras de negócio novas RN-036..RN-078 (43)
 
@@ -138,11 +138,11 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 
 | ID | Tipo | Regra | Fase | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|---|
-| RN-036 | C | Prontidão do tenant: checklist ampliado (tarifa, gateway, contrato do motorista, tipos de documento, FCM, modalidade) + 409 `TENANT_NOT_PRODUCTION_READY` em cadastro, login e criação de corrida | 0 | P1 | 1 | ⬜ | P1-13, F0-07 | | |
-| RN-037 | D | Bloqueio por status do motorista; online vem do servidor | 0 | P0 | 1 | ⬜ | ↪ P0-16 | | |
-| RN-038 | C | OTP de telefone por SMS obrigatório no cadastro; telefone único por tenant; `SmsProvider` + adapter de log em dev (D4) | 0 | P1 | 1 | ⬜ (adapter real ⏸ B-03) | P1-12, F0-02, TELA-03, TELA-04 | | |
-| RN-039 | C | CNH obrigatória no autocadastro (número, categoria, validade) — hoje `assertDriverEligibility` exige e o cadastro não coleta | 0 | P1 | 1 | ⬜ | P1-12, F0-04 | | |
-| RN-040 | C | Termos versionados servidos pelo backend; novo aceite a cada versão; consentimento LGPD em todos os cadastros | 0 | P1 | 1 | ⬜ | P0-23, F0-10, TELA-08 | | |
+| RN-036 | C | Prontidão do tenant: checklist ampliado (tarifa, gateway, contrato do motorista, tipos de documento, FCM, modalidade) + 409 `TENANT_NOT_PRODUCTION_READY` em cadastro, login e criação de corrida | 0 | P1 | 1 | ✅ | P1-13, F0-07 | 41abc4f | backend/src/tenants/tenant-readiness.service.spec.ts (8); backend/src/auth/auth.service.spec.ts › RN-036; backend/src/corridas/corridas.service.spec.ts › RN-036; backend/test/e2e/etapa1-acesso.e2e-spec.ts › login 409 TENANT_NOT_PRODUCTION_READY |
+| RN-037 | D | Bloqueio por status do motorista; online vem do servidor | 0 | P0 | 1 | ✅ (↪ P0-16) | ↪ P0-16 | f33531f | ↪ |
+| RN-038 | C | OTP de telefone por SMS obrigatório no cadastro; telefone único por tenant; `SmsProvider` + adapter de log em dev (D4) | 0 | P1 | 1 | ✅ (adapter SMS real ⏸ B-03) | P1-12, F0-02, TELA-03, TELA-04 | 17a40fc | backend/src/phone-verification/phone-verification.service.spec.ts (23); mobile/src/modules/shared/phone-otp/phoneOtp.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › OTP 503 / uso único |
+| RN-039 | C | CNH obrigatória no autocadastro (número, categoria, validade) — hoje `assertDriverEligibility` exige e o cadastro não coleta | 0 | P1 | 1 | ✅ | P1-12, F0-04 | 5b94429 | backend/src/driver-registration/driver-registration.service.spec.ts › RN-039 (4); mobile/src/modules/driver-registration/validations/cnh.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › CNH vencida / CNH gravada |
+| RN-040 | C | Termos versionados servidos pelo backend; novo aceite a cada versão; consentimento LGPD em todos os cadastros | 0 | P1 | 1 | ✅ | P0-23, F0-10, TELA-08 | 7fdca06 | backend/src/legal-terms/legal-terms.service.spec.ts (12); mobile/src/modules/shared/legal-terms/legalTerms.service.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › termos versionados / reaceite |
 | RN-041 | D | Cotação travada `quote_id` (2–5 min), consumida no create, rejeita expirada ou de outro passageiro | 2 | P0 | 3 | ⬜ | ↪ P0-12 | | |
 | RN-042 | A | Distância e tempo por rota real na estimativa e no fechamento, com fallback documentado | 2/6 | P0 | 3/6 | ⬜ | P0-12 (estimativa), P0-10 (fechamento) | | |
 | RN-043 | D | Cobertura obrigatória validada já na estimativa | 2 | P0 | 3 | ⬜ | ↪ P0-13 | | |
@@ -177,7 +177,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | RN-072 | D | Localização em segundo plano obrigatória para motorista online; para ao ficar offline | 0 | P0 | 5 | ⬜ | ↪ P0-17 | | |
 | RN-073 | D | Retomada da corrida ativa + reconexão do socket | 5 | P0 | 5 | ⬜ | ↪ P0-19 | | |
 | RN-074 | C | Taxa de aceitação do motorista: fórmula definida, endpoint e card no app | 8 | P2 | 7 | ⬜ | P2-07, F8-05, TELA-39 | | |
-| RN-075 | C | Alternância de perfil: mesma conta com dois papéis (D8) + troca de contexto | 0 | P2 | 1 | ⬜ | D8, P2-06, F0-03, TELA-11 | | |
+| RN-075 | C | Alternância de perfil: mesma conta com dois papéis (D8) + troca de contexto | 0 | P2 | 1 | ✅ | D8, P2-06, F0-03, TELA-11 | 0999ebd | backend/src/auth/perfis.service.spec.ts (6); backend/src/driver-registration/driver-registration.service.spec.ts › RN-075 (3); mobile/src/modules/shared/profiles/profiles.service.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › RN-075 troca de perfil |
 | RN-076 | C | Avaliação pendente: pulável com lembrete na próxima abertura (D7); motorista pode avaliar depois | 7 | P1 | 7 | ⬜ | D7, F7-06, TELA-37 | | |
 | RN-077 | C | Atributos da categoria (capacidade, pet, bagagem) + filtro `serviceType` no fluxo de corrida | 2 | P2 | 3 | ⬜ | P2-05, F2-06, F2-12, TELA-15 | | |
 | RN-078 | C | Agendamento: antecedência mín./máx., `allowsScheduling`, preço travado, PASSENGER liberado em `corridas-agendadas.controller.ts` | 1 | P1 | 3 | ⬜ | P1-15, F1-03, F1-04, TELA-13, TELA-14 | | |
@@ -186,17 +186,17 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 
 | ID | Tipo | Rota | Perfil | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|---|
-| TELA-01 | D | `MFA_VERIFY` | Auth | P0 | 1 | ⬜ | ↪ P0-15 | | |
-| TELA-02 | D | `PASSWORD_CHANGE_REQUIRED` | Auth | P0 | 1 | ⬜ | ↪ P0-15 | | |
-| TELA-03 | D | `PASSENGER_REG_PHONE_OTP` | Auth | P1 | 1 | ⬜ | ↪ RN-038 | | |
-| TELA-04 | D | `DRIVER_REG_PHONE_OTP` | Auth | P1 | 1 | ⬜ | ↪ RN-038 | | |
-| TELA-05 | C | `DRIVER_ACCOUNT_STATUS` (em análise, doc. pendente, reprovado, suspenso, bloqueado — motivo e próximos passos) | Motorista | P1 | 1 | ⬜ | P0-16, F8-03 | | |
-| TELA-06 | C | `PERMISSIONS_PRIMER` (explicar antes de pedir localização e notificações) | Ambos | P1 | 1 | ⬜ | COMP-F0-03 | | |
+| TELA-01 | D | `MFA_VERIFY` | Auth | P0 | 1 | ✅ (↪ P0-15) | ↪ P0-15 | f32e7b9 | ↪ |
+| TELA-02 | D | `PASSWORD_CHANGE_REQUIRED` | Auth | P0 | 1 | ✅ (↪ P0-15) | ↪ P0-15 | f32e7b9 | ↪ |
+| TELA-03 | D | `PASSENGER_REG_PHONE_OTP` | Auth | P1 | 1 | ✅ (↪ RN-038) | ↪ RN-038 | 17a40fc | ↪ |
+| TELA-04 | D | `DRIVER_REG_PHONE_OTP` | Auth | P1 | 1 | ✅ (↪ RN-038) | ↪ RN-038 | 17a40fc | ↪ |
+| TELA-05 | C | `DRIVER_ACCOUNT_STATUS` (em análise, doc. pendente, reprovado, suspenso, bloqueado — motivo e próximos passos) | Motorista | P1 | 1 | ✅ | P0-16, F8-03 | f33531f | mobile/src/modules/driver/account-status/driverAccountStatus.test.ts › TELA-05 |
+| TELA-06 | C | `PERMISSIONS_PRIMER` (explicar antes de pedir localização e notificações) | Ambos | P1 | 1 | ✅ | COMP-F0-03 | 7d9ede8 | mobile/src/modules/shared/permissions/permissionsPrimer.test.ts (4) |
 | TELA-07 | D | `DRIVER_BACKGROUND_LOCATION` | Motorista | P0 | 5 | ⬜ | ↪ P0-17 | | |
-| TELA-08 | D | `TERMS_RECONSENT` | Ambos | P1 | 1 | ⬜ | ↪ RN-040 | | |
-| TELA-09 | C | `SERVICE_UNAVAILABLE` (franquia indisponível) | Passageiro | P1 | 1 | ⬜ | P1-13, F0-08 | | |
-| TELA-10 | C | `CHANGE_CITY` | Passageiro | P1 | 1 | ⬜ | P1-13, F0-08 | | |
-| TELA-11 | D | `SWITCH_PROFILE` | Ambos | P2 | 1 | ⬜ | ↪ RN-075 | | |
+| TELA-08 | D | `TERMS_RECONSENT` | Ambos | P1 | 1 | ✅ (↪ RN-040) | ↪ RN-040 | 7fdca06 | ↪ |
+| TELA-09 | C | `SERVICE_UNAVAILABLE` (franquia indisponível) | Passageiro | P1 | 1 | ✅ | P1-13, F0-08 | c849a02 | mobile/src/modules/shared/service-unavailable/serviceAvailability.test.ts |
+| TELA-10 | C | `CHANGE_CITY` | Passageiro | P1 | 1 | ✅ | P1-13, F0-08 | c849a02 | mobile/src/modules/shared/service-unavailable/serviceAvailability.test.ts; mobile/src/modules/onboarding/location/cityByGps.test.ts |
+| TELA-11 | D | `SWITCH_PROFILE` | Ambos | P2 | 1 | ✅ (↪ RN-075) | ↪ RN-075 | 0999ebd | ↪ |
 | TELA-12 | C | `PASSENGER_PICKUP_ADJUST` (pin arrastável + reverse geocode) | Passageiro | P1 | 3 | ⬜ | P1-15, F1-02 | | |
 | TELA-13 | D | `PASSENGER_SCHEDULE_RIDE` | Passageiro | P1 | 3 | ⬜ | ↪ RN-078 | | |
 | TELA-14 | D | `PASSENGER_SCHEDULED_RIDES` | Passageiro | P1 | 3 | ⬜ | ↪ RN-078 | | |
@@ -333,17 +333,17 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 
 | ID | Tipo | Etapa (status auditoria) — o que falta | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
-| F0-01 | D | Login e-mail/senha (🟡): tratar MFA/troca de senha | P0 | 1 | ⬜ | ↪ P0-15 | | |
-| F0-02 | D | OTP de telefone (❌) | P1 | 1 | ⬜ | ↪ RN-038 | | |
-| F0-03 | D | Alternar passageiro ↔ motorista (❌) | P2 | 1 | ⬜ | ↪ RN-075 | | |
-| F0-04 | C | Autocadastro do motorista (🟡): além da CNH (RN-039) — coluna `origem`, fotos em base64 no JSON → storage, fotos do veículo | P1 | 1 | ⬜ | RN-039, TELA-40 | | |
-| F0-05 | D | Status "pendente de aprovação" (🟡): motorista não ATIVO entra no modo operacional; 403 engolido | P0 | 1 | ⬜ | ↪ P0-16 | | |
-| F0-06 | C | Fallback de tenant no cadastro (🟡): remover "tenant ATIVO mais antigo" (pode ser a Holding) (`useTenantId.ts:33`, `driver-registration.service.ts:83`) | P1 | 1 | ⬜ | P1-12 | | |
-| F0-07 | D | Bloqueio de tenant sem prontidão (🟡): checklist raso, create imediato não checa `tenant.status`, sem 409 | P1 | 1 | ⬜ | ↪ RN-036 | | |
-| F0-08 | D | App trata franquia indisponível (🟡): mensagem crua | P1 | 1 | ⬜ | ↪ TELA-09, TELA-10 | | |
+| F0-01 | D | Login e-mail/senha (🟡): tratar MFA/troca de senha | P0 | 1 | ✅ (↪ P0-15) | ↪ P0-15 | f32e7b9 | ↪ |
+| F0-02 | D | OTP de telefone (❌) | P1 | 1 | ✅ (↪ RN-038) | ↪ RN-038 | 17a40fc | ↪ |
+| F0-03 | D | Alternar passageiro ↔ motorista (❌) | P2 | 1 | ✅ (↪ RN-075) | ↪ RN-075 | 0999ebd | ↪ |
+| F0-04 | C | Autocadastro do motorista (🟡): além da CNH (RN-039) — coluna `origem`, fotos em base64 no JSON → storage, fotos do veículo | P1 | 1 | ✅ (documentos do motorista em storage → AN-06) | RN-039, TELA-40 | e122e4c | backend/src/driver-registration/driver-registration.service.spec.ts › F0-04 (5); backend/src/motoristas/motoristas.service.spec.ts › F0-04; backend/test/e2e/etapa1-acesso.e2e-spec.ts › origem/fotos do veículo |
+| F0-05 | D | Status "pendente de aprovação" (🟡): motorista não ATIVO entra no modo operacional; 403 engolido | P0 | 1 | ✅ (↪ P0-16) | ↪ P0-16 | f33531f | ↪ |
+| F0-06 | C | Fallback de tenant no cadastro (🟡): remover "tenant ATIVO mais antigo" (pode ser a Holding) (`useTenantId.ts:33`, `driver-registration.service.ts:83`) | P1 | 1 | ✅ | P1-12 | a921f62 | backend/src/driver-registration/driver-registration.controller.spec.ts › F0-06 (3); backend/src/driver-registration/driver-registration.service.spec.ts › F0-06; mobile/src/modules/driver-registration/hooks/useTenantId.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › F0-06 |
+| F0-07 | D | Bloqueio de tenant sem prontidão (🟡): checklist raso, create imediato não checa `tenant.status`, sem 409 | P1 | 1 | ✅ (↪ RN-036) | ↪ RN-036 | 41abc4f | ↪ |
+| F0-08 | D | App trata franquia indisponível (🟡): mensagem crua | P1 | 1 | ✅ (↪ TELA-09/10) | ↪ TELA-09, TELA-10 | c849a02 | ↪ |
 | F0-09 | D | Localização em segundo plano (❌) | P0 | 5 | ⬜ | ↪ P0-17 | | |
-| F0-10 | C | Termos do passageiro (🟡): texto fixo no app, versão `'1.0'` fixa, sem reaceite | P1 | 1 | ⬜ | RN-040 | | |
-| F0-11 | D | Termos do motorista (🟡): LGPD não gravado no autocadastro | P0 | 1 | ⬜ | ↪ P0-23 | | |
+| F0-10 | C | Termos do passageiro (🟡): texto fixo no app, versão `'1.0'` fixa, sem reaceite | P1 | 1 | ✅ | RN-040 | 7fdca06 | backend/src/passenger-registration/passenger-registration.service.spec.ts › RN-040 (3) |
+| F0-11 | D | Termos do motorista (🟡): LGPD não gravado no autocadastro | P0 | 1 | ✅ (↪ P0-23) | ↪ P0-23 | d3054f3 | ↪ |
 
 ### Fase 1 — Solicitação (2 🟡 + 2 ❌)
 
@@ -403,7 +403,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F4-04 | C | Idempotência do aceite (🟡): retry vira 400 → mesmo motorista recebe sucesso | P1 | 4 | ⬜ | P1-01 | | |
 | F4-05 | D | Sem motorista: aviso ao passageiro (🟡) | P0 | 4 | ⬜ | ↪ P0-22 | | |
 | F4-06 | D | Pix/aprovação operacional dentro da janela (❌ bug) | P0 | 4 | ⬜ | ↪ P0-08 | | |
-| F4-07 | D | Online e offline (🟡): estado do servidor; despacho ignorar OFFLINE | P0 | 1 | ⬜ | ↪ P0-16 (+ COMP-F4-01 no despacho) | | |
+| F4-07 | D | Online e offline (🟡): estado do servidor; despacho ignorar OFFLINE | P0 | 1 | ✅ lado app/servidor (↪ P0-16); filtro OFFLINE no despacho = COMP-F4-01 (Etapa 4) | ↪ P0-16 (+ COMP-F4-01 no despacho) | f33531f | ↪ |
 | F4-08 | D | Oferta em segundo plano (🟡) | P0 | 5 | ⬜ | ↪ P0-17 | | |
 | F4-09 | D | Recusa/timeout passa ao próximo (🟡) | P1 | 4 | ⬜ | ↪ P1-02 | | |
 | F4-10 | D | Motorista ocupado não aceita outra (❌) | P1 | 4 | ⬜ | ↪ RN-054 | | |
@@ -469,7 +469,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 |---|---|---|---|---|---|---|---|---|
 | F8-01 | D | Notificações (🟡 bug ID) | P0 | 7 | ⬜ | ↪ P0-21 | | |
 | F8-02 | D | Documentos e vencimentos (🟡) | P1 | 7 | ⬜ | ↪ RN-071 | | |
-| F8-03 | C | Status da conta (🟡): rótulo "Documentos: Aprovado" vem do status do veículo (`EditProfileScreen.tsx:344`) | P1 | 1 | ⬜ | TELA-05 | | |
+| F8-03 | C | Status da conta (🟡): rótulo "Documentos: Aprovado" vem do status do veículo (`EditProfileScreen.tsx:344`) | P1 | 1 | ✅ | TELA-05 | 7117e84 | mobile/src/modules/driver/account-status/driverAccountStatus.test.ts › F8-03 (5) |
 | F8-04 | A | Push em todas as transições (🟡): 7 sem push | P1 | 7 | ⬜ | PUSH-01..07 | | |
 | F8-05 | D | Taxa de aceitação (❌) | P2 | 7 | ⬜ | ↪ RN-074 | | |
 
@@ -477,14 +477,14 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 
 | ID | Tipo | Item (status auditoria) — o que falta | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
-| T-01 | C | Escopo DRIVER/PASSENGER pelo JWT (🟡): categorias de suporte e plano de cobrança sem checagem de tenant (`support.service.ts:393,476,523`) | P1 | 1 | ⬜ | P2-09, F7-08 | | |
+| T-01 | C | Escopo DRIVER/PASSENGER pelo JWT (🟡): categorias de suporte e plano de cobrança sem checagem de tenant (`support.service.ts:393,476,523`) | P1 | 1 | ✅ | P2-09, F7-08 | 609ed42 | backend/src/support/support.service.spec.ts › T-01 (3); backend/src/billing-plans/billing-plans.service.spec.ts › T-01; backend/test/e2e/etapa1-acesso.e2e-spec.ts › T-01 |
 | T-02 | C | Erros, estado vazio e carregamento (🟡): separar erro de vazio (`driver/wallet/WalletScreen.tsx:132-133`, `RideLifecycleContainer.tsx:122-174`) | P1 | 5 | ⬜ | COMP-F8-02 | | |
 | T-03 | C | Offline (❌): NetInfo, fila idempotente para chegar/iniciar/finalizar | P1 | 5 | ⬜ | P1-17 | | |
 | T-04 | D | Idempotência da criação de corrida (🟡): `Idempotency-Key` | P1 | 2 | ⬜ | ↪ RN-051 | | |
 | T-05 | C | Valores nunca do cliente (🟡): distância, duração, pedágio e espera ainda vêm do cliente | P0 | 6 | ⬜ | P0-10, F6-02, RN-058 | | |
 | T-09 | D | Idempotência no gateway (❌): failover sem chave → cobrança dupla | P1 | 2 | ⬜ | ↪ RN-051 | | |
-| T-06 | D | Certificate pinning (🟡) | P0 | 1 | ⏸ (B-05) | ↪ P0-24 | | |
-| T-07 | C | Chaves expostas (🟡): restringir `EXPO_PUBLIC_MAPS_API_KEY` por pacote+SHA-1 (console Google — documentar passo, credencial do dono); `allowBackup="true"` revisar | P2 | 1 | ⬜ | P2-09 | | |
+| T-06 | D | Certificate pinning (🟡) | P0 | 1 | ⏸ (↪ P0-24, pins reais B-05) | ↪ P0-24 | b7c2619 | ↪ |
+| T-07 | C | Chaves expostas (🟡): restringir `EXPO_PUBLIC_MAPS_API_KEY` por pacote+SHA-1 (console Google — documentar passo, credencial do dono); `allowBackup="true"` revisar | P2 | 1 | ✅ código (allowBackup=false) / ⏸ restrição da chave no console Google (credencial do dono) | P2-09 | b7c2619 | mobile/src/core/security/nativeSecurityConfig.test.ts › T-07 |
 | T-08 | D | Webhooks duplicados (🟡): tabela `webhook_events`; despacho condicional | P1 | 2 | ⬜ | ↪ RN-051 | | |
 | T-10 | D | GPS do motorista em segundo plano (❌) | P0 | 5 | ⬜ | ↪ P0-17 | | |
 
@@ -492,9 +492,9 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 
 | ID | Tipo | Descrição | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
-| COMP-F0-01 | C | Detecção de cidade por GPS no onboarding (PRD) | P2 | 1 | ⬜ | P2-07, DOC-14 | | |
-| COMP-F0-02 | C | Passageiro nasce ATIVO sem verificação (resolver junto com OTP) | P1 | 1 | ⬜ | RN-038 | | |
-| COMP-F0-03 | D | Tela explicativa antes do pedido de notificações | P1 | 1 | ⬜ | ↪ TELA-06 | | |
+| COMP-F0-01 | C | Detecção de cidade por GPS no onboarding (PRD) | P2 | 1 | ✅ | P2-07, DOC-14 | ff2e236 | mobile/src/modules/onboarding/location/cityByGps.test.ts (6) |
+| COMP-F0-02 | C | Passageiro nasce ATIVO sem verificação (resolver junto com OTP) | P1 | 1 | ✅ | RN-038 | 17a40fc | backend/src/passenger-registration/passenger-registration.service.spec.ts › RN-038 (2) |
+| COMP-F0-03 | D | Tela explicativa antes do pedido de notificações | P1 | 1 | ✅ (↪ TELA-06) | ↪ TELA-06 | 7d9ede8 | ↪ |
 | COMP-F1-01 | C | `showsUserLocation={false}` (`HomeMap.tsx:300`) | P2 | 3 | ⬜ | — | | |
 | COMP-F1-02 | C | Atalhos Casa/Trabalho na Home | P2 | 3 | ⬜ | — | | |
 | COMP-F1-03 | C | Places Autocomplete restrito à área da franquia | P2 | 3 | ⬜ | P0-13 | | |
@@ -553,6 +553,9 @@ Problemas encontrados durante o programa e fora do escopo do item em curso. Form
 | AN-03 | 2026-11-01 | Etapa 0 | Mobile sem ESLint configurado (nem script `lint`) — portão do mobile usa só `tsc` + jest | `mobile/package.json` | 9 (decidir) | ⬜ |
 | AN-04 | 2026-11-01 | Etapa 0 | `npm run lint` do backend: 19 warnings pré-existentes (imports não usados), 0 erros | Log de portões, L0 | — (baseline) | ⬜ |
 | AN-05 | 2026-11-01 | Etapa 0 | `mobile/android/` é mantido à mão e o prebuild do Android é pulado (comentários em `app.config.js`; memória do projeto "EAS Build: prebuild/.easignore"). `npx expo prebuild --clean` dentro de `mobile/` **destruiria** customizações nativas (sons em `res/raw`, `network_security_config.xml`, regras de backup do SecureStore). Ver procedimento seguro no portão | `app.config.js:9-12,28-36` | todos | ⬜ |
+| AN-06 | 2026-11-01 | Etapa 1 | Documentos do motorista (`driver_documents.arquivo_base64`) continuam em base64 na coluna; a selfie e as fotos do veículo do autocadastro já passam pelo `StorageService` (F0-04). Migrar documentos exige colunas url/storage_key e ajustar a análise no painel (motoristas) | `b/motoristas/entities/driver-document.entity.ts:30` | 7 (ou 9) | ⬜ |
+| AN-07 | 2026-11-01 | Etapa 1 | Painel sem tela para a Matriz publicar nova versão dos termos (RN-040): a API existe (`GET/POST /legal-terms`, MASTER_ROLES), a publicação hoje é por API | `b/legal-terms/legal-terms.controller.ts` | 8 | ⬜ |
+| AN-08 | 2026-11-01 | Etapa 1 | Ambiente local (Docker, NODE_ENV=production) não envia SMS: sem provedor o OTP responde 503 e com `SMS_PROVIDER=log` o código não vai ao log em produção — cadastro pelo app no stack local exige provedor real (B-03) ou rodar o backend fora do Docker (NODE_ENV=development, código no log) | `b/phone-verification/sms/sms-provider.ts` | 1 (B-03) | ⬜ |
 
 ---
 
@@ -602,3 +605,4 @@ node docs/auditoria/contar-progresso.mjs
 | Etapa | Data | Branch / merge | G1 | G2 | G3 | G4 | G5 | G6 | G7 | G8 | G9 | Observações |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 0 | 2026-11-01 | main | 0 err | 0 err/19 warn | 3574/3575 (AN-01) | — | 0 err | 1/1 | ok (show/run) | 3/3 | n/a | linha de base |
+| 1 | 2026-11-01 | fix/etapa-1-acesso-seguranca → main (merge --no-ff) | 0 err | 0 err/19 warn | **3673/3673** (248 suítes; AN-01 passou na suíte completa) | ok | 0 err | **66/66** (13 suítes) | 4 migrations (192000–195000): run → revert ×4 → run, show 197 [X] | **22/22** (2 suítes; 19 novos da Etapa 1) | prebuild Android temporário ok (allowBackup=false); iOS não roda em Windows; check-android-resources ok; expo install --check só AN-02 | 20/21 C ✅, P0-24 ⏸ parcial (pins B-05); RN-038 adapter SMS real ⏸ B-03; T-07 console Google ⏸; AN-06..08 |
