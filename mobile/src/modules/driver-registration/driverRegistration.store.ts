@@ -41,7 +41,7 @@ interface DriverRegistrationState {
   reset: () => void;
 }
 
-const emptyPersonal: PersonalData = { name: '', lastName: '', email: '', phone: '', cpf: '', birthDate: '', sexo: null };
+const emptyPersonal: PersonalData = { name: '', lastName: '', email: '', phone: '', cpf: '', birthDate: '', sexo: null, cnhNumero: '', cnhCategoria: null, cnhValidade: '' };
 const emptyAddress: AddressData = {
   zipCode: '', country: '', address: '', addressNumber: '', addressComplement: '', neighborhood: '', city: '', state: '',
 };
@@ -119,7 +119,7 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       name: '@techdriver:driver-registration',
       storage: createJSONStorage(() => AsyncStorage),
       partialize: (s) => ({
-        currentStep: s.currentStep, selfieUri: s.selfieUri, personal: { ...s.personal, cpf: '' }, address: s.address, vehicle: s.vehicle,
+        currentStep: s.currentStep, selfieUri: s.selfieUri, personal: { ...s.personal, cpf: '', cnhNumero: '' }, address: s.address, vehicle: s.vehicle,
         documents: s.documents, selectedServiceOptions: s.selectedServiceOptions, contractId: s.contractId,
         contractAccepted: s.contractAccepted, lgpdAccepted: s.lgpdAccepted, billingPlanId: s.billingPlanId, referralCode: s.referralCode,
         // banking fica de fora de propósito — ver comentário acima do store.

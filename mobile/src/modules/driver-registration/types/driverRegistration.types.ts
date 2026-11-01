@@ -53,7 +53,13 @@ export interface PersonalData {
   cpf: string;
   birthDate: string;
   sexo: Sexo | null;
+  // RN-039 — CNH (número de registro, categoria, validade dd/mm/aaaa).
+  cnhNumero: string;
+  cnhCategoria: CnhCategoria | null;
+  cnhValidade: string;
 }
+
+export type CnhCategoria = 'A' | 'B' | 'AB' | 'C' | 'D' | 'E';
 
 export interface AddressData {
   zipCode: string;

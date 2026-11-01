@@ -4,7 +4,7 @@ import { BadRequestException } from '@nestjs/common';
 import { DriverRegistrationService } from './driver-registration.service';
 import { User } from '../users/entities/user.entity';
 import { Veiculo } from '../veiculos/entities/veiculo.entity';
-import { Motorista } from '../motoristas/entities/motorista.entity';
+import { CnhCategoria, Motorista } from '../motoristas/entities/motorista.entity';
 import { DriverDocument } from '../motoristas/entities/driver-document.entity';
 import { DriverDocumentType } from '../motoristas/entities/driver-document-type.entity';
 import { ServiceCategory, VehicleType } from '../service-categories/entities/service-category.entity';
@@ -114,6 +114,9 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
       cpf: '52998224725', // CPF válido (checksum)
       birthDate: '1990-01-01',
       sexo: Sexo.MASCULINO,
+      cnhNumero: '12345678901',
+      cnhCategoria: CnhCategoria.B,
+      cnhValidade: '2099-12-31',
       vehicle: { marca: 'Fiat', modelo: 'Uno', ano: 2020, cor: 'Branco', placa: 'ABC1D23', serviceCategoryId: 'cat-1' },
       documents: [],
       banking: { bank: 'Banco X', agency: '0001', account: '12345', accountType: TipoContaBancaria.CORRENTE, pixKeyType: TipoChavePix.CPF, pixKeyValue: '52998224725' },
@@ -280,6 +283,61 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
 
   // F0-06 — a Holding (Matriz) é um tenant ATIVO sem operação; nunca serve de
   // operação de cadastro, nem por fallback nem por payload manipulado.
+  // RN-039 — a ativação exige CNH (assertDriverEligibility) e o autocadastro
+  // não a coletava: todo motorista do app nascia impossível de ativar.
+  describe('RN-039 — CNH no autocadastro', () => {
+    function managerPara(vehicleType: VehicleType) {
+      const motoristaRepo = { findOne: jest.fn().mockResolvedValue(null), create: jest.fn((v: any) => v), save: jest.fn().mockResolvedValue({ id: 'm-1', name: 'M' }) };
+      const repos: Record<string, any> = {
+        user: { findOne: jest.fn().mockResolvedValue(null), create: jest.fn((v: any) => v), save: jest.fn().mockResolvedValue({ id: 'user-1' }) },
+        veiculo: { findOne: jest.fn().mockResolvedValue(null), create: jest.fn((v: any) => v), save: jest.fn().mockResolvedValue({}) },
+        motorista: motoristaRepo,
+        categoria: { findOne: jest.fn().mockResolvedValue({ id: 'cat-1', vehicleType }) },
+      };
+      const generic = { find: jest.fn().mockResolvedValue([]), findOne: jest.fn().mockResolvedValue({ id: 'x', version: 1, city: 'C', state: 'SP', slug: 'f' }), create: jest.fn((v: any) => v), save: jest.fn((v: any) => Promise.resolve(v)) };
+      const manager = { getRepository: (e: any) => (e === User ? repos.user : e === Veiculo ? repos.veiculo : e === Motorista ? repos.motorista : e === ServiceCategory ? repos.categoria : generic) };
+      return { manager, motoristaRepo };
+    }
+    const dto = (over: Partial<RegisterDriverDto> = {}) => ({
+      tenantId: 'tenant-A', name: 'Mot', email: 'm@t.com', phone: '11999999999', cpf: '52998224725', birthDate: '1990-01-01', sexo: Sexo.MASCULINO,
+      cnhNumero: '12345678901', cnhCategoria: CnhCategoria.B, cnhValidade: '2099-12-31',
+      vehicle: { marca: 'F', modelo: 'U', ano: 2020, cor: 'B', placa: 'ABC1D23', serviceCategoryId: 'cat-1' }, documents: [],
+      banking: { bank: 'B', agency: '1', account: '2', accountType: TipoContaBancaria.CORRENTE, pixKeyType: TipoChavePix.CPF, pixKeyValue: '52998224725' },
+      password: 'SenhaForte@123', contractId: 'c', contractAccepted: true, lgpdAccepted: true, billingPlanId: 'p', ...over,
+    } as RegisterDriverDto);
+
+    beforeEach(() => mockAuthService.issueTokensForUser.mockResolvedValue({ access_token: 'a', refresh_token: 'r' }));
+
+    it('grava número, categoria e validade da CNH no motorista', async () => {
+      const { manager, motoristaRepo } = managerPara(VehicleType.CARRO);
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+      await service.register(dto());
+      expect(motoristaRepo.create).toHaveBeenCalledWith(expect.objectContaining({ cnhNumber: '12345678901', cnhCategory: CnhCategoria.B, cnhExpiry: expect.any(Date) }));
+    });
+
+    it('CNH vencida → 400', async () => {
+      const { manager } = managerPara(VehicleType.CARRO);
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+      await expect(service.register(dto({ cnhValidade: '2020-01-01' }))).rejects.toThrow(/CNH vencida/);
+    });
+
+    it('categoria A não habilita carro; B não habilita moto', async () => {
+      const carro = managerPara(VehicleType.CARRO);
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(carro.manager));
+      await expect(service.register(dto({ cnhCategoria: CnhCategoria.A }))).rejects.toThrow(/não habilita/);
+      const moto = managerPara(VehicleType.MOTO);
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(moto.manager));
+      await expect(service.register(dto({ cnhCategoria: CnhCategoria.B }))).rejects.toThrow(/não habilita/);
+    });
+
+    it('CNH já cadastrada → 409', async () => {
+      const { manager, motoristaRepo } = managerPara(VehicleType.CARRO);
+      motoristaRepo.findOne.mockImplementation(({ where }: any) => Promise.resolve(where.cnhNumber ? { id: 'outro' } : null));
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+      await expect(service.register(dto())).rejects.toThrow(/CNH já cadastrada/);
+    });
+  });
+
   describe('F0-06 — sem tenant padrão / Holding fora do cadastro', () => {
     it('getTenantById devolve null para a Holding mesmo ATIVA', async () => {
       (mockDataSource.getRepository as jest.Mock).mockReturnValue({ findOne: jest.fn().mockResolvedValue({ id: 'h', slug: 'techdriver-holding', status: TenantStatus.ATIVO }) });

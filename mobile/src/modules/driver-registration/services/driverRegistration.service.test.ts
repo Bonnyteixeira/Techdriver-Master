@@ -11,7 +11,7 @@ import { driverRegistrationService, RegisterDriverPayload } from './driverRegist
 
 const payload = (over: Partial<RegisterDriverPayload> = {}): RegisterDriverPayload => ({
   tenantId: 't-1',
-  personal: { name: 'Ana', lastName: 'Lima', email: 'ana@x.com', phone: '11999999999', cpf: '52998224725', birthDate: '01/01/1990', sexo: 'FEMININO' as any },
+  personal: { name: 'Ana', lastName: 'Lima', email: 'ana@x.com', phone: '11999999999', cpf: '52998224725', birthDate: '01/01/1990', sexo: 'FEMININO' as any, cnhNumero: '123.456.789-01', cnhCategoria: 'B', cnhValidade: '31/12/2099' },
   address: { zipCode: '', country: '', address: '', addressNumber: '', addressComplement: '', neighborhood: '', city: '', state: '' },
   selfieUri: null,
   vehicle: { marca: 'Fiat', modelo: 'Uno', ano: 2020, cor: 'Branco', placa: 'ABC1D23', serviceCategoryId: 'c-1' },
@@ -36,6 +36,12 @@ describe('driverRegistrationService.register', () => {
     const body = (api.post as jest.Mock).mock.calls[0][1];
     expect(body.lgpdAccepted).toBe(true);
     expect(body.contractAccepted).toBe(true);
+  });
+
+  it('RN-039: envia a CNH (só dígitos, validade em ISO)', async () => {
+    await driverRegistrationService.register(payload());
+    const body = (api.post as jest.Mock).mock.calls.at(-1)[1];
+    expect(body).toEqual(expect.objectContaining({ cnhNumero: '12345678901', cnhCategoria: 'B', cnhValidade: '2099-12-31' }));
   });
 
   it('não converte a ausência do aceite em true', async () => {

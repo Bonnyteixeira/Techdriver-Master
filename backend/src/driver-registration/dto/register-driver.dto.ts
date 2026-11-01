@@ -5,6 +5,7 @@ import {
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsSafeFileBase64 } from '../../common/validators/safe-file-base64.validator';
+import { CnhCategoria } from '../../motoristas/entities/motorista.entity';
 
 // Wizard de autocadastro do motorista (app mobile) — corpo único de
 // POST /drivers/register, submetido no fim da Etapa 09 (Modalidade
@@ -68,6 +69,18 @@ export class RegisterDriverDto {
   @ApiProperty() @IsNotEmpty() @IsString() cpf: string;
   @ApiProperty() @IsDateString() birthDate: string;
   @ApiProperty({ enum: Sexo }) @IsEnum(Sexo) sexo: Sexo;
+
+  // RN-039 — CNH obrigatória no autocadastro. assertDriverEligibility exige
+  // CNH para ativar o motorista, mas o wizard nunca a coletava: todo
+  // autocadastro ficava travado em PENDENTE até a franquia digitar a CNH.
+  // Formato aqui; validade (não vencida) e categoria × veículo no service.
+  @ApiProperty({ description: 'Número de registro da CNH (11 dígitos)' })
+  @Matches(/^\d{11}$/, { message: 'Número da CNH deve ter 11 dígitos' })
+  cnhNumero: string;
+
+  @ApiProperty({ enum: CnhCategoria }) @IsEnum(CnhCategoria, { message: 'Categoria da CNH inválida' }) cnhCategoria: CnhCategoria;
+
+  @ApiProperty({ description: 'Validade da CNH (YYYY-MM-DD)' }) @IsDateString({}, { message: 'Validade da CNH inválida' }) cnhValidade: string;
 
   // Endereço (Etapa de Endereço) — opcional, nenhum campo bloqueia o
   // cadastro (mesmo raciocínio de RegisterPassengerDto/BR-PASS-002).

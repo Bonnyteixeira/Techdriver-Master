@@ -3,7 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { User, UserStatus } from '../users/entities/user.entity';
 import { Role } from '../roles/roles.enum';
-import { Motorista, MotoristaSatus } from '../motoristas/entities/motorista.entity';
+import { CnhCategoria, Motorista, MotoristaSatus } from '../motoristas/entities/motorista.entity';
 import { Veiculo, VeiculoCategoria, VeiculoStatus } from '../veiculos/entities/veiculo.entity';
 import { DriverDocument, DriverDocumentStatus } from '../motoristas/entities/driver-document.entity';
 import { DriverDocumentType } from '../motoristas/entities/driver-document-type.entity';
@@ -41,6 +41,28 @@ const VEHICLE_TYPE_TO_CATEGORIA: Record<VehicleType, VeiculoCategoria> = {
 };
 
 const DRIVER_CONTRACT_TYPE = 'Contrato de Parceria';
+
+// RN-039 — categoria da CNH compatível com o tipo de veículo da categoria
+// escolhida: moto exige A; carro/SUV/táxi/utilitário exige B ou superior;
+// van (transporte de passageiros acima de 8 lugares) exige D ou E.
+const CNH_POR_VEICULO: Partial<Record<VehicleType, CnhCategoria[]>> = {
+  [VehicleType.MOTO]: [CnhCategoria.A, CnhCategoria.AB],
+  [VehicleType.CARRO]: [CnhCategoria.B, CnhCategoria.AB, CnhCategoria.C, CnhCategoria.D, CnhCategoria.E],
+  [VehicleType.SUV]: [CnhCategoria.B, CnhCategoria.AB, CnhCategoria.C, CnhCategoria.D, CnhCategoria.E],
+  [VehicleType.TAXI]: [CnhCategoria.B, CnhCategoria.AB, CnhCategoria.C, CnhCategoria.D, CnhCategoria.E],
+  [VehicleType.UTILITARIO]: [CnhCategoria.B, CnhCategoria.AB, CnhCategoria.C, CnhCategoria.D, CnhCategoria.E],
+  [VehicleType.VAN]: [CnhCategoria.D, CnhCategoria.E],
+};
+
+export function assertCnhAutocadastro(cnhValidade: string, cnhCategoria: CnhCategoria, vehicleType: VehicleType): void {
+  const validade = new Date(`${String(cnhValidade).slice(0, 10)}T23:59:59`);
+  if (Number.isNaN(validade.getTime())) throw new BadRequestException('Validade da CNH inválida');
+  if (validade < new Date()) throw new BadRequestException('CNH vencida — renove a habilitação antes de se cadastrar');
+  const aceitas = CNH_POR_VEICULO[vehicleType];
+  if (aceitas && !aceitas.includes(cnhCategoria)) {
+    throw new BadRequestException(`A categoria ${cnhCategoria} da CNH não habilita o tipo de veículo escolhido (aceitas: ${aceitas.join(', ')})`);
+  }
+}
 // Versão do termo de tratamento de dados aceito no autocadastro — mesma
 // versão já gravada pelo cadastro administrativo (motoristas.service.ts).
 const DRIVER_LGPD_TERMS_VERSION = '1.0';
@@ -199,6 +221,9 @@ export class DriverRegistrationService {
       if (await motoristaRepo.findOne({ where: { cpf: dto.cpf.replace(/\D/g, '') } })) {
         throw new ConflictException('CPF já cadastrado');
       }
+      if (await motoristaRepo.findOne({ where: { cnhNumber: dto.cnhNumero } })) {
+        throw new ConflictException('CNH já cadastrada');
+      }
       // V-09 (hardening Veículos): identidade veicular única — o cadastro
       // administrativo (VeiculosService) já checava placa; o autocadastro não
       // checava nada, permitindo "clonar" um veículo já aprovado (inclusive de
@@ -224,6 +249,7 @@ export class DriverRegistrationService {
 
       const categoria = await categoriaRepo.findOne({ where: { id: dto.vehicle.serviceCategoryId, tenantId: dto.tenantId } });
       if (!categoria) throw new NotFoundException('Categoria de veículo inválida para esta operação');
+      assertCnhAutocadastro(dto.cnhValidade, dto.cnhCategoria, categoria.vehicleType);
 
       // Qualquer modalidade configurada pela franquia serve — não só o "Plano
       // Principal" (`active`). A escolha do motorista é gravada em
@@ -291,6 +317,10 @@ export class DriverRegistrationService {
           // Perfil (BR-PROF-001) mostraria o campo sempre vazio pra todo
           // motorista, mesmo quem preencheu no cadastro.
           sexo: dto.sexo,
+          // RN-039 — CNH coletada no autocadastro (exigida pela ativação).
+          cnhNumber: dto.cnhNumero,
+          cnhCategory: dto.cnhCategoria,
+          cnhExpiry: new Date(`${dto.cnhValidade.slice(0, 10)}T12:00:00Z`),
           zipCode: dto.zipCode,
           country: dto.country,
           address: dto.address,
