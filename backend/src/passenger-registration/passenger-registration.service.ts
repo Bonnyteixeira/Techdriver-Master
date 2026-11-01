@@ -6,7 +6,7 @@ import { Role } from '../roles/roles.enum';
 import { Passageiro, PassageiroStatus } from '../passageiros/entities/passageiro.entity';
 import { PassengerEmergencyContact } from '../security/entities/passenger-emergency-contact.entity';
 import { PassengerPixKey } from '../security/entities/passenger-pix-key.entity';
-import { Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
+import { HOLDING_SLUG, Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
 import { hashPassword } from '../common/utils/password.util';
 import { isValidCpf, isAtLeast18 } from '../common/utils/cpf.util';
 import { AuthService } from '../auth/auth.service';
@@ -84,7 +84,8 @@ export class PassengerRegistrationService {
       // novos usuários (nunca passou pela tela pública de Localização, que só
       // lista tenant ATIVO — ver GET /public/franchise-locations).
       const tenant = await tenantRepo.findOne({ where: { id: dto.tenantId, status: TenantStatus.ATIVO } });
-      if (!tenant) throw new NotFoundException('Operação inválida ou indisponível para autocadastro');
+      // F0-06 — a Holding (Matriz) não é operação de cadastro.
+      if (!tenant || tenant.slug === HOLDING_SLUG) throw new NotFoundException('Operação inválida ou indisponível para autocadastro');
 
       const passwordHash = await hashPassword(dto.password);
       const savedUser = await userRepo.save(

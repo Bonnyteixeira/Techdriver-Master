@@ -278,6 +278,24 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
     });
   });
 
+  // F0-06 — a Holding (Matriz) é um tenant ATIVO sem operação; nunca serve de
+  // operação de cadastro, nem por fallback nem por payload manipulado.
+  describe('F0-06 — sem tenant padrão / Holding fora do cadastro', () => {
+    it('getTenantById devolve null para a Holding mesmo ATIVA', async () => {
+      (mockDataSource.getRepository as jest.Mock).mockReturnValue({ findOne: jest.fn().mockResolvedValue({ id: 'h', slug: 'techdriver-holding', status: TenantStatus.ATIVO }) });
+      await expect(service.getTenantById('h')).resolves.toBeNull();
+    });
+
+    it('getTenantById devolve a franquia ATIVA', async () => {
+      (mockDataSource.getRepository as jest.Mock).mockReturnValue({ findOne: jest.fn().mockResolvedValue({ id: 'f', slug: 'franquia-x', status: TenantStatus.ATIVO }) });
+      await expect(service.getTenantById('f')).resolves.toEqual(expect.objectContaining({ id: 'f' }));
+    });
+
+    it('não existe mais getDefaultTenant (fallback "1º ATIVO")', () => {
+      expect((service as any).getDefaultTenant).toBeUndefined();
+    });
+  });
+
   describe('listBillingModalities — todas as modalidades da franquia', () => {
     it('não filtra por active — devolve todas e liga o flag de cada tipo presente', async () => {
       const repo = {

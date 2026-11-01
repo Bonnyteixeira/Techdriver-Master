@@ -10,7 +10,7 @@ import { DriverDocumentType } from '../motoristas/entities/driver-document-type.
 import { ServiceCategory, VehicleType } from '../service-categories/entities/service-category.entity';
 import { DriverBillingPlan, BillingType } from '../billing-plans/entities/driver-billing-plan.entity';
 import { Contract, ContractStatus } from '../contracts/entities/contract.entity';
-import { Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
+import { HOLDING_SLUG, Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
 import { CustomService, CustomServiceDisponibilidade, CustomServiceStatus } from '../custom-services/entities/custom-service.entity';
 import { DriverServiceOption } from '../motoristas/entities/driver-service-option.entity';
 import { DriverPixKey, PixKeyType } from '../motoristas/entities/driver-pix-key.entity';
@@ -83,12 +83,10 @@ export class DriverRegistrationService {
     private readonly usersService: UsersService,
   ) {}
 
-  async getDefaultTenant(): Promise<Tenant | null> {
-    return this.dataSource.getRepository(Tenant).findOne({ where: { status: TenantStatus.ATIVO }, order: { createdAt: 'ASC' } });
-  }
-
+  // F0-06 — a Holding (Matriz) nunca é operação de cadastro, mesmo ATIVA.
   async getTenantById(tenantId: string): Promise<Tenant | null> {
-    return this.dataSource.getRepository(Tenant).findOne({ where: { id: tenantId, status: TenantStatus.ATIVO } });
+    const tenant = await this.dataSource.getRepository(Tenant).findOne({ where: { id: tenantId, status: TenantStatus.ATIVO } });
+    return tenant && tenant.slug !== HOLDING_SLUG ? tenant : null;
   }
 
   async listDocumentTypes(tenantId: string): Promise<DriverDocumentType[]> {
@@ -221,7 +219,8 @@ export class DriverRegistrationService {
       // que a listagem pública de localização já aplica) — antes um payload
       // manipulado apontava pra tenant PENDENTE/suspenso/arquivado.
       const tenant = await tenantRepo.findOne({ where: { id: dto.tenantId, status: TenantStatus.ATIVO } });
-      if (!tenant) throw new NotFoundException('Operação inválida ou indisponível para autocadastro');
+      // F0-06 — a Holding não é operação de cadastro (payload manipulado).
+      if (!tenant || tenant.slug === HOLDING_SLUG) throw new NotFoundException('Operação inválida ou indisponível para autocadastro');
 
       const categoria = await categoriaRepo.findOne({ where: { id: dto.vehicle.serviceCategoryId, tenantId: dto.tenantId } });
       if (!categoria) throw new NotFoundException('Categoria de veículo inválida para esta operação');

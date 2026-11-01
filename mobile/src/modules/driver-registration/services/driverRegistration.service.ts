@@ -30,11 +30,6 @@ export interface RegisterDriverPayload {
 }
 
 export const driverRegistrationService = {
-  async fetchDefaultTenant(): Promise<{ id: string; name: string }> {
-    const { data } = await api.get(Endpoints.TENANT_PUBLIC_DEFAULT);
-    return data.data;
-  },
-
   async fetchDocumentTypes(tenantId: string): Promise<DriverDocumentTypeDto[]> {
     const { data } = await api.get(Endpoints.DRIVER_REGISTRATION_DOCUMENT_TYPES, { params: { tenantId } });
     return data.data;

@@ -18,17 +18,21 @@ import { RegisterDriverDto } from './dto/register-driver.dto';
 export class DriverRegistrationController {
   constructor(private readonly svc: DriverRegistrationService) {}
 
+  // F0-06 — o fallback "1º tenant ATIVO" foi removido: podia ser a Holding
+  // (Matriz, ATIVA e sem operação) e cadastrar passageiros/motoristas numa
+  // operação que não é a cidade deles. O tenant SEMPRE vem da tela de
+  // Localização (GET /public/franchise-locations); sem ele → 400.
   @Get('tenants/public/default')
-  @ApiQuery({ name: 'tenantId', required: false, description: 'Quando informado (tenant já resolvido pela tela de Localização), devolve ESTE tenant em vez do 1º ATIVO' })
-  @ApiOperation({ summary: 'Ponte temporária: 1º tenant ATIVO (ou o tenantId informado), até toda tela de cadastro consumir só a Localização' })
-  async defaultTenant(@Query('tenantId') tenantId?: string) {
+  @ApiQuery({ name: 'tenantId', required: true, description: 'Tenant já resolvido pela tela de Localização' })
+  @ApiOperation({ summary: 'Dados públicos (id/nome/métodos de pagamento) da operação escolhida na Localização' })
+  async defaultTenant(@Query('tenantId', ParseUUIDPipe) tenantId: string) {
     // O wizard de passageiro (Etapa 05 — Métodos de Pagamento) reusa este
     // mesmo endpoint pra ler enabledPaymentMethods, mas precisa do tenant
     // REAL já resolvido pela Localização (@store/app.store tenantId) — nunca
     // do "1º ATIVO" quando esse já existe, senão mostraria métodos de
     // pagamento de uma franquia errada.
-    const tenant = tenantId ? await this.svc.getTenantById(tenantId) : await this.svc.getDefaultTenant();
-    if (!tenant) throw new NotFoundException('Nenhuma operação ativa encontrada');
+    const tenant = await this.svc.getTenantById(tenantId);
+    if (!tenant) throw new NotFoundException('Operação indisponível para cadastro');
     return { success: true, data: { id: tenant.id, name: tenant.name, enabledPaymentMethods: tenant.enabledPaymentMethods } };
   }
 

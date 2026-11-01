@@ -27,8 +27,9 @@ export const passengerRegistrationService = {
   // `tenantId` — quando já resolvido pela tela de Localização (@store/app.store)
   // — garante que enabledPaymentMethods venha da franquia REAL, não do "1º
   // tenant ATIVO" que este endpoint devolve por padrão.
-  async fetchDefaultTenant(tenantId?: string): Promise<{ id: string; name: string; enabledPaymentMethods: string[] | null }> {
-    const { data } = await api.get(Endpoints.TENANT_PUBLIC_DEFAULT, { params: tenantId ? { tenantId } : undefined });
+  // F0-06 — sempre o tenant escolhido na Localização (nunca "o 1º ATIVO").
+  async fetchDefaultTenant(tenantId: string): Promise<{ id: string; name: string; enabledPaymentMethods: string[] | null }> {
+    const { data } = await api.get(Endpoints.TENANT_PUBLIC_DEFAULT, { params: { tenantId } });
     return data.data;
   },
 

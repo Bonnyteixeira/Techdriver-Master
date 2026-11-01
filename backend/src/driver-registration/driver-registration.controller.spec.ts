@@ -19,6 +19,7 @@ describe('DriverRegistrationController — tenantId obrigatório', () => {
     listServiceOptions: jest.fn().mockResolvedValue([]),
     getContract: jest.fn().mockResolvedValue(null),
     listBillingModalities: jest.fn().mockResolvedValue({ flags: {}, plans: [] }),
+    getTenantById: jest.fn().mockResolvedValue({ id: TENANT, name: 'Franquia', enabledPaymentMethods: ['PIX'] }),
   };
 
   beforeAll(async () => {
@@ -48,8 +49,26 @@ describe('DriverRegistrationController — tenantId obrigatório', () => {
     expect(r.status).toBe(200);
   });
 
+  // F0-06 — sem fallback para "o 1º tenant ATIVO" (podia ser a Holding).
+  it('F0-06: tenants/public/default sem tenantId → 400 (não devolve mais o 1º ATIVO)', async () => {
+    const r = await fetch(`${url}/tenants/public/default`);
+    expect(r.status).toBe(400);
+  });
+
+  it('F0-06: tenants/public/default com tenantId → só aquele tenant', async () => {
+    const r = await fetch(`${url}/tenants/public/default?tenantId=${TENANT}`);
+    expect(r.status).toBe(200);
+    expect((await r.json()).data.id).toBe(TENANT);
+  });
+
+  it('F0-06: tenant inexistente/Holding (service devolve null) → 404', async () => {
+    svc.getTenantById.mockResolvedValueOnce(null);
+    const r = await fetch(`${url}/tenants/public/default?tenantId=${TENANT}`);
+    expect(r.status).toBe(404);
+  });
+
   it('o service só recebeu tenantId válido', () => {
-    for (const fn of Object.values(svc)) {
+    for (const fn of Object.values(svc).filter((f) => f !== svc.getTenantById)) {
       for (const [arg] of fn.mock.calls) expect(arg).toBe(TENANT);
       expect(fn).toHaveBeenCalledTimes(1);
     }

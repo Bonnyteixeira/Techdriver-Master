@@ -10,30 +10,34 @@ export interface UseTenantIdResult {
 }
 
 // Mesmo raciocínio de driver-registration/hooks/useTenantId.ts — lê o
-// tenantId já resolvido pela tela de Localização do onboarding; o fallback
-// GET /tenants/public/default só entra em jogo em caminhos que pulam o
-// onboarding. loading/error explícitos em vez de engolir falha em silêncio.
+// tenantId já resolvido pela tela de Localização do onboarding.
+// F0-06 — sem fallback para "o 1º tenant ATIVO": sem cidade escolhida a
+// tela mostra o erro; com cidade, só lê os métodos de pagamento DELA.
 export function useTenantId(): UseTenantIdResult {
   const tenantId = useAppStore((s) => s.tenantId);
-  const setTenantId = useAppStore((s) => s.setTenantId);
   const [enabledPaymentMethods, setEnabledPaymentMethods] = useState<string[] | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(!!tenantId);
+  const [error, setError] = useState<string | null>(tenantId ? null : 'Escolha sua cidade antes de continuar o cadastro.');
 
   useEffect(() => {
+    if (!tenantId) {
+      setLoading(false);
+      setError('Escolha sua cidade antes de continuar o cadastro.');
+      return;
+    }
     let active = true;
     setLoading(true);
     setError(null);
-    passengerRegistrationService.fetchDefaultTenant(tenantId ?? undefined)
-      .then((tenant) => {
+    passengerRegistrationService.fetchDefaultTenant(tenantId)
+      .then((tenant) => { if (active) setEnabledPaymentMethods(tenant.enabledPaymentMethods); })
+      .catch((err: any) => {
         if (!active) return;
-        if (!tenantId) setTenantId(tenant.id);
-        setEnabledPaymentMethods(tenant.enabledPaymentMethods);
+        setError(err?.response?.status === 404
+          ? 'Esta cidade não está disponível para cadastro no momento. Escolha outra cidade.'
+          : 'Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.');
       })
-      .catch(() => { if (active) setError('Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenantId]);
 
   return { tenantId, enabledPaymentMethods, loading, error };
