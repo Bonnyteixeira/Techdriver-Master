@@ -16,15 +16,16 @@
   roda aqui. Por isso o pinning do lado Android é este arquivo nativo,
   editado manualmente, igual a todo o resto de `android/app/src/main/res`.
 
-  base-config: cleartext permitido. Isso é necessário para não quebrar o
-  fluxo de desenvolvimento (`resolveDevApiUrl()` em env.ts fala com o Metro
-  via HTTP em rede local/USB, através de `/backend-proxy`). Builds debug já
-  forçavam isso via `android/app/src/debug/AndroidManifest.xml`
-  (usesCleartextTraffic="true"), mas a partir do momento em que
-  `android:networkSecurityConfig` é declarado no Manifest, o Android IGNORA
-  aquele atributo e passa a obedecer só esta config — por isso repetimos a
-  permissão aqui na base, e restringimos de verdade só o domínio de
-  produção abaixo.
+  base-config: cleartext BLOQUEADO (P0-24). Release nunca fala HTTP em texto
+  puro. O fluxo de desenvolvimento (`resolveDevApiUrl()` em env.ts fala com o
+  Metro via HTTP em rede local/USB, através de `/backend-proxy`) usa a
+  sobreposição por variante: android/app/src/debug/res/xml/ e
+  android/app/src/debugOptimized/res/xml/ têm um network_security_config.xml
+  com o mesmo domain-config/pin-set e base-config com cleartext liberado — o
+  Gradle usa o recurso da variante debug no lugar deste. Como
+  `android:networkSecurityConfig` está declarado, o atributo
+  usesCleartextTraffic dos manifests debug é ignorado pelo Android; quem
+  libera o HTTP no debug é a sobreposição.
 
   domain-config: domínio real da API própria (ver `Env.API_URL` padrão em
   env.ts, `https://api.techdriver.com.br/api/v1`) — cleartext bloqueado e
@@ -50,7 +51,7 @@
   hashes reais.
 -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="true">
+    <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system"/>
         </trust-anchors>

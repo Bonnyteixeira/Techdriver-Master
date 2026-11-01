@@ -76,7 +76,16 @@ function raizDoRepositorio(nomeCN) {
   return null;
 }
 
+// P0-24 — as variantes debug/debugOptimized sobrepõem o XML (só para liberar
+// HTTP local); o domain-config/pin-set delas é mantido igual ao do main.
+const XML_ANDROID_VARIANTES = ['debug', 'debugOptimized']
+  .map((v) => path.join(RAIZ_MOBILE, 'android', 'app', 'src', v, 'res', 'xml', 'network_security_config.xml'));
+
 function reescreverAndroid(dominio, pins, expiracao) {
+  for (const arq of [XML_ANDROID, ...XML_ANDROID_VARIANTES.filter((a) => fs.existsSync(a) && !args.includes('--xml'))]) reescreverXmlAndroid(arq, dominio, pins, expiracao);
+}
+
+function reescreverXmlAndroid(XML_ANDROID, dominio, pins, expiracao) {
   const xml = fs.readFileSync(XML_ANDROID, 'utf8');
   const bloco = /<domain-config cleartextTrafficPermitted="false">[\s\S]*?<\/domain-config>/;
   if (!bloco.test(xml)) morrer(`bloco <domain-config cleartextTrafficPermitted="false"> não encontrado em ${XML_ANDROID}`);

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  P0-24 — sobreposição SÓ das variantes debug/debugOptimized: libera HTTP em
+  texto puro para o Metro/proxy de desenvolvimento em rede local. O
+  release usa src/main/res/xml/network_security_config.xml (cleartext
+  bloqueado). O domain-config abaixo é cópia do main — pins:aplicar só edita
+  o main; o domínio de produção continua exigindo HTTPS também no debug.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system"/>
+        </trust-anchors>
+    </base-config>
+
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">api.techdriver.com.br</domain>
+        <pin-set expiration="2027-09-22">
+            <!-- PLACEHOLDER (32 bytes 0x00) — substituir pelo hash real, ver instruções acima -->
+            <pin digest="SHA-256">AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=</pin>
+            <!-- PLACEHOLDER de backup (32 bytes 0xFF) — substituir pelo hash real de backup -->
+            <pin digest="SHA-256">//////////////////////////////////////////8=</pin>
+        </pin-set>
+    </domain-config>
+</network-security-config>
