@@ -1,11 +1,13 @@
-import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn } from 'typeorm';
+import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, Index } from 'typeorm';
 
 export enum RatingTarget {
   DRIVER = 'DRIVER',
   PASSENGER = 'PASSENGER',
 }
 
+// P1-07: uma avaliação por (corrida, autor, alvo) — migration 1700000270000.
 @Entity('ratings')
+@Index('UQ_ratings_ride_from_target', ['rideId', 'fromUserId', 'target'], { unique: true })
 export class Rating {
   @PrimaryGeneratedColumn('uuid')
   id: string;

@@ -9,7 +9,7 @@ import { Routes } from '@navigation/routes';
 import { usePassengerStore } from '../store/passenger.store';
 import { historyService } from '../history/history.service';
 import { mapCorridaToCard, RideCardData } from '../history/history.types';
-import { ratingsService } from '../services/ratings.service';
+import { ratingsService, classificarFalhaAvaliacao } from '../services/ratings.service';
 
 // Gate 7 (Production Readiness, achado real corrigido): esta tela rodava com
 // DRIVER/RECEIPT 100% hardcoded ("Carlos Mendes", "Shopping Vale Sul" fixos)
@@ -44,6 +44,7 @@ export default function RideCompletedScreen() {
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [erroEnvio, setErroEnvio] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -68,19 +69,26 @@ export default function RideCompletedScreen() {
       return;
     }
     setSubmitting(true);
+    setErroEnvio(null);
     try {
       await ratingsService.avaliarMotorista(corridaId, rating, comment.trim() || undefined);
-    } catch {
-      // Best-effort: mesmo se a avaliação falhar, o passageiro não fica
-      // travado na tela — a corrida já foi finalizada de verdade antes disso.
-    } finally {
-      setSubmitting(false);
-      setSubmitted(true);
-      setTimeout(() => {
-        resetRide();
-        navigation.replace(Routes.PASSENGER_HOME);
-      }, 1200);
+    } catch (err) {
+      // P1-07: antes o catch era vazio e a tela dizia "Avaliação enviada!"
+      // mesmo sem nada gravado. Agora só o 409 (já avaliada) conta como
+      // sucesso; o resto mostra o erro e deixa tentar de novo ou pular.
+      const falha = classificarFalhaAvaliacao(err);
+      if (!falha.jaAvaliada) {
+        setErroEnvio(falha.mensagem);
+        setSubmitting(false);
+        return;
+      }
     }
+    setSubmitting(false);
+    setSubmitted(true);
+    setTimeout(() => {
+      resetRide();
+      navigation.replace(Routes.PASSENGER_HOME);
+    }, 1200);
   };
 
   if (submitted) {
@@ -209,6 +217,8 @@ export default function RideCompletedScreen() {
           />
         </View>
 
+        {erroEnvio ? <Text style={s.erroEnvio}>{erroEnvio}</Text> : null}
+
         {/* Confirm */}
         <TouchableOpacity style={s.confirmBtn} onPress={handleConfirm} activeOpacity={0.85} disabled={submitting}>
           {submitting
@@ -313,6 +323,8 @@ function createStyles(colors: ThemeColors, theme: ThemeMode) {
     shadowOpacity: 0.35, shadowRadius: 12, elevation: 8,
   },
   confirmBtnText: { fontSize: 16, fontWeight: '700', color: colors.black },
+
+  erroEnvio: { color: colors.error, fontSize: 13, textAlign: 'center', marginBottom: 10 },
 
   skipBtn: { paddingVertical: 12, alignItems: 'center' },
   skipBtnText: { fontSize: 14, color: colors.authTextSecondary },

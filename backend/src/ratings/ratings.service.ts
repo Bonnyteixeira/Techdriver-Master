@@ -1,9 +1,9 @@
-import { Injectable, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Rating, RatingTarget } from './entities/rating.entity';
 import { CreateRatingDto } from './dto/create-rating.dto';
-import { Corrida } from '../corridas/entities/corrida.entity';
+import { Corrida, CorridaStatus } from '../corridas/entities/corrida.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { ADMIN_ROLES, MASTER_ROLES, Role } from '../roles/roles.enum';
@@ -13,6 +13,12 @@ export interface RatingRequester {
   role?: Role;
   tenantId?: string | null;
 }
+
+// RN-066 / P1-07: avaliação só depois de FINALIZADA e só dentro deste prazo
+// (contado de corridas.finalizado_at). Depois disso o POST é recusado e a
+// corrida deixa de aparecer como avaliação pendente.
+export const RATING_PRAZO_DIAS = 7;
+const RATING_PRAZO_MS = RATING_PRAZO_DIAS * 24 * 60 * 60 * 1000;
 
 export interface RatingListFilters {
   tenantId?: string;
@@ -42,7 +48,7 @@ export class RatingsService {
   // CorridasService.avaliarComoMotorista/getCorridaComoPassageiro. Sem isso,
   // qualquer usuário autenticado podia forjar uma avaliação em nome de
   // qualquer pessoa, contra qualquer alvo, pra qualquer corrida.
-  private async resolveParticipantes(rideId: string, target: RatingTarget, requester: RatingRequester): Promise<{ fromUserId: string; toUserId: string; tenantId: string }> {
+  private async resolveParticipantes(rideId: string, target: RatingTarget, requester: RatingRequester): Promise<{ fromUserId: string; toUserId: string; tenantId: string; corrida: Corrida }> {
     const corrida = await this.corridasRepo.findOne({ where: { id: rideId } });
     if (!corrida) throw new NotFoundException('Corrida não encontrada');
 
@@ -54,7 +60,7 @@ export class RatingsService {
       if (!corrida.motoristaId) throw new BadRequestException('Corrida ainda não tem motorista atribuído');
       const motorista = await this.motoristasRepo.findOne({ where: { id: corrida.motoristaId } });
       if (!motorista) throw new NotFoundException('Motorista da corrida não encontrado');
-      return { fromUserId: requester.sub, toUserId: motorista.userId, tenantId: corrida.tenantId };
+      return { fromUserId: requester.sub, toUserId: motorista.userId, tenantId: corrida.tenantId, corrida };
     }
 
     const motorista = await this.motoristasRepo.findOne({ where: { userId: requester.sub } });
@@ -63,18 +69,31 @@ export class RatingsService {
     }
     const passageiro = await this.passageirosRepo.findOne({ where: { id: corrida.passageiroId } });
     if (!passageiro) throw new NotFoundException('Passageiro da corrida não encontrado');
-    return { fromUserId: requester.sub, toUserId: passageiro.userId, tenantId: corrida.tenantId };
+    return { fromUserId: requester.sub, toUserId: passageiro.userId, tenantId: corrida.tenantId, corrida };
+  }
+
+  // P1-07: antes aceitava avaliação de corrida em andamento ou cancelada, sem
+  // prazo nenhum. Agora só FINALIZADA e até RATING_PRAZO_DIAS depois.
+  private assertAvaliavel(corrida: Corrida, agora = new Date()): void {
+    if (corrida.status !== CorridaStatus.FINALIZADA) {
+      throw new BadRequestException('Só é possível avaliar após a corrida ser finalizada');
+    }
+    const fim = corrida.finalizadoAt ? new Date(corrida.finalizadoAt).getTime() : NaN;
+    if (!Number.isFinite(fim) || agora.getTime() - fim > RATING_PRAZO_MS) {
+      throw new BadRequestException(`O prazo de ${RATING_PRAZO_DIAS} dias para avaliar esta corrida terminou`);
+    }
   }
 
   async create(dto: CreateRatingDto, requester: RatingRequester): Promise<Rating> {
     if (dto.score < 1 || dto.score > 5) throw new BadRequestException('Score deve ser entre 1 e 5');
 
-    const { fromUserId, toUserId, tenantId } = await this.resolveParticipantes(dto.rideId, dto.target, requester);
+    const { fromUserId, toUserId, tenantId, corrida } = await this.resolveParticipantes(dto.rideId, dto.target, requester);
+    this.assertAvaliavel(corrida);
 
     const existing = await this.repo.findOne({
       where: { rideId: dto.rideId, fromUserId, target: dto.target },
     });
-    if (existing) throw new BadRequestException('Avaliação já registrada para esta corrida');
+    if (existing) throw new ConflictException('Avaliação já registrada para esta corrida');
 
     const rating = this.repo.create({
       rideId: dto.rideId,
@@ -85,7 +104,22 @@ export class RatingsService {
       score: dto.score,
       comment: dto.comment,
     });
-    const saved = await this.repo.save(rating);
+    let saved: Rating;
+    try {
+      saved = await this.repo.save(rating);
+    } catch (err) {
+      // P1-07: dois POSTs simultâneos passavam juntos pelo findOne acima e
+      // gravavam duas avaliações. O índice único UQ_ratings_ride_from_target
+      // fecha a janela; o segundo recebe o mesmo 409 do caminho normal.
+      if ((err as { code?: string })?.code === '23505') throw new ConflictException('Avaliação já registrada para esta corrida');
+      throw err;
+    }
+
+    // F7-02: corridas.rating_motorista existia desde a criação da tabela e
+    // nunca era gravado — o detalhe da corrida seguia "sem avaliação".
+    if (dto.target === RatingTarget.DRIVER) {
+      await this.corridasRepo.update(dto.rideId, { ratingMotorista: dto.score });
+    }
 
     // Achado de auditoria operacional: motoristas.rating/passageiros.rating
     // nunca eram recalculados por este endpoint — o card de nota do motorista

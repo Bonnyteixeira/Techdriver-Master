@@ -15,3 +15,19 @@ export const ratingsService = {
     return Array.isArray(data?.data) && data.data.length > 0;
   },
 };
+
+// P1-07: a tela mostrava "Avaliação enviada!" mesmo quando o POST falhava.
+// 409 = já existe avaliação desta corrida (outro aparelho, toque duplo) — para
+// o passageiro isso é sucesso. Qualquer outra falha fica visível e a nota não
+// é dada como enviada.
+export type ResultadoFalhaAvaliacao = { jaAvaliada: true } | { jaAvaliada: false; mensagem: string };
+
+export function classificarFalhaAvaliacao(err: unknown): ResultadoFalhaAvaliacao {
+  const resp = (err as { response?: { status?: number; data?: { message?: unknown } } })?.response;
+  if (resp?.status === 409) return { jaAvaliada: true };
+  const msg = resp?.data?.message;
+  return {
+    jaAvaliada: false,
+    mensagem: typeof msg === 'string' && msg ? msg : 'Não foi possível enviar a avaliação. Verifique sua conexão e tente novamente.',
+  };
+}
