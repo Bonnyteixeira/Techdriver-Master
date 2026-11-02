@@ -10,6 +10,7 @@
 // Multi-Tenant: todo registro carrega tenantId. A Matriz (tenantId undefined =
 // "toda a rede") apenas visualiza/consolida; quem cria é a franquia.
 import api from "./api";
+import axios from "axios";
 
 /* ══════════════════════════ TIPOS ══════════════════════════ */
 
@@ -134,6 +135,16 @@ export interface RegistroAuditoria {
   data: string;
 }
 
+export function mensagemErroServicos(error: unknown, fallback: string): string {
+  if (axios.isAxiosError(error)) {
+    const message = error.response?.data?.message;
+    if (Array.isArray(message)) return message.join(", ");
+    if (typeof message === "string" && message.trim()) return message;
+    return fallback;
+  }
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
 /* ══════════════════════════ DEFAULTS / FACTORY ══════════════════════════ */
 
 export const CORES_SERVICO = ["#0055FF", "#8B5CF6", "#10B981", "#F59E0B", "#EF4444", "#EC4899", "#06B6D4", "#84CC16"];
@@ -212,6 +223,10 @@ const CONFIG_KEYS = [
   "multa", "exigirConfirmacaoMotorista", "exigirConfirmacaoPassageiro", "precificacao", "compatibilidade", "regras", "areas",
 ] as const;
 
+const SERVICO_API_FIELDS = [
+  "nome", "nomeInterno", "codigo", "descricao", "categoriaId", "icone", "cor", "ordem", "disponibilidade", "status",
+] as const;
+
 function fromApiRow(row: any): Servico {
   const config = row.config ?? {};
   const base = servicoVazio(row.tenantId);
@@ -240,12 +255,11 @@ function fromApiRow(row: any): Servico {
 }
 
 function toApiPayload(payload: Partial<Servico>): Record<string, unknown> {
-  const { id, criadoEm, atualizadoEm, ...rest } = payload as any;
   const config: Record<string, unknown> = {};
   const top: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(rest)) {
+  for (const [key, value] of Object.entries(payload)) {
     if (key === "distribuicao" || (CONFIG_KEYS as readonly string[]).includes(key)) config[key] = value;
-    else top[key] = value;
+    else if ((SERVICO_API_FIELDS as readonly string[]).includes(key)) top[key] = value;
   }
   return Object.keys(config).length ? { ...top, config } : top;
 }
@@ -287,11 +301,13 @@ export const categoriasServicoService = {
   },
   async create(payload: Omit<CategoriaServico, "id">): Promise<CategoriaServico> {
     const { tenantId, ...body } = payload;
-    const { data } = await api.post(`/custom-services/${tenantId}/categories`, body);
+    const { nome, icone, cor, ordem, status } = body;
+    const { data } = await api.post(`/custom-services/${tenantId}/categories`, { nome, icone, cor, ordem, status });
     return data.data;
   },
   async update(id: string, patch: Partial<CategoriaServico>): Promise<CategoriaServico | null> {
-    const { data } = await api.patch(`/custom-services/categories/${id}`, patch);
+    const { nome, icone, cor, ordem, status } = patch;
+    const { data } = await api.patch(`/custom-services/categories/${id}`, { nome, icone, cor, ordem, status });
     return data.data;
   },
   async remove(id: string): Promise<void> {

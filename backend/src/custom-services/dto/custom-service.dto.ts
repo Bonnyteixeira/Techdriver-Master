@@ -8,6 +8,7 @@ export class CreateCustomServiceCategoryDto {
   @ApiPropertyOptional() @IsOptional() @IsString() icone?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() cor?: string;
   @ApiPropertyOptional() @IsOptional() @IsInt() ordem?: number;
+  @ApiPropertyOptional({ enum: CustomServiceCategoryStatus }) @IsOptional() @IsEnum(CustomServiceCategoryStatus) status?: CustomServiceCategoryStatus;
 }
 
 export class UpdateCustomServiceCategoryDto {
@@ -28,6 +29,7 @@ export class CreateCustomServiceDto {
   @ApiPropertyOptional() @IsOptional() @IsString() cor?: string;
   @ApiPropertyOptional() @IsOptional() @IsInt() ordem?: number;
   @ApiPropertyOptional({ enum: CustomServiceDisponibilidade }) @IsOptional() @IsEnum(CustomServiceDisponibilidade) disponibilidade?: CustomServiceDisponibilidade;
+  @ApiPropertyOptional({ enum: CustomServiceStatus }) @IsOptional() @IsEnum(CustomServiceStatus) status?: CustomServiceStatus;
   @ApiPropertyOptional({ description: 'Precificação, compatibilidade, distribuição, regras e áreas — estrutura livre' })
   @IsOptional() @IsObject() config?: Record<string, unknown>;
 }
