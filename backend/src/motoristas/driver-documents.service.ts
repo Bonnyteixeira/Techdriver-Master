@@ -223,6 +223,7 @@ export class DriverDocumentsService {
     const atualizado = await this.findOne(id);
     const motorista = await this.motoristasService.findOne(doc.motoristaId);
 
+    // PUSH-06 (RN-070): aprovado/reprovado vai por push, não só in-app.
     if (status === 'REPROVADO') {
       // Documento reprovado sinaliza pendência no cadastro — só regride o
       // status se o motorista ainda estiver em algum estágio de análise (não
@@ -231,10 +232,10 @@ export class DriverDocumentsService {
         await this.motoristasRepository.update(motorista.id, { status: MotoristaSatus.DOCUMENTACAO_PENDENTE });
       }
       if (motorista.userId) {
-        void this.notificationsService.create(motorista.userId, motorista.tenantId, `Documento reprovado: ${tipo.nome}`, motivoReprovacao || 'Reenvie o documento para darmos continuidade à análise.', undefined, id, 'driver_document');
+        void this.notificationsService.notifyWithPush(motorista.userId, motorista.tenantId, `Documento reprovado: ${tipo.nome}`, motivoReprovacao || 'Reenvie o documento para darmos continuidade à análise.', id, 'driver_document').catch(() => undefined);
       }
     } else if (motorista.userId) {
-      void this.notificationsService.create(motorista.userId, motorista.tenantId, `Documento aprovado: ${tipo.nome}`, 'Documento aprovado com sucesso.', undefined, id, 'driver_document');
+      void this.notificationsService.notifyWithPush(motorista.userId, motorista.tenantId, `Documento aprovado: ${tipo.nome}`, 'Documento aprovado com sucesso.', id, 'driver_document').catch(() => undefined);
     }
 
     void this.auditLogsService.log({

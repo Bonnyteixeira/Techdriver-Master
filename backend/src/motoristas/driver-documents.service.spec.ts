@@ -14,7 +14,7 @@ const mockMotoristasRepo = { update: jest.fn() };
 const mockAuditLogs = { log: jest.fn() };
 const mockMotoristas = { findOne: jest.fn() };
 const mockTipos = { findOne: jest.fn() };
-const mockNotifications = { create: jest.fn() };
+const mockNotifications = { create: jest.fn(), notifyWithPush: jest.fn() };
 
 describe('DriverDocumentsService', () => {
   let service: DriverDocumentsService;
@@ -34,6 +34,7 @@ describe('DriverDocumentsService', () => {
 
     service = module.get(DriverDocumentsService);
     jest.clearAllMocks();
+    mockNotifications.notifyWithPush.mockResolvedValue(undefined);
     mockTipos.findOne.mockResolvedValue({ id: 't1', nome: 'CNH' });
     mockMotoristas.findOne.mockResolvedValue({ id: 'm1', name: 'João', tenantId: 'tenant-1', status: MotoristaSatus.EM_ANALISE, userId: null });
   });
@@ -85,5 +86,19 @@ describe('DriverDocumentsService', () => {
     await service.solicitarReenvio('doc-1', requester);
 
     expect(mockRepo.update).toHaveBeenCalledWith('doc-1', { status: 'REPROVADO', motivoReprovacao: 'Reenvio solicitado — verifique a legibilidade do arquivo.' });
+  });
+
+  // PUSH-06 (RN-070): antes só NotificationsService.create (in-app).
+  it.each([
+    ['APROVADO', 'Documento aprovado: CNH'],
+    ['REPROVADO', 'Documento reprovado: CNH'],
+  ] as const)('PUSH-06 — decidir(%s) notifica o motorista por push', async (status, titulo) => {
+    mockRepo.findOne.mockResolvedValue({ id: 'doc-1', tenantId: 'tenant-1', motoristaId: 'm1' });
+    mockMotoristas.findOne.mockResolvedValue({ id: 'm1', name: 'João', tenantId: 'tenant-1', status: MotoristaSatus.ATIVO, userId: 'user-m1' });
+
+    await service.decidir('doc-1', status, status === 'REPROVADO' ? 'Ilegível' : undefined, requester);
+
+    expect(mockNotifications.notifyWithPush).toHaveBeenCalledWith('user-m1', 'tenant-1', titulo, expect.any(String), 'doc-1', 'driver_document');
+    expect(mockNotifications.create).not.toHaveBeenCalled();
   });
 });
