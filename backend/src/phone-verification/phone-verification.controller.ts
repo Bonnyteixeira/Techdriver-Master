@@ -31,7 +31,7 @@ export class PhoneVerificationController {
   @Post('send')
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 5, ttl: 60000 } })
-  @ApiOperation({ summary: 'Envia o código OTP por SMS para o telefone do cadastro' })
+  @ApiOperation({ summary: 'Envia o código OTP para o telefone do cadastro — por WhatsApp (padrão, D4 revisada) ou SMS (OTP_CHANNEL=sms); `canal` na resposta' })
   async enviar(@Body() dto: EnviarOtpDto, @Req() req: Request) {
     return { success: true, data: await this.svc.enviar({ ...dto, ip: req.ip }) };
   }
