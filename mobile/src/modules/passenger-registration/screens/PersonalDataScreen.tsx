@@ -49,7 +49,7 @@ export default function PersonalDataScreen() {
     const errs = validatePersonalData(form);
     if (Object.keys(errs).length) { setErrors(errs); return; }
     setPersonal(form);
-    // RN-038 — telefone precisa ser confirmado por SMS (uma vez por número).
+    // RN-038 — telefone precisa ser confirmado por OTP (WhatsApp ou SMS; uma vez por número).
     if (telefoneJaVerificado(form.phone)) navigation.navigate(Routes.PASSENGER_REG_ADDRESS);
     else navigation.navigate(Routes.PASSENGER_REG_PHONE_OTP, { phone: form.phone, purpose: 'CADASTRO_PASSAGEIRO', next: Routes.PASSENGER_REG_ADDRESS });
   };

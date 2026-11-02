@@ -1,8 +1,9 @@
-// RN-038 / COMP-F0-02 — telefone confirmado por SMS antes de concluir o cadastro.
+// RN-038 / COMP-F0-02 — telefone confirmado por OTP (WhatsApp, padrão da D4
+// revisada, ou SMS) antes de concluir o cadastro.
 jest.mock('@core/api/axios', () => ({ api: { post: jest.fn() } }));
 
 import { api } from '@core/api/axios';
-import { mensagemOtp, phoneOtpService, telefoneJaVerificado, usePhoneVerificationStore } from './phoneOtp';
+import { canalDoErro, mensagemOtp, nomeCanal, phoneOtpService, telefoneJaVerificado, usePhoneVerificationStore } from './phoneOtp';
 
 describe('RN-038 — OTP de telefone no app', () => {
   beforeEach(() => { usePhoneVerificationStore.getState().clear(); jest.clearAllMocks(); });
@@ -22,6 +23,23 @@ describe('RN-038 — OTP de telefone no app', () => {
     usePhoneVerificationStore.getState().setVerified('(11) 99999-9999', 'tok');
     expect(telefoneJaVerificado('11999999999')).toBe(true);
     expect(telefoneJaVerificado('(11) 98888-7777')).toBe(false);
+  });
+
+  it('D4 revisada: o envio devolve o canal (WhatsApp) e backend antigo sem `canal` vale SMS', async () => {
+    (api.post as jest.Mock).mockResolvedValueOnce({ data: { data: { verificationId: 'v1', reenviarEmSegundos: 60, canal: 'WHATSAPP' } } });
+    expect((await phoneOtpService.enviar('t1', '11999999999', 'CADASTRO_MOTORISTA')).canal).toBe('WHATSAPP');
+    (api.post as jest.Mock).mockResolvedValueOnce({ data: { data: { verificationId: 'v2', reenviarEmSegundos: 60 } } });
+    expect((await phoneOtpService.enviar('t1', '11999999999', 'CADASTRO_MOTORISTA')).canal).toBe('SMS');
+    expect(nomeCanal('WHATSAPP')).toBe('WhatsApp');
+    expect(nomeCanal('SMS')).toBe('SMS');
+  });
+
+  it('mensagens de WhatsApp: canal indisponível e falha no envio citam "WhatsApp"', () => {
+    expect(mensagemOtp({ response: { status: 503, data: { code: 'OTP_CHANNEL_NOT_CONFIGURED', canal: 'WHATSAPP' } } })).toMatch(/WhatsApp está indisponível/);
+    expect(mensagemOtp({ response: { status: 503, data: { code: 'OTP_SEND_FAILED', canal: 'WHATSAPP' } } })).toMatch(/por WhatsApp/);
+    expect(mensagemOtp({ response: { status: 503, data: { code: 'OTP_SEND_FAILED', canal: 'SMS' } } })).toMatch(/por SMS/);
+    expect(canalDoErro({ response: { data: { canal: 'SMS' } } })).toBe('SMS');
+    expect(canalDoErro({})).toBe('WHATSAPP');
   });
 
   it('mensagens: provedor indisponível e telefone já cadastrado', () => {

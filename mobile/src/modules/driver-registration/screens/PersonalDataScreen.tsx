@@ -75,7 +75,7 @@ export default function PersonalDataScreen() {
     if (Object.keys(errs).length) { setErrors(errs); return; }
     setPersonal(form);
     setStep(STEP.ADDRESS);
-    // RN-038 — telefone precisa ser confirmado por SMS (uma vez por número).
+    // RN-038 — telefone precisa ser confirmado por OTP (WhatsApp ou SMS; uma vez por número).
     // RN-075 — conta existente com o mesmo telefone já verificado não refaz o OTP.
     const mesmoTelefoneDaConta = isContaExistente(user) && soDigitos(user?.phone ?? '') === soDigitos(form.phone);
     if (mesmoTelefoneDaConta || telefoneJaVerificado(form.phone)) navigation.navigate(Routes.DRIVER_REG_ADDRESS);
