@@ -6,7 +6,7 @@ import { useAuth } from "../../../contexts/AuthContext";
 import { useToast } from "../../../components/ui/toast";
 import { ServicosPageHeader, ServicosTopNav, FranquiaGuard, ServicoSeletorPaginado } from "./shared";
 import {
-  servicosPersonalizadosService, Servico, AcaoAuditoria,
+  servicosPersonalizadosService, Servico, AcaoAuditoria, mensagemErroServicos,
 } from "../../../services/servicos-personalizados-mock.service";
 
 /**
@@ -47,8 +47,8 @@ const ServicoConfigShell: React.FC<ServicoConfigShellProps> = ({ title, subtitle
       await servicosPersonalizadosService.update(rascunho.id, buildPatch(rascunho), user?.name, acaoAuditoria, `${title} — “${rascunho.nome}”.`);
       setRascunho((r) => (r ? { ...r, ...buildPatch(r) } : r));
       toast({ variant: "success", title: "Configuração salva", description: `${title} de “${rascunho.nome}” atualizada.` });
-    } catch {
-      toast({ variant: "destructive", title: "Erro ao salvar", description: "Tente novamente." });
+    } catch (error) {
+      toast({ variant: "destructive", title: "Erro ao salvar", description: mensagemErroServicos(error, "Tente novamente.") });
     } finally {
       setSalvando(false);
     }

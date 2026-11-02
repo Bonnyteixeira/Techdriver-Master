@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { CustomServicesService } from './custom-services.service';
 import { CustomService } from './entities/custom-service.entity';
 import { CustomServiceCategory } from './entities/custom-service-category.entity';
@@ -197,5 +197,10 @@ describe('CustomServicesService — isolamento multi-tenant (RN-QA-010)', () => 
       const semCat = await service.listAvailableForPassenger('tenant-A');
       expect(semCat).toEqual([]);
     });
+  });
+
+  it("setStatus recusa valor fora do enum com 400 (antes chegava ao Postgres e virava 500)", async () => {
+    await expect(service.setStatus("s1", "QUALQUER" as any, franquiaA)).rejects.toThrow(BadRequestException);
+    expect(mockRepo.update).not.toHaveBeenCalled();
   });
 });

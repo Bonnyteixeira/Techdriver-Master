@@ -9,7 +9,7 @@ import { useAuth } from "../../../../contexts/AuthContext";
 import { useToast } from "../../../../components/ui/toast";
 import { ServicosPageHeader, ServicosTopNav, StatusBadge, ServicoIcon, FranquiaGuard, exportarCsv } from "../../components/shared";
 import {
-  servicosPersonalizadosService, categoriasServicoService, LABEL_PRECO,
+  servicosPersonalizadosService, categoriasServicoService, LABEL_PRECO, mensagemErroServicos,
   Servico, CategoriaServico, ServicoStatus,
 } from "../../../../services/servicos-personalizados-mock.service";
 import { useCarregamento } from "../../../../hooks/useCarregamento";
@@ -63,7 +63,7 @@ const ServicosLista: React.FC = () => {
 
   const acao = async (fn: () => Promise<unknown>, ok: string) => {
     try { await fn(); toast({ variant: "success", title: ok }); load(); }
-    catch { toast({ variant: "destructive", title: "Ação não concluída", description: "Tente novamente." }); }
+    catch (error) { toast({ variant: "destructive", title: "Ação não concluída", description: mensagemErroServicos(error, "Tente novamente.") }); }
   };
 
   const handleExcluir = (s: Servico) => {

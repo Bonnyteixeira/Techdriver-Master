@@ -256,6 +256,11 @@ export class CustomServicesService {
   }
 
   async setStatus(id: string, status: CustomServiceStatus, requester: RequestingUser): Promise<CustomService> {
+    // `@Body('status')` não passa por DTO — sem esta checagem um valor fora do
+    // enum chegava ao Postgres e virava 500 em vez de 400.
+    if (!Object.values(CustomServiceStatus).includes(status)) {
+      throw new BadRequestException(`Status inválido. Use: ${Object.values(CustomServiceStatus).join(', ')}`);
+    }
     const action = status === CustomServiceStatus.ATIVO ? 'CUSTOM_SERVICE_ATIVACAO'
       : status === CustomServiceStatus.ARQUIVADO ? 'CUSTOM_SERVICE_ARQUIVAMENTO' : 'CUSTOM_SERVICE_DESATIVACAO';
     return this.update(id, { status }, requester, action);

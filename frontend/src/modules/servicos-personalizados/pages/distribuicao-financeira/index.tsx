@@ -6,7 +6,7 @@ import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { useAuth } from "../../../../contexts/AuthContext";
 import { useToast } from "../../../../components/ui/toast";
 import { ServicosPageHeader, ServicosTopNav, SectionCard, Toggle, FranquiaGuard, ServicoSeletorPaginado } from "../../components/shared";
-import { servicosPersonalizadosService, Servico } from "../../../../services/servicos-personalizados-mock.service";
+import { servicosPersonalizadosService, Servico, mensagemErroServicos } from "../../../../services/servicos-personalizados-mock.service";
 import { billingPlansService, BillingType } from "../../../../services/billing-plans.service";
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -165,8 +165,8 @@ const DistribuicaoFinanceiraPage: React.FC = () => {
       );
       setServicoSel((r) => (r ? { ...r, distribuicao: novaDistribuicao } : r));
       toast({ variant: "success", title: "Distribuição salva", description: `Motorista ${motorista}% · Franquia ${franquia}%.` });
-    } catch {
-      toast({ variant: "destructive", title: "Erro ao salvar", description: "Tente novamente." });
+    } catch (error) {
+      toast({ variant: "destructive", title: "Erro ao salvar", description: mensagemErroServicos(error, "Tente novamente.") });
     } finally {
       setSalvando(false);
     }
