@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { CustomServicesService, RequestingUser } from './custom-services.service';
 import { CreateCustomServiceDto, UpdateCustomServiceDto, CreateCustomServiceCategoryDto, UpdateCustomServiceCategoryDto } from './dto/custom-service.dto';
@@ -30,19 +30,19 @@ export class CustomServicesController {
   }
 
   @Post(':tenantId/categories')
-  async createCategory(@Param('tenantId') tenantId: string, @Body() dto: CreateCustomServiceCategoryDto, @CurrentUser() user: RequestingUser) {
+  async createCategory(@Param('tenantId', ParseUUIDPipe) tenantId: string, @Body() dto: CreateCustomServiceCategoryDto, @CurrentUser() user: RequestingUser) {
     const data = await this.svc.createCategory(tenantId, dto, user);
     return { success: true, message: 'Categoria criada com sucesso', data };
   }
 
   @Patch('categories/:id')
-  async updateCategory(@Param('id') id: string, @Body() dto: UpdateCustomServiceCategoryDto, @CurrentUser() user: RequestingUser) {
+  async updateCategory(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateCustomServiceCategoryDto, @CurrentUser() user: RequestingUser) {
     const data = await this.svc.updateCategory(id, dto, user);
     return { success: true, message: 'Categoria atualizada', data };
   }
 
   @Delete('categories/:id')
-  async removeCategory(@Param('id') id: string, @CurrentUser() user: RequestingUser) {
+  async removeCategory(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
     await this.svc.removeCategory(id, user);
     return { success: true, message: 'Categoria removida' };
   }
@@ -88,37 +88,37 @@ export class CustomServicesController {
   }
 
   @Get(':id')
-  async get(@Param('id') id: string, @CurrentUser() user: RequestingUser) {
+  async get(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
     const data = await this.svc.get(id, user);
     return { success: true, data };
   }
 
   @Post(':tenantId')
-  async create(@Param('tenantId') tenantId: string, @Body() dto: CreateCustomServiceDto, @CurrentUser() user: RequestingUser) {
+  async create(@Param('tenantId', ParseUUIDPipe) tenantId: string, @Body() dto: CreateCustomServiceDto, @CurrentUser() user: RequestingUser) {
     const data = await this.svc.create(tenantId, dto, user);
     return { success: true, message: 'Serviço criado com sucesso', data };
   }
 
   @Patch(':id')
-  async update(@Param('id') id: string, @Body() dto: UpdateCustomServiceDto, @CurrentUser() user: RequestingUser) {
+  async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateCustomServiceDto, @CurrentUser() user: RequestingUser) {
     const data = await this.svc.update(id, dto, user);
     return { success: true, message: 'Serviço atualizado', data };
   }
 
   @Patch(':id/status')
-  async setStatus(@Param('id') id: string, @Body('status') status: CustomServiceStatus, @CurrentUser() user: RequestingUser) {
+  async setStatus(@Param('id', ParseUUIDPipe) id: string, @Body('status') status: CustomServiceStatus, @CurrentUser() user: RequestingUser) {
     const data = await this.svc.setStatus(id, status, user);
     return { success: true, message: 'Status atualizado', data };
   }
 
   @Post(':id/duplicate')
-  async duplicate(@Param('id') id: string, @CurrentUser() user: RequestingUser) {
+  async duplicate(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
     const data = await this.svc.duplicate(id, user);
     return { success: true, message: 'Serviço duplicado', data };
   }
 
   @Delete(':id')
-  async remove(@Param('id') id: string, @CurrentUser() user: RequestingUser) {
+  async remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
     await this.svc.remove(id, user);
     return { success: true, message: 'Serviço removido' };
   }

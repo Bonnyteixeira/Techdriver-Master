@@ -3,7 +3,7 @@ import {
   View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView, ActivityIndicator, Modal, Alert, Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
@@ -209,7 +209,11 @@ export default function RideRequestScreen() {
   // compatíveis somem da seleção também, pra nunca mostrar um preço que o
   // backend recusaria cobrar (mesma validação de incompatibilidade do
   // servidor em calcularTarifaPorDistancia).
-  useEffect(() => {
+  //
+  // Também recarrega sempre que a tela ganha foco: um serviço criado/ativado
+  // no painel (módulo Serviços Personalizados) aparece no app sem precisar
+  // reiniciar — basta voltar para esta tela.
+  const carregarServicos = useCallback(() => {
     if (!tenantId || !selectedCategoryId) return;
     rideRequestService.getAvailableServices(tenantId, selectedCategoryId)
       .then((svcs) => {
@@ -219,6 +223,7 @@ export default function RideRequestScreen() {
       })
       .catch(() => {});
   }, [tenantId, selectedCategoryId]);
+  useFocusEffect(carregarServicos);
 
   // ── Formas de pagamento + Carteira — pré-seleciona pela MESMA regra da
   // Tela Forma de Pagamento (resolveDefaultPaymentMethod, ver
