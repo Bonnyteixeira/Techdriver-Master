@@ -74,7 +74,7 @@ const pixKeyRepo = { findOne: jest.fn() };
 const bankRepo = { findOne: jest.fn().mockResolvedValue(null) };
 const vazio = { count: jest.fn().mockResolvedValue(0), find: jest.fn().mockResolvedValue([]), createQueryBuilder: jest.fn(() => ({ where: jest.fn().mockReturnThis(), andWhere: jest.fn().mockReturnThis(), getCount: jest.fn().mockResolvedValue(0) })) };
 const audit = { log: jest.fn() };
-const notifications = { create: jest.fn().mockResolvedValue({}) };
+const notifications = { create: jest.fn().mockResolvedValue({}), notifyWithPush: jest.fn().mockResolvedValue({}) };
 const rules = { resolve: jest.fn() };
 const adapter: any = { code: 'ASAAS', transfer: jest.fn(), getTransfer: jest.fn(), podeTransferir: jest.fn().mockReturnValue(true) };
 const provider = { id: 'gw-1', tenantId: 't1', fornecedor: 'ASAAS', ambiente: 'Sandbox', secretKey: 'k' };
