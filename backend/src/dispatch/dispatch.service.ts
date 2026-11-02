@@ -7,7 +7,7 @@ import { DispatchModel } from './entities/dispatch-model.entity';
 import { UpdateMetodosDto, UpdateRaioDto, UpdateExcecoesDto, UpdateGeraisDto, UpsertCategoryRuleDto, CreateModelDto, UpdateModelDto, METODOS_VALIDOS } from './dto/dispatch.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { ADMIN_ROLES, MASTER_ROLES, Role } from '../roles/roles.enum';
-import { Motorista, MotoristaSatus } from '../motoristas/entities/motorista.entity';
+import { Motorista, MotoristaOnlineStatus, MotoristaSatus } from '../motoristas/entities/motorista.entity';
 import { DriverServiceOption } from '../motoristas/entities/driver-service-option.entity';
 import { DriverDocument, DriverDocumentStatus } from '../motoristas/entities/driver-document.entity';
 import { DriverDocumentType } from '../motoristas/entities/driver-document-type.entity';
@@ -117,6 +117,20 @@ export function matchDriverCategories(driverCategoryIds: Set<string>, categoriaI
 export function matchDriverServices(driverServiceOptionIds: Set<string>, requestedServiceOptionIds?: string[] | null): boolean {
   if (!requestedServiceOptionIds || requestedServiceOptionIds.length === 0) return true;
   return requestedServiceOptionIds.every((id) => driverServiceOptionIds.has(id));
+}
+
+// COMP-F4-01 — o filtro de elegibilidade só olhava o ping recente
+// (TrackingService): um motorista que tocou "Ficar offline" continuava sendo
+// convocado por até 5 min (o ping antigo ainda contava como "online"). O
+// estado online vem do servidor (motoristas.online_status, gravado por
+// MotoristasService.setOnlineStatus e zerado por forcarOffline — P0-16):
+//   • OFFLINE explícito nunca recebe oferta, nem com exigeOnline=false;
+//   • exigeOnline=true (padrão) exige ONLINE de fato (null = nunca ficou
+//     online, mesmo tratamento que o app dá em getMe/getAccountStatus);
+//   • exigeOnline=false aceita quem não está OFFLINE.
+export function disponivelPeloStatusOnline(status: MotoristaOnlineStatus | null | undefined, exigeOnline: boolean): boolean {
+  if (status === MotoristaOnlineStatus.OFFLINE) return false;
+  return exigeOnline ? status === MotoristaOnlineStatus.ONLINE : true;
 }
 
 export interface DispatchResolveParams {
@@ -463,6 +477,7 @@ export class DispatchService {
     }
 
     const elegiveis = (excecoes.permiteMultiplasCorridasSimultaneas ? candidatosRepo : candidatosRepo.filter((m) => !ocupados.has(m.id)))
+      .filter((m) => disponivelPeloStatusOnline(m.onlineStatus, exigeOnline))
       .filter((m) => !excluidos.has(m.id))
       .filter((m) => !exigeCnhValida || !m.cnhExpiry || new Date(m.cnhExpiry) >= agora)
       .filter((m) => !exigeVeiculoAprovado || veiculoAtivoPorMotorista.has(m.id))

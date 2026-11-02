@@ -78,7 +78,7 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P0-05 | C | Estorno que falhou não vira ESTORNADO; fica pendente com retry (`pay:412-418`) | 3 | P0 | 2 | ⬜ | RN-052, COMP-F4-02 | | |
 | P0-06 | C | Gate de pagamento em `aceitar()` (`svc:1719-1723`) e em `PATCH /:id/status` (`svc:180`) | 3/4 | P0 | 2 | ⬜ | RN-050, F3-10 | | |
 | P0-07 | C | **Reescopado por D3 (Pix pós-pago):** Pix gerado no fim da corrida pelo valor final validado no servidor, via roteador; expiração no servidor (`pix_expira_em` + job); confirmação só por webhook assinado (ou consulta ao gateway quando o webhook não é assinado); idempotência; devolução de Pix pago em duplicidade/após cancelamento (`webhooks.service.ts:48-52`); remover o fluxo Pix pré-pago e o bug do timer `ConfirmPaymentScreen.tsx:122` | 3 | P0 | 2 | ⬜ (e2e ⏸ B-01) | D3, RN-046, CAP-11, CAP-12, F3-08, TELA-18, TELA-19 | | |
-| P0-08 | C | Janela de busca a partir do início do despacho, inclusive Pix e aprovação operacional (`svc:1394-1405,1660-1667,1753,3021`); PostGIS `ST_DWithin` + GIST (D9) | 4 | P0 | 4 | ⬜ (PostGIS ⏸ B-06) | RN-053, F4-02, F4-06, EST-07, D9 | | |
+| P0-08 | C | Janela de busca a partir do início do despacho, inclusive Pix e aprovação operacional (`svc:1394-1405,1660-1667,1753,3021`); PostGIS `ST_DWithin` + GIST (D9) | 4 | P0 | 4 | ✅ janela/timer (PostGIS ⏸ B-06) | RN-053, F4-02, F4-06, EST-07, D9 | 699a07e | backend/src/corridas/despacho-janela.spec.ts › despacho-janela (6); corridas.service.spec.ts › P0-08 / RN-053 — janela desde o início do despacho e timer por oferta |
 | P0-09 | C | Fechamento atômico: trava FINALIZADA, valores e outbox na mesma transação (`svc:2004` × `svc:2221-2247`) | 6 | P0 | 6 | ⬜ | RN-063, F6-02 | | |
 | P0-10 | C | Valor final pelo trajeto real (tracking) em vez da estimativa (`RideLifecycleContainer.tsx:192-193`) | 6 | P0 | 6 | ⬜ | RN-042, F6-02, F6-03, T-05 | | |
 | P0-11 | C | Ajuste estimativa → final no gateway (pré-autorização/captura ou complemento/estorno parcial) (`pay:346-354`) | 3/6 | P0 | 6 | ⬜ (e2e ⏸ B-01) | RN-048, F3-07, F6-04 | | |
@@ -398,11 +398,11 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | ID | Tipo | Etapa (status auditoria) — o que falta | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
 | F4-01 | C | Cancelar durante a busca (🟡): confirmação, motivo, tratamento de erro | P1 | 4 | ⬜ | RN-056 | | |
-| F4-02 | D | Expansão de raio (🟡): cabe no máximo uma expansão | P0 | 4 | ⬜ | ↪ P0-08 | | |
+| F4-02 | D | Expansão de raio (🟡): cabe no máximo uma expansão | P0 | 4 | ✅ | ↪ P0-08 | 699a07e | ↪ |
 | F4-03 | C | Modos VIP, Favorito e Específico inexistentes; sem oferta sequencial — implementar ou retirar da doc (decisão registrada) | P2 | 4 | ⬜ | DOC-03 | | |
 | F4-04 | C | Idempotência do aceite (🟡): retry vira 400 → mesmo motorista recebe sucesso | P1 | 4 | ⬜ | P1-01 | | |
 | F4-05 | D | Sem motorista: aviso ao passageiro (🟡) | P0 | 4 | ⬜ | ↪ P0-22 | | |
-| F4-06 | D | Pix/aprovação operacional dentro da janela (❌ bug) | P0 | 4 | ⬜ | ↪ P0-08 | | |
+| F4-06 | D | Pix/aprovação operacional dentro da janela (❌ bug) | P0 | 4 | ✅ | ↪ P0-08 | 699a07e | ↪ |
 | F4-07 | D | Online e offline (🟡): estado do servidor; despacho ignorar OFFLINE | P0 | 1 | ✅ lado app/servidor (↪ P0-16); filtro OFFLINE no despacho = COMP-F4-01 (Etapa 4) | ↪ P0-16 (+ COMP-F4-01 no despacho) | f33531f | ↪ |
 | F4-08 | D | Oferta em segundo plano (🟡) | P0 | 5 | ⬜ | ↪ P0-17 | | |
 | F4-09 | D | Recusa/timeout passa ao próximo (🟡) | P1 | 4 | ⬜ | ↪ P1-02 | | |
@@ -503,7 +503,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | COMP-F3-01 | D | Pix em dry-run gera QR quebrado | P0 | 2 | ⬜ | ↪ P0-02 | | |
 | COMP-F3-02 | D | Dinheiro não valida `aceitaDinheiro` | P1 | 2 | ⬜ | ↪ RN-045 | | |
 | COMP-F3-03 | C | Carteira inexistente gera erro engolido na reserva | P1 | 2 | ⬜ | — | | |
-| COMP-F4-01 | C | Filtro de elegibilidade ignora `online_status` | P0 | 4 | ⬜ | P0-16 | | |
+| COMP-F4-01 | C | Filtro de elegibilidade ignora `online_status` | P0 | 4 | ✅ | P0-16 | (ver git log) | backend/src/dispatch/dispatch.service.spec.ts › COMP-F4-01 — estado online do servidor (motoristas.online_status) (4) |
 | COMP-F4-02 | D | Sem motorista: estorno que falha fica ESTORNADO | P0 | 2 | ⬜ | ↪ P0-05 | | |
 | COMP-F4-03 | C | Descoberta da oferta por polling a cada 5 s (sem WS) | P1 | 5 | ⬜ | P0-17 | | |
 | COMP-F5-01 | C | Botão SOS flutuante (PRD §16) | P2 | 5 | ⬜ | EST-08 | | |

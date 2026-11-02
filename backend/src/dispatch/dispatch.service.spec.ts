@@ -1,10 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { DispatchService, matchDriverCategories, matchDriverServices } from './dispatch.service';
+import { DispatchService, disponivelPeloStatusOnline, matchDriverCategories, matchDriverServices } from './dispatch.service';
 import { DispatchSettings } from './entities/dispatch-settings.entity';
 import { DispatchCategoryRule } from './entities/dispatch-category-rule.entity';
 import { DispatchModel } from './entities/dispatch-model.entity';
-import { Motorista, MotoristaSatus } from '../motoristas/entities/motorista.entity';
+import { Motorista, MotoristaOnlineStatus, MotoristaSatus } from '../motoristas/entities/motorista.entity';
 import { DriverServiceOption } from '../motoristas/entities/driver-service-option.entity';
 import { DriverDocument, DriverDocumentStatus } from '../motoristas/entities/driver-document.entity';
 import { DriverDocumentType } from '../motoristas/entities/driver-document-type.entity';
@@ -34,8 +34,10 @@ const mockAudit = { log: jest.fn() };
 const mockTracking = { getDriverPositions: jest.fn() };
 const mockMetrics = { startDispatchResolve: jest.fn(() => jest.fn()), observeDispatchConvocados: jest.fn(), incDispatchWaveExpanded: jest.fn(), incDispatchAutoCancelled: jest.fn() };
 
+// COMP-F4-01 — todo motorista de teste está ONLINE no servidor por padrão
+// (é o estado que o app grava ao tocar "Ficar online").
 const motorista = (id: string, overrides: Partial<Motorista> = {}): Partial<Motorista> => ({
-  id, tenantId: 'tenant-A', status: MotoristaSatus.ATIVO, rating: 4.5, lastRideAt: null,
+  id, tenantId: 'tenant-A', status: MotoristaSatus.ATIVO, onlineStatus: MotoristaOnlineStatus.ONLINE, rating: 4.5, lastRideAt: null,
   createdAt: new Date('2026-01-01T00:00:00Z') as any, profilePhotoUrl: 'https://x/photo.jpg' as any,
   ...overrides,
 });
@@ -391,6 +393,55 @@ describe('DispatchService.resolve — Dispatch Engine (Gate Enterprise)', () => 
 
     expect(mockMotoristaRepo.find).toHaveBeenCalled();
     expect(result.convocados).toContain('d-sem-ping');
+  });
+
+  describe('COMP-F4-01 — estado online do servidor (motoristas.online_status)', () => {
+    it('motorista OFFLINE no servidor não é convocado mesmo com ping recente', async () => {
+      mockTracking.getDriverPositions.mockResolvedValue([
+        { driverId: 'd1', lat: -23.5, lng: -46.6, onlineSinceMinutes: 2 },
+        { driverId: 'd2', lat: -23.5, lng: -46.6, onlineSinceMinutes: 2 },
+      ]);
+      mockMotoristaRepo.find.mockResolvedValue([
+        motorista('d1', { onlineStatus: MotoristaOnlineStatus.OFFLINE }),
+        motorista('d2'),
+      ]);
+      mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', metodos: { metodoAtivo: 'OFERTA_ABERTA' } });
+
+      const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6 });
+
+      expect(result.convocados).toEqual(['d2']);
+    });
+
+    it('motorista que nunca ficou online (online_status nulo) não é convocado com exigeOnline padrão', async () => {
+      mockTracking.getDriverPositions.mockResolvedValue([{ driverId: 'd1', lat: -23.5, lng: -46.6, onlineSinceMinutes: 2 }]);
+      mockMotoristaRepo.find.mockResolvedValue([motorista('d1', { onlineStatus: null })]);
+
+      const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6 });
+
+      expect(result.convocados).toEqual([]);
+    });
+
+    it('exigeOnline=false: OFFLINE explícito continua fora, sem estado (nulo) entra', async () => {
+      mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', excecoes: { exigeOnline: false }, metodos: { metodoAtivo: 'OFERTA_ABERTA' } });
+      mockTracking.getDriverPositions.mockResolvedValue([]);
+      mockMotoristaRepo.find.mockResolvedValue([
+        motorista('d1', { onlineStatus: MotoristaOnlineStatus.OFFLINE }),
+        motorista('d2', { onlineStatus: null }),
+      ]);
+
+      const result = await service.resolve({ tenantId: 'tenant-A' });
+
+      expect(result.convocados).toEqual(['d2']);
+    });
+
+    it('disponivelPeloStatusOnline (função pura)', () => {
+      expect(disponivelPeloStatusOnline(MotoristaOnlineStatus.ONLINE, true)).toBe(true);
+      expect(disponivelPeloStatusOnline(MotoristaOnlineStatus.OFFLINE, true)).toBe(false);
+      expect(disponivelPeloStatusOnline(MotoristaOnlineStatus.BUSY, true)).toBe(false);
+      expect(disponivelPeloStatusOnline(null, true)).toBe(false);
+      expect(disponivelPeloStatusOnline(MotoristaOnlineStatus.OFFLINE, false)).toBe(false);
+      expect(disponivelPeloStatusOnline(null, false)).toBe(true);
+    });
   });
 
   it('M-18: corrida sem categoria convoca motorista mesmo sem match de categoria (comportamento oficial)', async () => {
