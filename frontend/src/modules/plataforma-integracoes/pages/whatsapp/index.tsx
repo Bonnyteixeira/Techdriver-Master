@@ -117,6 +117,30 @@ const WhatsApp: React.FC = () => {
         </div>
       </SectionCard>
 
+      {/* RN-038 / B-03 — o OTP do cadastro (passageiro/motorista) sai por esta
+          integração (canal padrão, D4 revisada). Evolution API/Z-API mandam
+          texto livre; a Meta só aceita template de AUTENTICAÇÃO aprovado. */}
+      <SectionCard
+        title="Código de verificação do cadastro (OTP)"
+        description={config.fornecedor === "Meta Cloud API"
+          ? "A Meta Cloud API só entrega o código por um template de autenticação aprovado no WhatsApp Manager. Sem estes campos o OTP não é enviado por esta integração."
+          : config.fornecedor === "Evolution API" || config.fornecedor === "Z-API"
+            ? "O código de verificação do cadastro é enviado como mensagem de texto por esta integração. Franquia com WhatsApp próprio usa o dela."
+            : "Selecione Evolution API, Z-API ou Meta Cloud API para enviar o código de verificação do cadastro por WhatsApp."}
+      >
+        {config.fornecedor === "Meta Cloud API" && (
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <Input label="Phone Number ID" value={config.metaPhoneNumberId} onChange={(e) => setConfig({ ...config, metaPhoneNumberId: e.target.value.replace(/\D/g, "") })} placeholder="ID do número no WhatsApp Manager" />
+            <Input label="Nome do template de autenticação" value={config.otpTemplate} onChange={(e) => setConfig({ ...config, otpTemplate: e.target.value })} placeholder="techdriver_codigo" />
+            <Input label="Idioma do template" value={config.otpTemplateIdioma} onChange={(e) => setConfig({ ...config, otpTemplateIdioma: e.target.value })} placeholder="pt_BR" />
+            <label className="flex cursor-pointer items-center gap-2 self-end pb-2 text-sm">
+              <input type="checkbox" checked={config.otpTemplateBotao} onChange={(e) => setConfig({ ...config, otpTemplateBotao: e.target.checked })} className="h-4 w-4 accent-[#0055FF]" />
+              Template tem botão "copiar código"
+            </label>
+          </div>
+        )}
+      </SectionCard>
+
       {config.tipo === "API Key" ? (
         <SectionCard title="Testar Conexão" description="Valida a API Key contra o provedor real selecionado acima.">
           <button onClick={() => void testarConexao()} disabled={testando || !config.fornecedor.trim() || !config.apiKey.trim()} className="flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800 disabled:opacity-50">
