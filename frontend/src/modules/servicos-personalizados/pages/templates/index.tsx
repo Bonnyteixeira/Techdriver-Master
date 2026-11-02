@@ -8,7 +8,7 @@ import { useAuth } from "../../../../contexts/AuthContext";
 import { useToast } from "../../../../components/ui/toast";
 import { ServicosPageHeader, ServicosTopNav, ServicoIcon, FranquiaGuard } from "../../components/shared";
 import {
-  servicosPersonalizadosService, servicoVazio, TEMPLATES, TemplateServico,
+  servicosPersonalizadosService, servicoVazio, TEMPLATES, TemplateServico, mensagemErroServicos,
 } from "../../../../services/servicos-personalizados-mock.service";
 
 const TemplatesServico: React.FC = () => {
@@ -28,8 +28,8 @@ const TemplatesServico: React.FC = () => {
       const novo = await servicosPersonalizadosService.create({ ...base, nomeInterno: t.chave, codigo: t.chave.toUpperCase() }, user?.name);
       toast({ variant: "success", title: "Serviço criado do template", description: `“${t.nome}” pronto para configurar.` });
       navigate(`/servicos-personalizados/servicos/${novo.id}`);
-    } catch {
-      toast({ variant: "destructive", title: "Erro ao criar", description: "Não foi possível criar o serviço." });
+    } catch (error) {
+      toast({ variant: "destructive", title: "Erro ao criar", description: mensagemErroServicos(error, "Não foi possível criar o serviço.") });
     } finally {
       setCriandoChave(null);
     }

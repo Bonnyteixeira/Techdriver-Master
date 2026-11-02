@@ -29,7 +29,7 @@ interface AuthContextValue {
   /** RN-SEC-005: completa o setup obrigatório de MFA e só então emite os tokens finais. */
   confirmMfaSetup: (tempToken: string, code: string) => Promise<void>;
   /** GATE HR: completa a troca de senha obrigatória e só então emite os tokens finais. */
-  confirmPasswordChange: (tempToken: string, newPassword: string, confirmPassword: string) => Promise<void>;
+  confirmPasswordChange: (tempToken: string, newPassword: string, confirmPassword: string) => Promise<LoginResult>;
   logout: () => Promise<void>;
   /** Mescla campos já salvos no backend (ex.: foto de perfil) sem refazer /auth/me. */
   atualizarUsuario: (parcial: Partial<MeResponse>) => void;
@@ -89,10 +89,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const confirmPasswordChange = useCallback(async (tempToken: string, newPassword: string, confirmPassword: string) => {
-    await apiCompletePasswordChange(tempToken, newPassword, confirmPassword);
+    const response = await apiCompletePasswordChange(tempToken, newPassword, confirmPassword);
+    if (response.mfaRequired && response.tempToken) {
+      return { mfaRequired: true, tempToken: response.tempToken };
+    }
+    if (response.mfaSetupRequired && response.tempToken) {
+      return { mfaRequired: false, mfaSetupRequired: true, tempToken: response.tempToken };
+    }
     // Tokens chegaram em cookies HttpOnly (o corpo não os traz).
     const profile = await me();
     setUser(profile);
+    return { mfaRequired: false };
   }, []);
 
   const logout = useCallback(async () => {

@@ -6,7 +6,7 @@ import { useToast } from "../../../../components/ui/toast";
 import NumberInput from "../../../../components/ui/number-input";
 import { ServicosPageHeader, ServicosTopNav, SectionCard, ServicoIcon, FranquiaGuard } from "../../components/shared";
 import {
-  categoriasServicoService, CategoriaServico, CORES_SERVICO, ICONES_SERVICO,
+  categoriasServicoService, CategoriaServico, CORES_SERVICO, ICONES_SERVICO, mensagemErroServicos,
 } from "../../../../services/servicos-personalizados-mock.service";
 import { useCarregamento } from "../../../../hooks/useCarregamento";
 
@@ -68,13 +68,13 @@ const CategoriasServico: React.FC = () => {
       if (cat.id) { await categoriasServicoService.update(cat.id, cat); toast({ variant: "success", title: "Categoria atualizada" }); }
       else { const { id: _omit, ...payload } = cat; void _omit; await categoriasServicoService.create(payload); toast({ variant: "success", title: "Categoria criada" }); }
       setEditando(null); setCriando(false); load();
-    } catch { toast({ variant: "destructive", title: "Erro ao salvar categoria" }); }
+    } catch (error) { toast({ variant: "destructive", title: "Erro ao salvar categoria", description: mensagemErroServicos(error, "Não foi possível salvar a categoria.") }); }
   };
 
   const excluir = async (cat: CategoriaServico) => {
     if (!window.confirm(`Excluir a categoria "${cat.nome}"?`)) return;
     try { await categoriasServicoService.remove(cat.id); toast({ variant: "success", title: "Categoria excluída" }); load(); }
-    catch { toast({ variant: "destructive", title: "Erro ao excluir" }); }
+    catch (error) { toast({ variant: "destructive", title: "Erro ao excluir", description: mensagemErroServicos(error, "Não foi possível excluir a categoria.") }); }
   };
 
   return (

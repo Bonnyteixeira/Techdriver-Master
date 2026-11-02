@@ -76,12 +76,15 @@ Obrigatório para:
 - Integrações
 - Jurídico
 - Contabilidade
+- Administradores de franquia (TENANT_ADMIN, MANAGER e FRANCHISEE)
+
+No primeiro acesso, esses perfis precisam cadastrar um aplicativo autenticador
+e confirmar um código TOTP antes de receber uma sessão. A política do tenant
+“Autenticação em 2 Fatores” pode ampliar a exigência para os demais usuários.
 
 Métodos suportados:
 
-- Authenticator App
-- E-mail OTP
-- SMS OTP
+- Aplicativo autenticador (TOTP)
 
 ---
 

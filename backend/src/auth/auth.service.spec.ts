@@ -38,6 +38,7 @@ const mockUsersService = {
   findByEmail: jest.fn(),
   findOne: jest.fn(),
   updateRefreshToken: jest.fn(),
+  refreshTokenConfere: jest.fn().mockReturnValue(true),
   updateLastLogin: jest.fn(),
   updatePasswordHash: jest.fn(),
   storeResetToken: jest.fn(),
@@ -253,7 +254,7 @@ describe('AuthService', () => {
       // não recebem access_token/refresh_token — só um tempToken de escopo
       // restrito, que só serve para completar o setup (mfaSetupStart/Complete).
       mockMfaService.isMfaRequired.mockReturnValue(true);
-      const adminUser = { ...mockUser, role: Role.MASTER_ADMIN, mfaEnabled: false };
+      const adminUser = { ...mockUser, role: Role.TENANT_ADMIN, mfaEnabled: false };
       const result: any = await service.login(adminUser);
       expect(result.mfaSetupRequired).toBe(true);
       expect(result.tempToken).toBeDefined();
@@ -333,6 +334,19 @@ describe('AuthService', () => {
       mockUsersService.findOne.mockResolvedValue(mockUser);
       const result = await service.loginWithMfa('valid-temp', '123456');
       expect(result.access_token).toBeDefined();
+    });
+
+    describe('refresh — MFA obrigatório para administradores de franquia', () => {
+      it('rejeita refresh válido de sessão antiga quando o MFA ainda não foi configurado', async () => {
+        mockUsersService.findOne.mockResolvedValue(mockUser);
+        mockUsersService.findByEmail.mockResolvedValue({ ...mockUser, refreshToken: 'stored-refresh' });
+        mockUsersService.refreshTokenConfere.mockReturnValue(true);
+        mockMfaService.isMfaRequired.mockReturnValue(true);
+
+        await expect(service.refresh(mockUser.id, 'valid-refresh')).rejects.toThrow(UnauthorizedException);
+        expect(mockUsersService.refreshTokenConfere).toHaveBeenCalledWith('valid-refresh', 'stored-refresh');
+        expect(mockJwtService.signAsync).not.toHaveBeenCalled();
+      });
     });
 
     it('lança UnauthorizedException quando tipo do token não é mfa-pending', async () => {

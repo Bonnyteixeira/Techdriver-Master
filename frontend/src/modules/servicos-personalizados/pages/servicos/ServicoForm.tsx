@@ -8,7 +8,7 @@ import { useToast } from "../../../../components/ui/toast";
 import NumberInput from "../../../../components/ui/number-input";
 import { ServicosPageHeader, ServicosTopNav, SectionCard, Toggle, ServicoIcon, FranquiaGuard } from "../../components/shared";
 import {
-  servicosPersonalizadosService, categoriasServicoService, servicoVazio,
+  servicosPersonalizadosService, categoriasServicoService, servicoVazio, mensagemErroServicos,
   Servico, CategoriaServico, DisponibilidadeAlvo, CORES_SERVICO, ICONES_SERVICO,
 } from "../../../../services/servicos-personalizados-mock.service";
 import { useCarregamento } from "../../../../hooks/useCarregamento";
@@ -69,8 +69,8 @@ const ServicoFormPage: React.FC = () => {
         toast({ variant: "success", title: "Serviço criado", description: `“${form.nome}” adicionado ao catálogo.` });
       }
       navigate("/servicos-personalizados/servicos");
-    } catch {
-      toast({ variant: "destructive", title: "Erro ao salvar", description: "Não foi possível salvar o serviço." });
+    } catch (error) {
+      toast({ variant: "destructive", title: "Erro ao salvar", description: mensagemErroServicos(error, "Não foi possível salvar o serviço.") });
     } finally {
       setSalvando(false);
     }
