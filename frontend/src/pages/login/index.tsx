@@ -197,9 +197,15 @@ export default function LoginPage() {
     setError("");
     setSubmitting(true);
     try {
-      await confirmPasswordChange(passwordChangeTempToken, newPassword, confirmNewPassword);
+      const result = await confirmPasswordChange(passwordChangeTempToken, newPassword, confirmNewPassword);
       setShowPasswordChange(false);
-      navigate(from, { replace: true });
+      if (result.mfaRequired && result.tempToken) {
+        setMfaTempToken(result.tempToken);
+      } else if (result.mfaSetupRequired && result.tempToken) {
+        await iniciarConfiguracaoMfa(result.tempToken);
+      } else {
+        navigate(from, { replace: true });
+      }
     } catch (err: any) {
       setError(resolveErrorMessage(err));
     } finally {

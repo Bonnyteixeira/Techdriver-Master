@@ -29,13 +29,18 @@ describe('JwtStrategy.validate — revalidação por request', () => {
   });
 
   it('usuário ATIVO + tenant ATIVO + papel igual ao token → passa, role/tenant vêm do banco', async () => {
-    usersRepo.findOne.mockResolvedValue({ id: 'u1', email: 'a@x', role: 'TENANT_ADMIN', tenantId: 't1', status: UserStatus.ATIVO });
+    usersRepo.findOne.mockResolvedValue({ id: 'u1', email: 'a@x', role: 'TENANT_ADMIN', tenantId: 't1', status: UserStatus.ATIVO, mfaEnabled: true });
     const res = await strategy.validate({ sub: 'u1', role: 'TENANT_ADMIN', tenantId: 't1' });
     expect(res).toEqual({ sub: 'u1', email: 'a@x', role: 'TENANT_ADMIN', tenantId: 't1' });
   });
 
+  it('administrador de franquia sem MFA configurado → 401 na sessão antiga', async () => {
+    usersRepo.findOne.mockResolvedValue({ id: 'u1', email: 'a@x', role: 'TENANT_ADMIN', tenantId: 't1', status: UserStatus.ATIVO, mfaEnabled: false });
+    await expect(strategy.validate({ sub: 'u1', role: 'TENANT_ADMIN' })).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
   it('papel global da Matriz (sem tenantId) → não consulta tenant', async () => {
-    usersRepo.findOne.mockResolvedValue({ id: 'u1', email: 'a@x', role: 'MASTER_ADMIN', tenantId: null, status: UserStatus.ATIVO });
+    usersRepo.findOne.mockResolvedValue({ id: 'u1', email: 'a@x', role: 'MASTER_ADMIN', tenantId: null, status: UserStatus.ATIVO, mfaEnabled: true });
     const res = await strategy.validate({ sub: 'u1', role: 'MASTER_ADMIN' });
     expect(res).toEqual({ sub: 'u1', email: 'a@x', role: 'MASTER_ADMIN', tenantId: null });
     expect(tenantsRepo.findOne).not.toHaveBeenCalled();
@@ -66,31 +71,31 @@ describe('JwtStrategy.validate — revalidação por request', () => {
   });
 
   it('tenant SUSPENSO → 401 imediato (item 5 §10)', async () => {
-    usersRepo.findOne.mockResolvedValue({ id: 'u1', email: 'a@x', role: 'TENANT_ADMIN', tenantId: 't1', status: UserStatus.ATIVO });
+    usersRepo.findOne.mockResolvedValue({ id: 'u1', email: 'a@x', role: 'TENANT_ADMIN', tenantId: 't1', status: UserStatus.ATIVO, mfaEnabled: true });
     tenantsRepo.findOne.mockResolvedValue({ id: 't1', status: TenantStatus.SUSPENSO });
     await expect(strategy.validate({ sub: 'u1', role: 'TENANT_ADMIN' })).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
   it('tenant BLOQUEADO → 401 imediato', async () => {
-    usersRepo.findOne.mockResolvedValue({ id: 'u1', email: 'a@x', role: 'MANAGER', tenantId: 't1', status: UserStatus.ATIVO });
+    usersRepo.findOne.mockResolvedValue({ id: 'u1', email: 'a@x', role: 'MANAGER', tenantId: 't1', status: UserStatus.ATIVO, mfaEnabled: true });
     tenantsRepo.findOne.mockResolvedValue({ id: 't1', status: TenantStatus.BLOQUEADO });
     await expect(strategy.validate({ sub: 'u1', role: 'MANAGER' })).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
   it('tenant ENCERRADO → 401 imediato', async () => {
-    usersRepo.findOne.mockResolvedValue({ id: 'u1', email: 'a@x', role: 'FRANCHISEE', tenantId: 't1', status: UserStatus.ATIVO });
+    usersRepo.findOne.mockResolvedValue({ id: 'u1', email: 'a@x', role: 'FRANCHISEE', tenantId: 't1', status: UserStatus.ATIVO, mfaEnabled: true });
     tenantsRepo.findOne.mockResolvedValue({ id: 't1', status: TenantStatus.ENCERRADO });
     await expect(strategy.validate({ sub: 'u1', role: 'FRANCHISEE' })).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
   it('tenant sumiu do banco → 401', async () => {
-    usersRepo.findOne.mockResolvedValue({ id: 'u1', email: 'a@x', role: 'TENANT_ADMIN', tenantId: 't1', status: UserStatus.ATIVO });
+    usersRepo.findOne.mockResolvedValue({ id: 'u1', email: 'a@x', role: 'TENANT_ADMIN', tenantId: 't1', status: UserStatus.ATIVO, mfaEnabled: true });
     tenantsRepo.findOne.mockResolvedValue(null);
     await expect(strategy.validate({ sub: 'u1', role: 'TENANT_ADMIN' })).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
   it('tenant EM_ANALISE → passa (ainda é um estado operável, mesmo critério do login)', async () => {
-    usersRepo.findOne.mockResolvedValue({ id: 'u1', email: 'a@x', role: 'TENANT_ADMIN', tenantId: 't1', status: UserStatus.ATIVO });
+    usersRepo.findOne.mockResolvedValue({ id: 'u1', email: 'a@x', role: 'TENANT_ADMIN', tenantId: 't1', status: UserStatus.ATIVO, mfaEnabled: true });
     tenantsRepo.findOne.mockResolvedValue({ id: 't1', status: TenantStatus.EM_ANALISE });
     const res = await strategy.validate({ sub: 'u1', role: 'TENANT_ADMIN' });
     expect(res.tenantId).toBe('t1');

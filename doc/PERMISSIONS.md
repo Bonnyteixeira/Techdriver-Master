@@ -374,6 +374,7 @@ Exigem MFA obrigatório:
 - Integrações
 - Jurídico
 - Super Admin
+- Administradores de franquia: TENANT_ADMIN, MANAGER e FRANCHISEE
 
 ---
 

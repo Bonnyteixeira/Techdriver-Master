@@ -300,6 +300,11 @@ export class AuthService {
     // SHA-256 do token inteiro (ver UsersService.refreshTokenConfere — bcrypt só olhava 72 bytes).
     const matches = this.usersService.refreshTokenConfere(refreshToken, user.refreshToken);
     if (!matches) throw new UnauthorizedException('Refresh token inválido');
+    // MFA recém-obrigatório também bloqueia sessões anteriores: um refresh
+    // antigo não pode perpetuar acesso sem passar pelo setup/código TOTP.
+    if (this.mfaService.isMfaRequired(user.role) && !user.mfaEnabled) {
+      throw new UnauthorizedException('MFA obrigatório. Faça login para concluir a configuração.');
+    }
     // Nunca bump=true aqui — é a mesma sessão renovando, não um novo login
     // (ver comentário em getTokens). hrPolicy só entra pro tempo de sessão.
     const hrPolicy = await this.resolveHrPolicy(user.tenantId);

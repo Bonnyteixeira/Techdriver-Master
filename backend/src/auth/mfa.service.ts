@@ -7,17 +7,22 @@ import { verifyPassword } from '../common/utils/password.util';
 import { User } from '../users/entities/user.entity';
 import { Role } from '../roles/roles.enum';
 
-// doc/10 §MFA — roles que exigem MFA obrigatório.
+// Perfis que operam a plataforma ou administram uma franquia exigem MFA.
 // RBAC Closure Audit (item 2 §10): SUPPORT_ADMIN e AUDITOR_ADMIN entram na lista.
 // SUPPORT_ADMIN opera exportação e anonimização de dados pessoais (LGPD) em
 // escopo de rede; AUDITOR_ADMIN lê trilhas financeiras/SIEM de toda a plataforma.
-// Ambos os papéis exigem 2º fator, igual aos demais papéis de escopo global.
+// Administradores de franquia também são obrigados, independentemente da
+// política opcional por tenant: TENANT_ADMIN é a conta criada no onboarding,
+// MANAGER administra a operação e FRANCHISEE é o papel legado do portal.
 export const MFA_REQUIRED_ROLES: Role[] = [
   Role.MASTER_ADMIN,
   Role.SUPER_ADMIN,
   Role.FINANCIAL_ADMIN,
   Role.SUPPORT_ADMIN,
   Role.AUDITOR_ADMIN,
+  Role.TENANT_ADMIN,
+  Role.MANAGER,
+  Role.FRANCHISEE,
 ];
 
 @Injectable()

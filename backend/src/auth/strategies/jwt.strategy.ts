@@ -7,6 +7,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { User, UserStatus } from '../../users/entities/user.entity';
 import { Tenant, TenantStatus } from '../../tenants/entities/tenant.entity';
+import { MFA_REQUIRED_ROLES } from '../mfa.service';
 
 // RBAC Closure Audit (item 5 §10): estados de tenant que derrubam o acesso na
 // requisição seguinte (não só no login/refresh). Mesmo conjunto que
@@ -50,7 +51,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     // RBAC-04 (RBAC Platform Review): revalidação da CONTA por request.
     const user = await this.usersRepo.findOne({
       where: { id: payload.sub },
-      select: { id: true, email: true, role: true, tenantId: true, status: true, tokenVersion: true },
+      select: { id: true, email: true, role: true, tenantId: true, status: true, tokenVersion: true, mfaEnabled: true },
     });
     if (!user) throw new UnauthorizedException('Sessão inválida — conta não encontrada');
     if (user.status !== UserStatus.ATIVO) {
@@ -58,6 +59,9 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     }
     if (payload.role && user.role !== payload.role) {
       throw new UnauthorizedException('Suas permissões mudaram. Faça login novamente.');
+    }
+    if (MFA_REQUIRED_ROLES.includes(user.role) && !user.mfaEnabled) {
+      throw new UnauthorizedException('MFA obrigatório. Faça login para concluir a configuração.');
     }
     // GATE HR — Configurações real enforcement ("Permitir Múltiplos Logins").
     // `payload.tokenVersion === undefined` cobre tokens emitidos ANTES deste
