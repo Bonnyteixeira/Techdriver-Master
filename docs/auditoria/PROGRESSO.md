@@ -91,7 +91,7 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P0-18 | C | Rastreamento ao vivo do motorista para o passageiro (WS `driver.location.update` → `driver.location`) + mapa real | 5 | P0 | 5 | ⬜ | F5-12, F5-14, TELA-22 | | |
 | P0-19 | C | Retomada da corrida ativa ao abrir o app (passageiro e motorista) + reconexão do socket com volta às salas | 5 | P0 | 5 | ⬜ | RN-073, F5-11, F5-21, F5-22, TELA-30, EST-06 | | |
 | P0-20 | C | PIN de embarque: mostrar ao passageiro, digitar no app do motorista, esconder do DTO do motorista (`svc:440-449`) | 5 | P0 | 5 | ⬜ | RN-060, F5-06, F5-15, TELA-26, TELA-27 | | |
-| P0-21 | C | Notificações do passageiro gravadas com `userId` em vez de `passageiro.id` (`svc:1625,1632,1638,1645`) | 8 | P0 | 7 | ⬜ | F8-01, RN-070 | | |
+| P0-21 | C | Notificações do passageiro gravadas com `userId` em vez de `passageiro.id` (`svc:1625,1632,1638,1645`) | 8 | P0 | 7 | ✅ | F8-01, RN-070 | 9a5d347 | backend/src/corridas/corridas.service.spec.ts › P0-21 — notificação do passageiro vai pelo users.id; passageiro sem conta não é notificado |
 | P0-22 | C | Push ao passageiro em cancelamento e "sem motorista" + tela `PASSENGER_NO_DRIVER_FOUND` | 4/8 | P0 | 4 | ⬜ | F4-05, PUSH-02, PUSH-03, TELA-21, EST-03 | | |
 | P0-23 | C | Gravar consentimento LGPD no autocadastro do motorista (`recordConsent` só no cadastro admin, `b/motoristas/motoristas.service.ts:341`) | 0 | P0 | 1 | ✅ | F0-11, RN-040 | d3054f3 | backend/src/driver-registration/driver-registration.service.spec.ts › P0-23 (3); mobile/src/modules/driver-registration/services/driverRegistration.service.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › consentimentos contrato + LGPD |
 | P0-24 | C | Certificate pinning com valores reais; cleartext só em debug (`network_security_config.xml`) | T | P0 | 1 | ⏸ parcial — cleartext só em debug ✅ (b7c2619); pins reais ⏸ B-05 | D6, T-06 | b7c2619 | mobile/src/core/security/nativeSecurityConfig.test.ts › P0-24 |
@@ -106,7 +106,7 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P1-04 | A | No-show e taxa de espera validados/calculados no servidor; "Cheguei" por proximidade | 5 | P1 | 5 | ⬜ | RN-057, RN-058, RN-059 | | |
 | P1-05 | A | Tela e fluxo de recebimento em dinheiro e troco; corrigir "Você recebeu" | 6 | P1 | 6 | ⬜ | RN-064, TELA-31 | | |
 | P1-06 | A | Captura da carteira com retry; Diária e Assinatura condicionadas a pagamento em dia | 6 | P1 | 6 | ⬜ | F6-04, RN-065 | | |
-| P1-07 | C | Avaliação só depois de FINALIZADA, prazo de 7 dias, índice único no banco, sem falso "enviada" (`ratings.service.ts:45-112`) | 7 | P1 | 7 | ⬜ | RN-066, F7-02 | | |
+| P1-07 | C | Avaliação só depois de FINALIZADA, prazo de 7 dias, índice único no banco, sem falso "enviada" (`ratings.service.ts:45-112`) | 7 | P1 | 7 | ✅ | RN-066, F7-02 | bd32fa9, 2b919f7 (migration 1700000270000) | backend/src/ratings/ratings.service.spec.ts › P1-07 (5); mobile/src/modules/passenger/services/ratings.service.test.ts › P1-07 — envio da avaliação (3) |
 | P1-08 | C | Recibo detalhado gerado pelo servidor + e-mail ao passageiro | 7 | P1 | 7 | ⬜ | RN-069, F7-01, F7-07, TELA-33 | | |
 | P1-09 | C | Contestação de valor (prazo, estados, efeito financeiro, reversão proporcional motorista/franquia — sem Matriz por corrida, D1) | 7 | P1 | 7 | ⬜ | RN-068, F7-10, TELA-34, TELA-35 | | |
 | P1-10 | A | Métodos por franquia e `aceitaDinheiro` no backend; escolha de cartão; telas de falha e Pix expirado | 3 | P1 | 2 | ⬜ | RN-045, F3-02, TELA-16, TELA-19, TELA-20 | | |
@@ -248,9 +248,9 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | PUSH-02 | D | Cancelada pelo motorista → passageiro | P0 | 4 | ⬜ | ↪ P0-22 | | |
 | PUSH-03 | D | Nenhum motorista encontrado → passageiro | P0 | 4 | ⬜ | ↪ P0-22 | | |
 | PUSH-04 | C | Pagamento recusado ou estornado → passageiro | P1 | 2 | ⬜ | P0-04, P0-05, RN-070 | | |
-| PUSH-05 | C | Cadastro aprovado/reprovado/bloqueado → motorista (hoje só in-app) | P1 | 7 | ⬜ | P1-14 | | |
-| PUSH-06 | C | Documento aprovado/reprovado → motorista | P1 | 7 | ⬜ | P1-14 | | |
-| PUSH-07 | C | Saque processado → motorista | P1 | 7 | ⬜ | P1-14, COMP-F8-03 | | |
+| PUSH-05 | C | Cadastro aprovado/reprovado/bloqueado → motorista (hoje só in-app) | P1 | 7 | ✅ | P1-14 | 2aeb1c0 | backend/src/motoristas/motoristas.service.spec.ts › PUSH-05; backend/src/notifications/notifications.service.spec.ts › notifyWithPush (3) |
+| PUSH-06 | C | Documento aprovado/reprovado → motorista | P1 | 7 | ✅ | P1-14 | d3c0dc4 | backend/src/motoristas/driver-documents.service.spec.ts › PUSH-06 — decidir(APROVADO/REPROVADO) notifica o motorista por push |
+| PUSH-07 | C | Saque processado → motorista | P1 | 7 | ✅ | P1-14, COMP-F8-03 | 8474266 | backend/src/withdrawals/withdrawals.service.spec.ts › PUSH-07; backend/src/withdrawals/saque-automatico.service.spec.ts › PUSH-07 — claim perdido não notifica |
 
 ## Motor de roteamento — capacidades para o fluxo de corrida (D2/D3, Etapa 2)
 
@@ -453,10 +453,10 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | ID | Tipo | Etapa (status auditoria) — o que falta | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
 | F7-01 | D | Recibo no app (🟡) | P1 | 7 | ⬜ | ↪ P1-08 | | |
-| F7-02 | C | Avaliação do motorista pelo passageiro (🟡): `rating_motorista` nunca gravado | P1 | 7 | ⬜ | P1-07 | | |
+| F7-02 | C | Avaliação do motorista pelo passageiro (🟡): `rating_motorista` nunca gravado | P1 | 7 | ✅ | P1-07 | bd32fa9 | backend/src/ratings/ratings.service.spec.ts › P1-07 › grava corridas.rating_motorista quando o passageiro avalia o motorista |
 | F7-03 | C | Tags na avaliação (❌) | P2 | 7 | ⬜ | P2-04 | | |
 | F7-04 | D | Gorjeta (❌) | P2 | 7 | ⬜ | ↪ RN-067 | | |
-| F7-05 | C | Avaliação do passageiro pelo motorista (🟡): duas fontes de nota que se sobrescrevem → fonte única | P2 | 7 | ⬜ | P2-04 | | |
+| F7-05 | C | Avaliação do passageiro pelo motorista (🟡): duas fontes de nota que se sobrescrevem → fonte única | P2 | 7 | ✅ | P2-04 | 5dd6b64, 2b919f7 (migration 1700000271000) | backend/src/ratings/ratings.service.spec.ts › F7-05 — fonte única da nota do passageiro (3); backend/src/corridas/corridas.controller.spec.ts › F7-05 |
 | F7-06 | D | Avaliação obrigatória ou pulável (🟡) | P1 | 7 | ⬜ | ↪ RN-076 | | |
 | F7-07 | D | Recibo por e-mail (❌) | P1 | 7 | ⬜ | ↪ P1-08 | | |
 | F7-08 | C | Relatar problema (🟡): motorista vincula a corrida; categoria com escopo de tenant | P1 | 7 | ⬜ | TELA-38, T-01 | | |
@@ -467,7 +467,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 
 | ID | Tipo | Etapa (status auditoria) — o que falta | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
-| F8-01 | D | Notificações (🟡 bug ID) | P0 | 7 | ⬜ | ↪ P0-21 | | |
+| F8-01 | D | Notificações (🟡 bug ID) | P0 | 7 | ✅ (↪ P0-21) | ↪ P0-21 | 9a5d347 | ver P0-21 |
 | F8-02 | D | Documentos e vencimentos (🟡) | P1 | 7 | ⬜ | ↪ RN-071 | | |
 | F8-03 | C | Status da conta (🟡): rótulo "Documentos: Aprovado" vem do status do veículo (`EditProfileScreen.tsx:344`) | P1 | 1 | ✅ | TELA-05 | 7117e84 | mobile/src/modules/driver/account-status/driverAccountStatus.test.ts › F8-03 (5) |
 | F8-04 | A | Push em todas as transições (🟡): 7 sem push | P1 | 7 | ⬜ | PUSH-01..07 | | |
@@ -509,7 +509,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | COMP-F5-01 | C | Botão SOS flutuante (PRD §16) | P2 | 5 | ⬜ | EST-08 | | |
 | COMP-F8-01 | C | Central de ajuda: chat com o suporte | P2 | 7 | ⬜ | — | | |
 | COMP-F8-02 | D | Extrato: erro aparece como vazio | P1 | 5 | ⬜ | ↪ T-02 | | |
-| COMP-F8-03 | D | Push de saque | P1 | 7 | ⬜ | ↪ PUSH-07 | | |
+| COMP-F8-03 | D | Push de saque | P1 | 7 | ✅ (↪ PUSH-07) | ↪ PUSH-07 | 8474266 | ver PUSH-07 |
 | COMP-F8-04 | D | Fotos do veículo | P2 | 7 | ⬜ | ↪ TELA-40 | | |
 
 ## Divergências doc × código e comentários (Anexo + premissas + §5)

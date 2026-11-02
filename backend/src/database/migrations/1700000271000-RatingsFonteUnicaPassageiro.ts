@@ -11,8 +11,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 //  schema antigo não comporta); as copiadas com to_user_id ficam — são
 //  avaliações reais e continuam espelhadas em corridas.rating_passageiro.
 // ─────────────────────────────────────────────────────────────────────────────
-export class RatingsFonteUnicaPassageiro1700000251000 implements MigrationInterface {
-  name = 'RatingsFonteUnicaPassageiro1700000251000';
+export class RatingsFonteUnicaPassageiro1700000271000 implements MigrationInterface {
+  name = 'RatingsFonteUnicaPassageiro1700000271000';
 
   async up(qr: QueryRunner): Promise<void> {
     await qr.query(`ALTER TABLE "ratings" ALTER COLUMN "to_user_id" DROP NOT NULL`);

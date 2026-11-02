@@ -7,8 +7,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 //  vezes. Duplicatas antigas são removidas mantendo a primeira (a mais antiga),
 //  que é a que o app sempre exibiu como "já avaliada".
 // ─────────────────────────────────────────────────────────────────────────────
-export class RatingsUnicidade1700000250000 implements MigrationInterface {
-  name = 'RatingsUnicidade1700000250000';
+export class RatingsUnicidade1700000270000 implements MigrationInterface {
+  name = 'RatingsUnicidade1700000270000';
 
   async up(qr: QueryRunner): Promise<void> {
     await qr.query(`
