@@ -143,7 +143,9 @@ export class MotoristasService {
   // suspender/etc.) não deve falhar só porque o aviso não pôde ser entregue.
   private notify(motorista: Motorista, title: string, body: string, referenceType: string): void {
     if (!motorista.userId) return;
-    void this.notificationsService.create(motorista.userId, motorista.tenantId, title, body, undefined, motorista.id, referenceType);
+    // PUSH-05 (RN-070): aprovado/reprovado/suspenso/bloqueado chegava só
+    // in-app — com o app fechado o motorista não ficava sabendo.
+    void this.notificationsService.notifyWithPush(motorista.userId, motorista.tenantId, title, body, motorista.id, referenceType).catch(() => undefined);
   }
 
   // requester opcional: chamadores internos (ex.: AdminController) que já

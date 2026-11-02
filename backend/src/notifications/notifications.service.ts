@@ -59,6 +59,38 @@ export class NotificationsService {
     }
   }
 
+  // RN-070 (PUSH-05/06/07): transições da conta do motorista (cadastro,
+  // documento, saque) só viravam notificação in-app — com o app fechado o
+  // motorista nunca sabia que foi aprovado ou que o saque caiu. Grava UMA
+  // notificação (com a referência, para o app abrir a tela certa) e entrega
+  // o push no fcmToken do motorista/passageiro dono do userId. Sem token, o
+  // registro in-app continua valendo; falha do FCM nunca derruba o fluxo.
+  async notifyWithPush(
+    userId: string,
+    tenantId: string,
+    title: string,
+    body: string,
+    referenceId?: string,
+    referenceType?: string,
+  ): Promise<Notification> {
+    const notification = await this.create(userId, tenantId, title, body, NotificationChannel.PUSH, referenceId, referenceType);
+    const fcmToken = await this.resolveFcmToken(userId);
+    if (fcmToken) {
+      const data: Record<string, string> = { notificationId: notification.id };
+      if (referenceType) data.type = referenceType;
+      if (referenceId) data.referenceId = referenceId;
+      await this.fcm.sendToToken(tenantId, fcmToken, title, body, data, undefined, this.MEDIA_PRIORIDADE);
+    }
+    return notification;
+  }
+
+  private async resolveFcmToken(userId: string): Promise<string | null> {
+    const motorista = await this.motoristaRepo.findOne({ where: { userId }, select: { id: true, fcmToken: true } });
+    if (motorista?.fcmToken) return motorista.fcmToken;
+    const passageiro = await this.passageiroRepo.findOne({ where: { userId }, select: { id: true, fcmToken: true } });
+    return passageiro?.fcmToken ?? null;
+  }
+
   // Prioridade média (RN de priorização do prompt de reconstrução da Central
   // de Som): atualizações de uma corrida já em andamento/paga, não a oferta
   // em si — essa (notifyNewRideOffer, abaixo) é a única de prioridade alta,

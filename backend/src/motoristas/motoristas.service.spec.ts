@@ -77,6 +77,7 @@ const mockDriverDocumentTypeRepo = { find: jest.fn().mockResolvedValue([]) };
 const mockVeiculoRepo = { count: jest.fn().mockResolvedValue(1) };
 // Motorista "apto" pra passar no porteiro de elegibilidade nas transições p/ ATIVO.
 const motoristaApto = { cnhNumber: '12345678900', cnhExpiry: null };
+const mockNotifications = { create: jest.fn(), notifyWithPush: jest.fn().mockResolvedValue(undefined) };
 
 const onlineSessionQbMock: any = {
   where: jest.fn(),
@@ -114,7 +115,7 @@ describe('MotoristasService', () => {
         { provide: EmailService, useValue: { boasVindas: jest.fn(), motoristaAprovado: jest.fn(), otpVerificacao: jest.fn(), corridaFinalizada: jest.fn() } },
         { provide: LgpdService, useValue: { recordConsent: jest.fn() } },
         { provide: AuditLogsService, useValue: { log: jest.fn(), findAll: jest.fn() } },
-        { provide: NotificationsService, useValue: { create: jest.fn() } },
+        { provide: NotificationsService, useValue: mockNotifications },
         { provide: UsersService, useValue: mockUsersService },
         { provide: TenantsService, useValue: mockTenantsService },
       ],
@@ -140,6 +141,22 @@ describe('MotoristasService', () => {
     mockVeiculoRepo.count.mockResolvedValue(1);
     mockUsersService.findByEmail.mockResolvedValue(null);
     mockUsersService.update.mockResolvedValue(undefined);
+    mockNotifications.notifyWithPush.mockResolvedValue(undefined);
+  });
+
+  // PUSH-05 (RN-070): antes só NotificationsService.create (in-app, sem push).
+  describe('PUSH-05 — cadastro aprovado/reprovado/bloqueado vai por push', () => {
+    it.each([
+      ['approve', MotoristaSatus.EM_ANALISE, (s: MotoristasService) => s.approve('motorista-uuid-1', tenantAdmin), 'Cadastro aprovado!'],
+      ['reprovarCadastro', MotoristaSatus.EM_ANALISE, (s: MotoristasService) => s.reprovarCadastro('motorista-uuid-1', 'CNH ilegível', undefined, tenantAdmin), 'Cadastro reprovado'],
+      ['block', MotoristaSatus.ATIVO, (s: MotoristasService) => s.block('motorista-uuid-1', 'Fraude', masterAdmin), 'Cadastro bloqueado'],
+    ])('%s dispara notifyWithPush para o userId do motorista', async (_n, status, acao, titulo) => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, ...motoristaApto, userId: 'user-mot-1', status });
+      mockRepo.update.mockResolvedValue(undefined);
+      await acao(service);
+      expect(mockNotifications.notifyWithPush).toHaveBeenCalledWith('user-mot-1', 'tenant-1', titulo, expect.any(String), 'motorista-uuid-1', 'motorista_status');
+      expect(mockNotifications.create).not.toHaveBeenCalled();
+    });
   });
 
   // ────────────────────────────────────────────
