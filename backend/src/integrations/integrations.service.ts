@@ -18,6 +18,14 @@ export interface WhatsAppStatusResult {
   state: string;
 }
 
+export interface WhatsAppSendResult {
+  sent: boolean;
+  status?: number;
+  message: string;
+}
+
+const META_GRAPH_VERSION = 'v19.0';
+
 // Fechamento pra produção (2026-09-22) — fecha o TOCTOU de DNS rebinding:
 // `assertPublicUrl` resolve e valida o(s) IP(s) uma vez, e este dispatcher
 // customizado do undici força a conexão TCP/TLS real a usar EXATAMENTE esse
@@ -415,6 +423,86 @@ export class IntegrationsService {
       return { available: false, message: `Pareamento por QR Code não é suportado pelo provedor "${provider}" — utilize o método API Key.` };
     } catch {
       return { available: false, message: 'Não foi possível contatar o servidor informado para gerar o QR Code.' };
+    }
+  }
+
+  // RN-038 / B-03 — envio de mensagem de texto pela instância WhatsApp já
+  // cadastrada no painel (Evolution API / Z-API). `destino` = só dígitos com
+  // DDI (5511999999999). Nunca devolve o texto (que carrega o código OTP) no
+  // `detalhe` — o chamador loga o resultado.
+  async sendWhatsAppText(
+    provider: string, urlBase: string, apiKey: string, instanceName: string, destino: string, texto: string,
+  ): Promise<WhatsAppSendResult> {
+    const key = (apiKey ?? '').trim();
+    const base = (urlBase ?? '').trim().replace(/\/+$/, '');
+    const instance = (instanceName ?? 'techdriver').trim() || 'techdriver';
+    if (!key || !base) return { sent: false, message: 'Integração WhatsApp sem URL base ou API Key.' };
+    try {
+      if (provider === 'Evolution API') {
+        // `text` é o formato da v2; `textMessage.text` o da v1 — cada versão
+        // ignora o campo da outra, então uma única chamada serve às duas.
+        const res = await fetchWithTimeout(`${base}/message/sendText/${encodeURIComponent(instance)}`, {
+          method: 'POST',
+          headers: { apikey: key, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ number: destino, text: texto, textMessage: { text: texto } }),
+        });
+        return res.status === 200 || res.status === 201
+          ? { sent: true, status: res.status, message: 'Evolution API aceitou a mensagem.' }
+          : { sent: false, status: res.status, message: `Evolution API respondeu ${res.status} ao enviar a mensagem.` };
+      }
+      if (provider === 'Z-API') {
+        const res = await fetchWithTimeout(`${base}/send-text`, {
+          method: 'POST',
+          headers: { 'Client-Token': key, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phone: destino, message: texto }),
+        });
+        return res.status === 200 || res.status === 201
+          ? { sent: true, status: res.status, message: 'Z-API aceitou a mensagem.' }
+          : { sent: false, status: res.status, message: `Z-API respondeu ${res.status} ao enviar a mensagem.` };
+      }
+      return { sent: false, message: `Envio de texto livre não suportado pelo provedor "${provider}".` };
+    } catch {
+      return { sent: false, message: 'Não foi possível contatar o servidor do WhatsApp.' };
+    }
+  }
+
+  // RN-038 / B-03 — Meta Cloud API não aceita texto livre para quem não abriu
+  // conversa nas últimas 24 h: o OTP sai por TEMPLATE aprovado (categoria
+  // AUTENTICAÇÃO) no WhatsApp Manager. O template de autenticação da Meta tem
+  // o código como parâmetro do corpo e, se tiver botão "copiar código", o
+  // mesmo código como parâmetro do botão (index 0).
+  async sendWhatsAppMetaTemplate(params: {
+    phoneNumberId: string; accessToken: string; destino: string;
+    template: string; idioma: string; parametros: string[]; botaoCodigo?: string | null;
+  }): Promise<WhatsAppSendResult> {
+    const token = (params.accessToken ?? '').trim();
+    const phoneNumberId = (params.phoneNumberId ?? '').trim();
+    if (!token || !/^\d+$/.test(phoneNumberId) || !params.template) {
+      return { sent: false, message: 'Meta Cloud API sem access token, Phone Number ID ou template configurado.' };
+    }
+    const components: unknown[] = [
+      { type: 'body', parameters: params.parametros.map((text) => ({ type: 'text', text })) },
+    ];
+    if (params.botaoCodigo) {
+      components.push({ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: params.botaoCodigo }] });
+    }
+    try {
+      const res = await fetchWithTimeout(`https://graph.facebook.com/${META_GRAPH_VERSION}/${phoneNumberId}/messages`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          to: params.destino,
+          type: 'template',
+          template: { name: params.template, language: { code: params.idioma || 'pt_BR' }, components },
+        }),
+      });
+      if (res.status === 200) return { sent: true, status: 200, message: 'Meta Cloud API aceitou a mensagem.' };
+      const body: any = await res.json().catch(() => ({}));
+      const erro = body?.error?.message ? ` — ${String(body.error.message).slice(0, 200)}` : '';
+      return { sent: false, status: res.status, message: `Meta Cloud API respondeu ${res.status}${erro}.` };
+    } catch {
+      return { sent: false, message: 'Não foi possível contatar a Meta Graph API.' };
     }
   }
 

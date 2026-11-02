@@ -1,5 +1,5 @@
 import {
-  BadRequestException, ConflictException, HttpException, HttpStatus, Inject, Injectable, NotFoundException,
+  BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, NotFoundException,
   ServiceUnavailableException, UnauthorizedException,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
@@ -9,7 +9,8 @@ import { DataSource, EntityManager } from 'typeorm';
 import { createHash, randomInt } from 'crypto';
 import { PhoneVerification, PhoneVerificationPurpose } from './entities/phone-verification.entity';
 import { HOLDING_SLUG, Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
-import { SMS_PROVIDER, SmsProvider } from './sms/sms-provider';
+import { CanalOtp } from './sms/sms-provider';
+import { OtpCanalService } from './canal/otp-canal.service';
 import { TenantReadinessService } from '../tenants/tenant-readiness.service';
 
 const VALIDADE_MIN = 10;
@@ -46,7 +47,7 @@ export interface PhoneVerifiedClaims {
 export class PhoneVerificationService {
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
-    @Inject(SMS_PROVIDER) private readonly sms: SmsProvider | null,
+    private readonly canais: OtpCanalService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly tenantReadiness: TenantReadinessService,
@@ -66,15 +67,23 @@ export class PhoneVerificationService {
     return rows.length > 0;
   }
 
-  async enviar(params: { tenantId: string; phone: string; purpose: PhoneVerificationPurpose; ip?: string }): Promise<{ verificationId: string; expiresAt: Date; reenviarEmSegundos: number }> {
+  async enviar(params: { tenantId: string; phone: string; purpose: PhoneVerificationPurpose; ip?: string }): Promise<{ verificationId: string; expiresAt: Date; reenviarEmSegundos: number; canal: CanalOtp }> {
     const telefone = normalizarTelefone(params.phone);
     const tenant = await this.dataSource.getRepository(Tenant).findOne({ where: { id: params.tenantId, status: TenantStatus.ATIVO } });
     if (!tenant || tenant.slug === HOLDING_SLUG) throw new NotFoundException('Operação inválida ou indisponível para cadastro');
-    // RN-036 — não gasta SMS com cadastro que seria recusado na prontidão.
+    // RN-036 — não gasta envio com cadastro que seria recusado na prontidão.
     await this.tenantReadiness.assertPronto(params.tenantId, params.purpose === PhoneVerificationPurpose.CADASTRO_MOTORISTA ? 'MOTORISTA' : 'PASSAGEIRO');
     if (await this.telefoneEmUso(params.tenantId, telefone)) throw new ConflictException('Telefone já cadastrado nesta operação');
-    if (!this.sms) {
-      throw new ServiceUnavailableException({ code: 'SMS_PROVIDER_NOT_CONFIGURED', message: 'Envio de SMS indisponível no momento. Tente mais tarde.' });
+    // D4 revisada — WhatsApp da franquia → da Matriz (ou SMS, se optado).
+    const canal = await this.canais.resolver(params.tenantId);
+    if (!canal) {
+      throw new ServiceUnavailableException({
+        code: this.canais.codigoIndisponivel,
+        canal: this.canais.canal,
+        message: this.canais.canal === 'WHATSAPP'
+          ? 'Envio do código por WhatsApp indisponível no momento. Tente mais tarde.'
+          : 'Envio de SMS indisponível no momento. Tente mais tarde.',
+      });
     }
 
     const repo = this.dataSource.getRepository(PhoneVerification);
@@ -98,8 +107,22 @@ export class PhoneVerificationService {
       codeHash: 'pendente', expiresAt, maxAttempts: MAX_TENTATIVAS, ip: params.ip ?? null,
     }));
     await repo.update(criado.id, { codeHash: hashCodigo(criado.id, codigo) });
-    await this.sms.enviar(telefone, `TechDriver: seu código de verificação é ${codigo}. Válido por ${VALIDADE_MIN} minutos.`, { codigo });
-    return { verificationId: criado.id, expiresAt, reenviarEmSegundos: REENVIO_MIN_SEG };
+    try {
+      await canal.enviar(telefone, `TechDriver: seu código de verificação é ${codigo}. Válido por ${VALIDADE_MIN} minutos. Não compartilhe este código.`, { codigo, validadeMin: VALIDADE_MIN });
+    } catch {
+      // Código que não chegou não pode ficar válido nem contar na janela de
+      // reenvio (o usuário tentaria de novo e levaria 429). O adapter já
+      // registrou o motivo (sem o código).
+      await repo.delete(criado.id);
+      throw new ServiceUnavailableException({
+        code: 'OTP_SEND_FAILED',
+        canal: canal.canal,
+        message: canal.canal === 'WHATSAPP'
+          ? 'Não foi possível enviar o código por WhatsApp. Confira se o número tem WhatsApp e tente de novo.'
+          : 'Não foi possível enviar o código por SMS. Tente de novo.',
+      });
+    }
+    return { verificationId: criado.id, expiresAt, reenviarEmSegundos: REENVIO_MIN_SEG, canal: canal.canal };
   }
 
   async verificar(verificationId: string, codigo: string): Promise<{ phoneVerificationToken: string; phone: string }> {
@@ -130,7 +153,7 @@ export class PhoneVerificationService {
   // e tenant do formulário e consome a verificação (uso único — UPDATE
   // condicional, uma segunda tentativa com o mesmo token falha).
   async consumir(manager: EntityManager, token: string | undefined, esperado: { tenantId: string; phone: string; purpose: PhoneVerificationPurpose }): Promise<string> {
-    if (!token) throw new BadRequestException({ code: 'PHONE_NOT_VERIFIED', message: 'Confirme seu telefone com o código enviado por SMS.' });
+    if (!token) throw new BadRequestException({ code: 'PHONE_NOT_VERIFIED', message: 'Confirme seu telefone com o código de verificação.' });
     let claims: PhoneVerifiedClaims;
     try {
       claims = await this.jwtService.verifyAsync(token, { secret: this.configService.get('JWT_SECRET') });
