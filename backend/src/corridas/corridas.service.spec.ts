@@ -16,6 +16,7 @@ import { ServiceCategory } from '../service-categories/entities/service-category
 import { CustomService } from '../custom-services/entities/custom-service.entity';
 import { SettlementOutbox } from './entities/settlement-outbox.entity';
 import { EmailService } from '../email/email.service';
+import { ReciboCorridaService } from './recibo-corrida.service';
 import { PricingRulesService } from '../pricing-rules/pricing-rules.service';
 import { CategoryPricingEngine } from '../pricing-engine/category-pricing.engine';
 import { isCustomServiceCompativelComCategoria } from '../custom-services/custom-service-compatibility';
@@ -128,6 +129,7 @@ const mockCustomServicesRepo = { find: jest.fn() };
 const mockCorridaMensagensRepo = { create: jest.fn((v) => v), save: jest.fn((v) => Promise.resolve({ id: 'msg-1', ...v })) };
 const mockRatingsRepo = { find: jest.fn().mockResolvedValue([]) };
 const mockEmailService   = { corridaFinalizada: jest.fn() };
+const mockReciboService  = { enviarAoFinalizar: jest.fn().mockResolvedValue(undefined) };
 const mockPricingService = { calculateFare: jest.fn() };
 // CAT-04 — o cálculo de tarifa agora passa por CategoryPricingEngine. Este
 // mock reimplementa a MESMA conta (idêntica à engine real) usando os mocks de
@@ -248,6 +250,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         { provide: getRepositoryToken(SettlementOutbox), useValue: mockSettlementOutboxRepo },
         { provide: AuditLogsService, useValue: mockAuditLogsService },
         { provide: EmailService, useValue: mockEmailService },
+        { provide: ReciboCorridaService, useValue: mockReciboService },
         { provide: PricingRulesService, useValue: mockPricingService },
         { provide: CategoryPricingEngine, useValue: mockPricingEngine },
         { provide: BillingPlansService, useValue: mockBillingService },
@@ -1724,6 +1727,13 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       await service.finalizar('corrida-1', 5, 10, 999);
       await new Promise((resolve) => setImmediate(resolve)); // notificarPassageiroFinalizacao roda em background (void)
       expect(mockNotificationsService.notifyRideFinished).toHaveBeenCalledWith('token-pass-1', 'user-pass-1', 'tenant-A', 'corrida-1', '25.00');
+    });
+
+    it('P1-08 — dispara o recibo por e-mail ao passageiro no fechamento', async () => {
+      setupFinalizar(25.0, { comissaoPlataforma: 5.0, valorMotorista: 20.0 });
+      mockReciboService.enviarAoFinalizar.mockClear();
+      await service.finalizar('corrida-1', 5, 10, 999);
+      expect(mockReciboService.enviarAoFinalizar).toHaveBeenCalledWith('corrida-1');
     });
 
     it('P0-21 — notificação do passageiro vai pelo users.id; passageiro sem conta (userId null) não é notificado', async () => {

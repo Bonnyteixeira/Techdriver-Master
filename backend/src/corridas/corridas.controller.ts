@@ -25,6 +25,7 @@ import { HeatmapService } from '../heatmap/heatmap.service';
 import { RatingsService } from '../ratings/ratings.service';
 import { RatingTarget } from '../ratings/entities/rating.entity';
 import { RATING_TAGS_MAX } from '../ratings/rating-tags';
+import { ReciboCorridaService } from './recibo-corrida.service';
 
 class AceitarCorridaDto {
   @ApiProperty() @IsUUID() motoristaId: string;
@@ -156,6 +157,7 @@ export class CorridasController {
     private readonly paymentsService: PaymentsService,
     private readonly heatmapService: HeatmapService,
     private readonly ratingsService: RatingsService,
+    private readonly reciboService: ReciboCorridaService,
   ) {}
 
   @Get()
@@ -466,6 +468,26 @@ export class CorridasController {
   async getMotoristaDaCorrida(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: { sub: string }) {
     const data = await this.corrService.getCorridaComoPassageiro(id, user.sub);
     return { success: true, data };
+  }
+
+  // P1-08 / RN-069 — recibo detalhado montado no servidor (composição do valor
+  // a partir do que o fechamento gravou). Passageiro/motorista só da própria
+  // corrida; administração travada no tenant (ReciboCorridaService).
+  @Get(':id/recibo')
+  @Roles(Role.PASSENGER, Role.DRIVER, Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Recibo detalhado da corrida finalizada' })
+  async recibo(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.reciboService.obter(id, user);
+    return { success: true, data };
+  }
+
+  @Post(':id/recibo/email')
+  @Roles(Role.PASSENGER)
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Reenvia o recibo ao e-mail do passageiro' })
+  async reenviarRecibo(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.reciboService.reenviarAoPassageiro(id, user);
+    return { success: true, message: 'Recibo enviado', data };
   }
 
   // Rota de UM segmento fixo — precisa vir antes de qualquer coisa que possa

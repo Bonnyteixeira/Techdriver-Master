@@ -219,6 +219,9 @@ export const Endpoints = {
   // listagem, nunca apaga o registro real — ver corridas.service.ts).
   CORRIDA_OCULTAR_HISTORICO: (id: string) => `/corridas/${id}/ocultar-historico`,
   CORRIDA_AVALIAR: (id: string) => `/corridas/${id}/avaliar`,
+  // P1-08 / RN-069 — recibo detalhado gerado pelo servidor (+ reenvio por e-mail).
+  CORRIDA_RECIBO: (id: string) => `/corridas/${id}/recibo`,
+  CORRIDA_RECIBO_EMAIL: (id: string) => `/corridas/${id}/recibo/email`,
   // Missão Enterprise Gold Final (achado M) — Regra Operacional
   // `exigirConfirmacaoPassageiro`: sem isto, `iniciar()` (Estado 04) fica
   // bloqueado pra sempre (ver corridas.service.ts).

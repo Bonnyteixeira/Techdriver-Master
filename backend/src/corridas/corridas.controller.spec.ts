@@ -10,6 +10,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Role } from '../roles/roles.enum';
+import { ReciboCorridaService } from './recibo-corrida.service';
 
 const allowGuard = { canActivate: () => true };
 const requester = { tenantId: 'tenant-A', role: Role.TENANT_ADMIN, sub: 'admin-user-1' };
@@ -60,6 +61,7 @@ describe('CorridasController', () => {
         { provide: PaymentsService, useValue: mockPaymentsService },
         { provide: HeatmapService, useValue: mockHeatmapService },
         { provide: RatingsService, useValue: mockRatingsService },
+        { provide: ReciboCorridaService, useValue: {} },
       ],
     })
       .overrideGuard(JwtAuthGuard).useValue(allowGuard)

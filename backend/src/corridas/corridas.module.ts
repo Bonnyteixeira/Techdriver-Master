@@ -7,6 +7,7 @@ import { SettlementOutbox } from './entities/settlement-outbox.entity';
 import { Ocorrencia } from './entities/ocorrencia.entity';
 import { Rating } from '../ratings/entities/rating.entity';
 import { CorridasService } from './corridas.service';
+import { ReciboCorridaService } from './recibo-corrida.service';
 import { CorridasController } from './corridas.controller';
 import { CorridasAgendadasService } from './corridas-agendadas.service';
 import { CorridasAgendadasController } from './corridas-agendadas.controller';
@@ -76,7 +77,7 @@ import { RatingsModule } from '../ratings/ratings.module';
   // devolvia 400 "uuid is expected"), deixando as duas listagens inacessíveis.
   // Falhava fechado (sem vazamento), mas as telas não carregavam.
   controllers: [CorridasAgendadasController, OcorrenciasController, CorridasController],
-  providers: [CorridasService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService, DispatchFollowUpProcessor, SettlementOutboxWorkerService],
+  providers: [CorridasService, ReciboCorridaService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService, DispatchFollowUpProcessor, SettlementOutboxWorkerService],
   // CorridasAgendadasService exportado para a Central de Atendimento orquestrar
   // o fluxo "Nova Solicitação" (imediata ou agendada) num único endpoint.
   exports: [CorridasService, CorridasAgendadasService],

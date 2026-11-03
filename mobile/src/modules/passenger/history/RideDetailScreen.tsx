@@ -4,8 +4,6 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import * as Print from 'expo-print';
-import * as Sharing from 'expo-sharing';
 import {
   Star, RotateCcw, Heart, FileDown, MessageSquareWarning, Hash, CreditCard, Tag, CalendarClock, Gauge, Clock,
 } from 'lucide-react-native';
@@ -54,7 +52,6 @@ export default function RideDetailScreen() {
 
   const [salvandoTrajeto, setSalvandoTrajeto] = useState(false);
   const [trajetoSalvo, setTrajetoSalvo] = useState(false);
-  const [gerandoComprovante, setGerandoComprovante] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -139,21 +136,9 @@ export default function RideDetailScreen() {
     }
   };
 
-  const handleBaixarComprovante = async () => {
-    if (!corrida) return;
-    setGerandoComprovante(true);
-    try {
-      const html = buildReceiptHtml(corrida, motoristaInfo, rideId);
-      const { uri } = await Print.printToFileAsync({ html });
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Comprovante da corrida' });
-      }
-    } catch {
-      Alert.alert('Comprovante', 'Não foi possível gerar o comprovante agora.');
-    } finally {
-      setGerandoComprovante(false);
-    }
-  };
+  // P1-08: o comprovante agora é o recibo do servidor (tela própria, com a
+  // composição do valor, PDF e reenvio por e-mail).
+  const handleVerRecibo = () => navigation.navigate(Routes.PASSENGER_RIDE_RECEIPT, { id: rideId });
 
   if (loading) {
     return (
@@ -358,9 +343,9 @@ export default function RideDetailScreen() {
             </TouchableOpacity>
 
             {finalizada && (
-              <TouchableOpacity style={s.actionCard} onPress={handleBaixarComprovante} disabled={gerandoComprovante} activeOpacity={0.8}>
-                {gerandoComprovante ? <ActivityIndicator size="small" color={colors.turquoise} /> : <FileDown size={18} color={colors.turquoise} />}
-                <Text style={s.actionCardText}>Baixar comprovante</Text>
+              <TouchableOpacity style={s.actionCard} onPress={handleVerRecibo} activeOpacity={0.8}>
+                <FileDown size={18} color={colors.turquoise} />
+                <Text style={s.actionCardText}>Ver recibo</Text>
               </TouchableOpacity>
             )}
 
@@ -383,29 +368,6 @@ function DetailItem({ icon: Icon, label, value, colors, textColor }: { icon: any
       <Text style={{ fontSize: 12, fontWeight: '600', color: textColor ?? colors.text, flex: 1 }} numberOfLines={1}>{value}</Text>
     </View>
   );
-}
-
-function buildReceiptHtml(corrida: any, motoristaInfo: RidePassengerViewDto | null, rideId: string): string {
-  const dataReferencia = corrida.finalizadoAt ?? corrida.createdAt;
-  return `
-    <html>
-      <head><meta charset="utf-8" /></head>
-      <body style="font-family: -apple-system, Helvetica, Arial, sans-serif; padding: 32px; color: #1a1a1a;">
-        <h1 style="font-size: 20px; margin-bottom: 4px;">Comprovante de Corrida — TechDriver</h1>
-        <p style="color: #666; font-size: 12px; margin-top: 0;">Código: #${rideId.slice(0, 8).toUpperCase()} · ${fmtDataCompleta(dataReferencia)} às ${fmtHora(dataReferencia)}</p>
-        <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 20px 0;" />
-        <p><strong>Origem:</strong> ${corrida.origemEndereco}</p>
-        <p><strong>Destino:</strong> ${corrida.destinoEndereco}</p>
-        <p><strong>Distância:</strong> ${corrida.distanciaKm != null ? `${Number(corrida.distanciaKm).toFixed(1)} km` : '—'} &nbsp; <strong>Duração:</strong> ${corrida.duracaoMinutos != null ? `${corrida.duracaoMinutos} min` : '—'}</p>
-        ${motoristaInfo ? `<p><strong>Motorista:</strong> ${motoristaInfo.motorista.name} ${motoristaInfo.veiculo ? `— ${motoristaInfo.veiculo.marca} ${motoristaInfo.veiculo.modelo} (${motoristaInfo.veiculo.placa})` : ''}</p>` : ''}
-        <p><strong>Forma de pagamento:</strong> ${corrida.pagamentoMetodo ? (PAGAMENTO_LABEL[corrida.pagamentoMetodo] ?? corrida.pagamentoMetodo) : '—'}</p>
-        ${corrida.cupomCodigo ? `<p><strong>Cupom utilizado:</strong> ${corrida.cupomCodigo}</p>` : ''}
-        <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 20px 0;" />
-        <h2 style="font-size: 24px; margin: 0;">${fmtMoeda(Number(corrida.valorTotal ?? 0))}</h2>
-        <p style="color: #999; font-size: 11px; margin-top: 24px;">Documento gerado pelo aplicativo TechDriver — não é nota fiscal.</p>
-      </body>
-    </html>
-  `;
 }
 
 function createStyles(c: ThemeColors, theme: ThemeMode) {

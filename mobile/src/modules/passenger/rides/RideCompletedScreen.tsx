@@ -179,6 +179,12 @@ export default function RideCompletedScreen() {
             </View>
             <Text style={s.fareValue}>{totalFare}</Text>
           </View>
+          {/* P1-08: composição do valor vem do recibo do servidor (também enviado por e-mail). */}
+          {!!corridaId && (
+            <TouchableOpacity onPress={() => navigation.navigate(Routes.PASSENGER_RIDE_RECEIPT, { id: corridaId })} activeOpacity={0.7}>
+              <Text style={s.receiptLink}>Ver recibo detalhado</Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* Rating card */}
@@ -306,6 +312,7 @@ function createStyles(colors: ThemeColors, theme: ThemeMode) {
   fareLabel: { fontSize: 14, fontWeight: '700', color: textColor },
   farePayment: { fontSize: 11, color: colors.authTextSecondary, marginTop: 2 },
   fareValue: { fontSize: 24, fontWeight: '800', color: accentText },
+  receiptLink: { fontSize: 13, fontWeight: '700', color: accentText, textAlign: 'center', marginTop: 12 },
 
   ratingHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
   driverAvatar: {

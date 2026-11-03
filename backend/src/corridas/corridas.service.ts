@@ -25,6 +25,7 @@ import {
   servicoExigeUpload, servicoExigeAprovacaoOperacional, calcularMultaCancelamento,
 } from '../custom-services/custom-service-operational-rules';
 import { EmailService } from '../email/email.service';
+import { ReciboCorridaService } from './recibo-corrida.service';
 import { PricingRulesService } from '../pricing-rules/pricing-rules.service';
 import { CategoryPricingEngine } from '../pricing-engine/category-pricing.engine';
 import { BillingPlansService } from '../billing-plans/billing-plans.service';
@@ -276,6 +277,8 @@ export class CorridasService {
     // RN-036 — opcional só para os testes que montam o service sem ele; no app
     // o TenantsModule é global e sempre o fornece.
     @Optional() private readonly tenantReadiness?: TenantReadinessService,
+    // P1-08 — idem: recibo por e-mail ao passageiro no fechamento.
+    @Optional() private readonly reciboCorridaService?: ReciboCorridaService,
   ) {}
 
   // Estados 02 e 05 — lê CORRIDAS_CONFIG do tenant de uma vez só (mesma
@@ -2285,6 +2288,10 @@ export class CorridasService {
         );
       }
     }
+
+    // P1-08 / RN-069: recibo detalhado por e-mail ao passageiro (antes só o
+    // motorista recebia e-mail). Best-effort, nunca segura o fechamento.
+    if (this.reciboCorridaService) void this.reciboCorridaService.enviarAoFinalizar(id);
 
     // Estado 09 — Repasses. `calculateCommission()` acima já resolve
     // motorista x "o resto" (comissaoPlataforma). OperationalRule é quem
