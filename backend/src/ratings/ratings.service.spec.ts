@@ -55,7 +55,7 @@ const mockRepo = {
   save: jest.fn(),
   createQueryBuilder: jest.fn().mockReturnValue(qbMock),
 };
-const mockCorridasRepo = { findOne: jest.fn(), update: jest.fn() };
+const mockCorridasRepo = { findOne: jest.fn(), update: jest.fn(), query: jest.fn() };
 const mockMotoristasRepo = { findOne: jest.fn(), manager: { query: jest.fn() } };
 const mockPassageirosRepo = { findOne: jest.fn(), manager: { query: jest.fn() } };
 
@@ -301,6 +301,44 @@ describe('RatingsService', () => {
   // ────────────────────────────────────────────
   // findAll
   // ────────────────────────────────────────────
+  describe('RN-076 / D7 — avaliações pendentes', () => {
+    const fim = new Date('2026-11-01T12:00:00Z');
+    const linha = { id: 'ride-uuid-1', finalizado_at: fim.toISOString(), origem_endereco: 'Rua A', destino_endereco: 'Rua B', valor_total: '25.50', nome: 'Carlos Mendes' };
+
+    it('passageiro: corridas dele sem avaliação ao motorista, dentro do prazo', async () => {
+      mockPassageirosRepo.findOne.mockResolvedValue(mockPassageiro);
+      mockCorridasRepo.query.mockResolvedValue([linha]);
+      const r = await service.pendentes({ sub: 'passenger-user-1', role: Role.PASSENGER, tenantId: 'tenant-1' });
+      expect(mockPassageirosRepo.findOne).toHaveBeenCalledWith({ where: { userId: 'passenger-user-1' } });
+      const [sql, params] = mockCorridasRepo.query.mock.calls[0];
+      expect(sql).toContain('c.passageiro_id = $1');
+      expect(sql).toContain("r.target = 'DRIVER'");
+      expect(sql).toContain("c.status = 'FINALIZADA'");
+      expect(params).toEqual(['passenger-uuid-1', 'passenger-user-1', '7']);
+      expect(r).toEqual([{
+        rideId: 'ride-uuid-1', alvo: RatingTarget.DRIVER, nome: 'Carlos', origemEndereco: 'Rua A', destinoEndereco: 'Rua B',
+        valorTotal: 25.5, finalizadoAt: fim, prazoAte: new Date('2026-11-08T12:00:00Z'),
+      }]);
+    });
+
+    it('motorista: lado oposto (avalia o passageiro depois — TELA-37)', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue(mockMotorista);
+      mockCorridasRepo.query.mockResolvedValue([]);
+      await service.pendentes({ sub: 'driver-user-1', role: Role.DRIVER, tenantId: 'tenant-1' });
+      const [sql, params] = mockCorridasRepo.query.mock.calls[0];
+      expect(sql).toContain('c.motorista_id = $1');
+      expect(sql).toContain("r.target = 'PASSENGER'");
+      expect(params[0]).toBe('driver-uuid-1');
+    });
+
+    it('sem perfil do papel ativo devolve vazio; papel administrativo é recusado', async () => {
+      mockPassageirosRepo.findOne.mockResolvedValue(null);
+      await expect(service.pendentes({ sub: 'x', role: Role.PASSENGER })).resolves.toEqual([]);
+      expect(mockCorridasRepo.query).not.toHaveBeenCalled();
+      await expect(service.pendentes({ sub: 'x', role: Role.TENANT_ADMIN })).rejects.toThrow(ForbiddenException);
+    });
+  });
+
   describe('findAll', () => {
     it('returns paginated result with correct meta', async () => {
       qbMock.getCount.mockResolvedValue(2);

@@ -366,6 +366,8 @@ export const Endpoints = {
 
   // Avaliações (backend real — ver backend/src/ratings/ratings.controller.ts)
   RATINGS: '/ratings',
+  // RN-076 / D7 — corridas ainda avaliáveis que o próprio usuário não avaliou.
+  RATINGS_PENDENTES: '/ratings/pendentes',
 
   // Profile
   PROFILE: '/users/me',

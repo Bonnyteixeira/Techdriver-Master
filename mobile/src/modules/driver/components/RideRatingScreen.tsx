@@ -199,7 +199,7 @@ export default function RideRatingScreen({
 
           <View style={styles.footer}>
             <TouchableOpacity onPress={onPular} disabled={enviando} activeOpacity={0.7} style={styles.skipBtn}>
-              <Text style={styles.skipBtnText}>Pular</Text>
+              <Text style={styles.skipBtnText}>Avaliar depois</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.primaryBtn, score === 0 && styles.primaryBtnDisabled]}

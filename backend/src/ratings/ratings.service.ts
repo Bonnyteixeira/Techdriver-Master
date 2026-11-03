@@ -21,6 +21,17 @@ export interface RatingRequester {
 export const RATING_PRAZO_DIAS = 7;
 const RATING_PRAZO_MS = RATING_PRAZO_DIAS * 24 * 60 * 60 * 1000;
 
+export interface RatingPendente {
+  rideId: string;
+  alvo: RatingTarget;
+  nome: string | null;
+  origemEndereco: string;
+  destinoEndereco: string;
+  valorTotal: number | null;
+  finalizadoAt: Date;
+  prazoAte: Date;
+}
+
 export interface RatingListFilters {
   tenantId?: string;
   target?: RatingTarget;
@@ -159,6 +170,51 @@ export class RatingsService {
     }
 
     return saved;
+  }
+
+  // RN-076 / D7: a avaliação é pulável, mas fica pendente até avaliar ou o
+  // prazo de RATING_PRAZO_DIAS acabar. O app do passageiro usa isto para o
+  // lembrete na próxima abertura; o do motorista para "avaliar depois"
+  // (TELA-37). O papel ativo do JWT decide de que lado: PASSENGER avalia o
+  // motorista, DRIVER avalia o passageiro. Escopo sempre pelo `sub`.
+  async pendentes(requester: RatingRequester): Promise<RatingPendente[]> {
+    const souMotorista = requester.role === Role.DRIVER;
+    if (!souMotorista && requester.role !== Role.PASSENGER) {
+      throw new ForbiddenException('Só passageiro ou motorista têm avaliações pendentes');
+    }
+    const eu = souMotorista
+      ? await this.motoristasRepo.findOne({ where: { userId: requester.sub } })
+      : await this.passageirosRepo.findOne({ where: { userId: requester.sub } });
+    if (!eu) return [];
+
+    const rows: Array<Record<string, unknown>> = await this.corridasRepo.query(
+      `SELECT c.id, c.finalizado_at, c.origem_endereco, c.destino_endereco, c.valor_total, o.name AS nome
+         FROM corridas c
+         JOIN ${souMotorista ? 'passageiros o ON o.id = c.passageiro_id' : 'motoristas o ON o.id = c.motorista_id'}
+        WHERE c.${souMotorista ? 'motorista_id' : 'passageiro_id'} = $1
+          AND c.status = 'FINALIZADA'
+          AND c.finalizado_at >= now() - ($3 || ' days')::interval
+          AND NOT EXISTS (
+            SELECT 1 FROM ratings r WHERE r.ride_id = c.id AND r.from_user_id = $2 AND r.target = '${souMotorista ? 'PASSENGER' : 'DRIVER'}'
+          )
+        ORDER BY c.finalizado_at DESC
+        LIMIT 20`,
+      [eu.id, requester.sub, String(RATING_PRAZO_DIAS)],
+    );
+    return rows.map((r) => {
+      const finalizadoAt = new Date(r.finalizado_at as string);
+      return {
+        rideId: r.id as string,
+        alvo: souMotorista ? RatingTarget.PASSENGER : RatingTarget.DRIVER,
+        // Só o primeiro nome do outro lado.
+        nome: String(r.nome ?? '').split(' ')[0] || null,
+        origemEndereco: r.origem_endereco as string,
+        destinoEndereco: r.destino_endereco as string,
+        valorTotal: r.valor_total != null ? Number(r.valor_total) : null,
+        finalizadoAt,
+        prazoAte: new Date(finalizadoAt.getTime() + RATING_PRAZO_MS),
+      };
+    });
   }
 
   // M-13: escopo obrigatório por papel. Matriz escolhe o tenant; franquia é

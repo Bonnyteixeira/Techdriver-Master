@@ -15,6 +15,7 @@ import RouteMiniMap from './RouteMiniMap';
 import { rideRequestService, RidePassengerViewDto } from '../services/ride-request.service';
 import { ratingsService } from '../services/ratings.service';
 import { RideRequestPrefillParams } from '../rides/RideRequestScreen';
+import { alternarTag, filtrarTagsDaNota, tagsParaNota } from '@modules/shared/ratings/ratingTags';
 
 const STATUS_LABEL: Record<string, string> = {
   SOLICITADA: 'Solicitada', BUSCANDO_MOTORISTA: 'Buscando motorista', MOTORISTA_ACEITO: 'Motorista a caminho',
@@ -48,6 +49,7 @@ export default function RideDetailScreen() {
   const [avaliando, setAvaliando] = useState(false);
   const [nota, setNota] = useState(5);
   const [comentario, setComentario] = useState('');
+  const [tags, setTags] = useState<string[]>([]);
   const [enviandoAvaliacao, setEnviandoAvaliacao] = useState(false);
 
   const [salvandoTrajeto, setSalvandoTrajeto] = useState(false);
@@ -81,7 +83,7 @@ export default function RideDetailScreen() {
   const handleEnviarAvaliacao = async () => {
     setEnviandoAvaliacao(true);
     try {
-      await ratingsService.avaliarMotorista(rideId, nota, comentario.trim() || undefined);
+      await ratingsService.avaliarMotorista(rideId, nota, comentario.trim() || undefined, tags);
       setJaAvaliei(true);
       setAvaliando(false);
     } catch (err: any) {
@@ -304,10 +306,21 @@ export default function RideDetailScreen() {
                   <Text style={s.cardTitle}>Avaliar viagem</Text>
                   <View style={s.starsRow}>
                     {[1, 2, 3, 4, 5].map((n) => (
-                      <TouchableOpacity key={n} onPress={() => setNota(n)} activeOpacity={0.7}>
+                      <TouchableOpacity key={n} onPress={() => { setNota(n); setTags((t) => filtrarTagsDaNota('DRIVER', n, t)); }} activeOpacity={0.7}>
                         <Star size={32} color={n <= nota ? colors.starGold : colors.authBorder} fill={n <= nota ? colors.starGold : 'transparent'} />
                       </TouchableOpacity>
                     ))}
+                  </View>
+                  {/* F7-03: mesmas tags da tela de corrida concluída. */}
+                  <View style={s.tagsRow}>
+                    {tagsParaNota('DRIVER', nota).map((t) => {
+                      const ativa = tags.includes(t.codigo);
+                      return (
+                        <TouchableOpacity key={t.codigo} style={[s.tagChip, ativa && s.tagChipAtiva]} onPress={() => setTags((sel) => alternarTag(sel, t.codigo))} activeOpacity={0.7}>
+                          <Text style={[s.tagChipText, ativa && s.tagChipTextAtiva]}>{t.rotulo}</Text>
+                        </TouchableOpacity>
+                      );
+                    })}
                   </View>
                   <TextInput
                     style={s.commentInput}
@@ -427,6 +440,11 @@ function createStyles(c: ThemeColors, theme: ThemeMode) {
     actionText: { fontSize: 14, fontWeight: '700', color: accentText },
 
     starsRow: { flexDirection: 'row', justifyContent: 'center', gap: 8, marginBottom: 14 },
+    tagsRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginBottom: 14 },
+    tagChip: { borderRadius: 16, borderWidth: 1, borderColor: c.authBorder, paddingHorizontal: 12, paddingVertical: 6 },
+    tagChipAtiva: { backgroundColor: c.turquoise, borderColor: c.turquoise },
+    tagChipText: { fontSize: 12, color: textColor },
+    tagChipTextAtiva: { color: c.black, fontWeight: '700' },
     commentInput: {
       backgroundColor: c.authBg, borderRadius: 12, borderWidth: 1, borderColor: c.authBorder,
       padding: 12, color: textColor, fontSize: 13, minHeight: 64, textAlignVertical: 'top', marginBottom: 14,
