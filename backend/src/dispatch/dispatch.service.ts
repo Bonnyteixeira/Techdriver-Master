@@ -146,7 +146,7 @@ export interface DispatchResolveParams {
   ocupados?: Set<string>;
   /** Gate Enterprise: motoristas que já RECUSARAM esta corrida explicitamente
    * (ver CorridasService.recusar) — nunca reconvocados numa onda de expansão
-   * seguinte quando `reencaminharRecusadas=false`. Mesmo motivo de `ocupados`
+   * seguinte (RN-053; também quem deixou a oferta vencer). Mesmo motivo de `ocupados`
    * ser injetado pelo chamador em vez de consultado aqui. */
   excluirIds?: Set<string>;
   /** Gate Enterprise (Fila Rotativa — critério MENOS_CORRIDAS_DIA): contagem de

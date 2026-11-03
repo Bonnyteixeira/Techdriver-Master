@@ -1408,7 +1408,10 @@ export class CorridasService {
   // pela onda devida no instante atual (não "uma por tick" — os ticks agora
   // também vencem ofertas); (3) oferta de cada convocado com timer próprio:
   // a que venceu sai da lista e a corrida passa ao próximo elegível.
-  async processarDispatchFollowUp(corridaId: string): Promise<void> {
+  // `reagendar=false` (repasse imediato da recusa, P1-02): roda um passo da
+  // busca fora da cadeia de jobs, sem criar uma segunda cadeia.
+  async processarDispatchFollowUp(corridaId: string, opts: { reagendar?: boolean } = {}): Promise<void> {
+    const reagendar = opts.reagendar !== false;
     const corrida = await this.corridasRepository.findOne({ where: { id: corridaId } });
     if (!corrida || ![CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA].includes(corrida.status)) return;
 
@@ -1448,11 +1451,12 @@ export class CorridasService {
         this.motoristasOcupados(corrida.tenantId),
         this.corridasHojePorMotorista(corrida.tenantId),
       ]);
-      // Quem deixou a oferta vencer nunca é reconvocado nesta busca; quem
-      // recusou explicitamente, só quando reencaminharRecusadas=false.
+      // RN-053 — quem deixou a oferta vencer ou recusou nunca é reconvocado
+      // nesta busca (antes, quem recusou só ficava de fora com
+      // reencaminharRecusadas=false; a flag agora controla o repasse
+      // imediato na recusa — ver recusar()).
       const excluirIds = new Set<string>([
-        ...ativos, ...vencidos, ...(corrida.motoristasExpiraram ?? []),
-        ...(gerais.reencaminharRecusadas === false ? corrida.motoristasRecusaram ?? [] : []),
+        ...ativos, ...vencidos, ...(corrida.motoristasExpiraram ?? []), ...(corrida.motoristasRecusaram ?? []),
       ]);
       const resultado = await this.dispatchService.resolve({
         tenantId: corrida.tenantId, origemLat: corrida.origemLat, origemLng: corrida.origemLng,
@@ -1486,7 +1490,7 @@ export class CorridasService {
       );
 
       if (!claim.affected) {
-        await this.agendarDispatchFollowUp(corridaId, 1);
+        if (reagendar) await this.agendarDispatchFollowUp(corridaId, 1);
         return;
       }
       if (expandiu) {
@@ -1510,6 +1514,7 @@ export class CorridasService {
       })),
       ...(novos.length > 0 ? [cfg.tempoAceiteSeg] : []),
     ];
+    if (!reagendar) return;
     await this.agendarDispatchFollowUp(corridaId, this.proximoTickDespachoSeg(cfg, tempo.decorridoSeg, onda, restantes));
   }
 
@@ -3395,26 +3400,55 @@ export class CorridasService {
   // Split 2 — "Recusar" no card não é a mesma coisa que cancelar() a corrida:
   // em OFERTA_ABERTA vários motoristas são convocados ao mesmo tempo, recusar
   // só remove ESTE motorista da lista de convocados — os demais continuam
-  // podendo aceitar. Sem convocado nenhum sobrando, a corrida volta pra
-  // SOLICITADA (disponível pra atribuição manual OU pra próxima onda de
-  // expansão automática, se configurada). Gate Enterprise: a recusa agora é
-  // registrada em `motoristasRecusaram` — a próxima onda de expansão
-  // (DispatchFollowUpProcessor) NUNCA reconvoca quem recusou explicitamente
-  // quando `reencaminharRecusadas=false` (antes, essa flag não tinha efeito
-  // nenhum: nem existia onda seguinte, nem existia lista de recusados).
+  // podendo aceitar. Gate Enterprise: a recusa é registrada em
+  // `motoristasRecusaram` (a busca nunca reconvoca quem recusou).
+  //
+  // P1-02 / EST-05 / RN-053 — a recusa agora é um UPDATE único e condicional
+  // (só em BUSCANDO_MOTORISTA e só se o motorista ainda estiver convocado):
+  // antes era leitura + escrita da lista inteira, sem guarda de status — uma
+  // recusa concorrente a um aceite/cancelamento sobrescrevia a lista e podia
+  // devolver a corrida já aceita a SOLICITADA (corrida órfã). A corrida nunca
+  // mais volta para SOLICITADA (EST-02): segue em BUSCANDO_MOTORISTA e passa
+  // na hora ao próximo elegível; quem recusou nunca é reconvocado nesta busca.
   async recusar(id: string, motoristaId: string): Promise<Corrida> {
-    const corrida = await this.findOne(id);
-    if (!corrida.motoristasConvocados?.includes(motoristaId)) {
+    const atual = await this.findOne(id);
+    const rows: unknown = await this.corridasRepository.manager.query(
+      `UPDATE corridas
+          SET motoristas_convocados = motoristas_convocados - $2::text,
+              motoristas_recusaram = (
+                SELECT COALESCE(jsonb_agg(DISTINCT v), '[]'::jsonb)
+                  FROM jsonb_array_elements_text(COALESCE(motoristas_recusaram, '[]'::jsonb) || jsonb_build_array($2::text)) AS v
+              ),
+              updated_at = now()
+        WHERE id = $1
+          AND status = $3
+          AND COALESCE(motoristas_convocados, '[]'::jsonb) @> jsonb_build_array($2::text)
+        RETURNING id`,
+      [id, motoristaId, CorridaStatus.BUSCANDO_MOTORISTA],
+    );
+    if (!this.linhasAfetadas(rows)) {
+      const corrida = await this.findOne(id);
+      if (corrida.status !== CorridaStatus.BUSCANDO_MOTORISTA) {
+        throw new BadRequestException('Corrida não está mais em busca de motorista — nada para recusar');
+      }
       throw new BadRequestException('Motorista não está convocado para esta corrida');
     }
-    const restantes = corrida.motoristasConvocados.filter((mid) => mid !== motoristaId);
-    const recusaram = [...new Set([...(corrida.motoristasRecusaram ?? []), motoristaId])];
-    await this.corridasRepository.update(id, {
-      motoristasConvocados: restantes,
-      motoristasRecusaram: recusaram,
-      status: restantes.length === 0 && corrida.status === CorridaStatus.BUSCANDO_MOTORISTA ? CorridaStatus.SOLICITADA : corrida.status,
-    });
+    // Repasse imediato (reencaminharRecusadas, padrão ligado): roda um passo
+    // da busca agora, sem esperar o próximo tick. Não reagenda — a cadeia de
+    // follow-up que já existe continua dona dos ticks (o próximo dela é
+    // sempre anterior ao vencimento da oferta nova).
+    const gerais = await this.dispatchService.getGerais(atual.tenantId).catch(() => null);
+    if (gerais?.reencaminharRecusadas !== false) {
+      await this.processarDispatchFollowUp(id, { reagendar: false })
+        .catch((err) => this.logger.warn(`Repasse imediato após recusa falhou (corrida ${id}): ${(err as Error).message}`));
+    }
     return this.findOne(id);
+  }
+
+  // `manager.query` de UPDATE ... RETURNING devolve [linhas, contagem] no pg.
+  private linhasAfetadas(resultado: unknown): number {
+    if (Array.isArray(resultado) && Array.isArray(resultado[0])) return resultado[0].length;
+    return Array.isArray(resultado) ? resultado.length : 0;
   }
 
   // Wrapper pro controller: resolve o Motorista a partir do userId do JWT

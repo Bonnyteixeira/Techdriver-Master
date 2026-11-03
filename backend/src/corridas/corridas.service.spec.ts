@@ -969,39 +969,84 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     });
   });
 
-  describe('recusar / recusarComoMotorista — Split 2', () => {
-    it('remove só o motorista logado dos convocados, corrida segue disponível pros demais', async () => {
+  // P1-02 / EST-05 / RN-053 — recusa atômica (UPDATE condicional único) e com
+  // guarda de status; nunca volta a SOLICITADA; repasse imediato ao próximo.
+  describe('recusar / recusarComoMotorista — Split 2 + P1-02/EST-05', () => {
+    const recusaQuery = () => (mockCorridasRepo.manager.query.mock.calls as any[])
+      .find(([sql]) => typeof sql === 'string' && sql.includes('UPDATE corridas') && sql.includes('motoristas_recusaram'));
+
+    it('remove o motorista por UPDATE condicional único (status BUSCANDO + ainda convocado), nunca regrava a lista lida', async () => {
       mockCorridasRepo.findOne.mockResolvedValue({ id: 'corrida-1', tenantId: 'tenant-A', status: CorridaStatus.BUSCANDO_MOTORISTA, motoristasConvocados: ['d1', 'd2'] });
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([[{ id: 'corrida-1' }], 1]);
+      mockDispatchService.getGerais.mockResolvedValue({ reencaminharRecusadas: false });
 
       await service.recusar('corrida-1', 'd1');
 
-      expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', expect.objectContaining({
-        motoristasConvocados: ['d2'], status: CorridaStatus.BUSCANDO_MOTORISTA,
-      }));
+      const [sql, params] = recusaQuery();
+      expect(sql).toContain('motoristas_convocados - $2::text');
+      expect(sql).toContain('status = $3');
+      expect(sql).toContain('@> jsonb_build_array($2::text)');
+      expect(params).toEqual(['corrida-1', 'd1', CorridaStatus.BUSCANDO_MOTORISTA]);
+      // EST-02: nada de status: SOLICITADA (nem update genérico da lista inteira)
+      expect(mockCorridasRepo.update).not.toHaveBeenCalledWith('corrida-1', expect.objectContaining({ status: CorridaStatus.SOLICITADA }));
     });
 
-    it('volta pra SOLICITADA quando o último convocado recusa', async () => {
-      mockCorridasRepo.findOne.mockResolvedValue({ id: 'corrida-1', tenantId: 'tenant-A', status: CorridaStatus.BUSCANDO_MOTORISTA, motoristasConvocados: ['d1'] });
+    it('EST-05: corrida que já não está em BUSCANDO (aceita/cancelada no meio) → 400, sem alterar nada', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue({ id: 'corrida-1', tenantId: 'tenant-A', status: CorridaStatus.MOTORISTA_ACEITO, motoristasConvocados: ['d1'] });
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([[], 0]);
+
+      await expect(service.recusar('corrida-1', 'd1')).rejects.toThrow('nada para recusar');
+      expect(mockCorridasRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('P1-02: com reencaminharRecusadas (padrão) passa na hora ao próximo, excluindo quem recusou, sem criar 2ª cadeia de jobs', async () => {
+      mockCorridasRepo.findOne
+        .mockResolvedValueOnce({ id: 'corrida-1', tenantId: 'tenant-A', status: CorridaStatus.BUSCANDO_MOTORISTA, motoristasConvocados: ['d1'] }) // findOne pré
+        .mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, { // leitura do passo da busca
+          raioAtualKm: 3 as any, dispatchWave: 0, motoristasConvocados: [], motoristasRecusaram: ['d1'], ofertasEnviadasEm: { d1: 995 },
+        }))
+        .mockResolvedValue(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, { motoristasConvocados: ['d2'] }));
+      mockCorridasRepo.manager.query
+        .mockResolvedValueOnce([[{ id: 'corrida-1' }], 1]) // UPDATE da recusa
+        .mockResolvedValueOnce([{ elapsed: '5', agora: '1000' }]); // tempo da busca
+      mockDispatchService.getGerais.mockResolvedValue({}); // reencaminharRecusadas ausente = ligado
+      mockDispatchService.resolve.mockResolvedValueOnce({ metodo: 'PROXIMIDADE', algoritmoAplicado: 'PROXIMIDADE', convocados: ['d2'] });
 
       await service.recusar('corrida-1', 'd1');
 
-      expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', expect.objectContaining({
-        motoristasConvocados: [], status: CorridaStatus.SOLICITADA,
-      }));
+      expect(mockDispatchService.resolve).toHaveBeenCalledWith(expect.objectContaining({ excluirIds: new Set(['d1']) }));
+      expect(mockCorridasRepo.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'corrida-1' }),
+        expect.objectContaining({ status: CorridaStatus.BUSCANDO_MOTORISTA, motoristasConvocados: ['d2'], ofertasEnviadasEm: { d1: 995, d2: 1000 } }),
+      );
+      expect(mockDispatchFollowUpQueue.add).not.toHaveBeenCalled();
+    });
+
+    it('RN-053: reencaminharRecusadas=false não repassa na hora (espera o próximo tick)', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue({ id: 'corrida-1', tenantId: 'tenant-A', status: CorridaStatus.BUSCANDO_MOTORISTA, motoristasConvocados: ['d1'] });
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([[{ id: 'corrida-1' }], 1]);
+      mockDispatchService.getGerais.mockResolvedValue({ reencaminharRecusadas: false });
+
+      await service.recusar('corrida-1', 'd1');
+
+      expect(mockDispatchService.resolve).not.toHaveBeenCalled();
     });
 
     it('rejeita recusar de um motorista que não está convocado', async () => {
       mockCorridasRepo.findOne.mockResolvedValue({ id: 'corrida-1', tenantId: 'tenant-A', status: CorridaStatus.BUSCANDO_MOTORISTA, motoristasConvocados: ['d1'] });
-      await expect(service.recusar('corrida-1', 'd-estranho')).rejects.toThrow(BadRequestException);
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([[], 0]);
+      await expect(service.recusar('corrida-1', 'd-estranho')).rejects.toThrow('não está convocado');
     });
 
     it('recusarComoMotorista resolve o motorista pelo userId antes de aplicar', async () => {
       mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1' });
       mockCorridasRepo.findOne.mockResolvedValue({ id: 'corrida-1', tenantId: 'tenant-A', status: CorridaStatus.BUSCANDO_MOTORISTA, motoristasConvocados: ['motorista-1'] });
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([[{ id: 'corrida-1' }], 1]);
+      mockDispatchService.getGerais.mockResolvedValue({ reencaminharRecusadas: false });
 
       await service.recusarComoMotorista('corrida-1', 'user-1');
 
-      expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', expect.objectContaining({ motoristasConvocados: [] }));
+      expect(recusaQuery()[1]).toEqual(['corrida-1', 'motorista-1', CorridaStatus.BUSCANDO_MOTORISTA]);
     });
 
     it('recusarComoMotorista rejeita quando o userId não corresponde a motorista nenhum', async () => {
@@ -3117,12 +3162,12 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       expect(mockDispatchFollowUpQueue.add).toHaveBeenCalledWith('follow-up', { corridaId: 'corrida-1' }, expect.objectContaining({ delay: 10 * 1000 }));
     });
 
-    it('reencaminharRecusadas=false: exclui quem já recusou explicitamente da próxima onda', async () => {
+    it('RN-053: exclui SEMPRE quem já recusou explicitamente da próxima onda (antes só com reencaminharRecusadas=false)', async () => {
       mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, {
         raioAtualKm: 2 as any, motoristasConvocados: [], motoristasRecusaram: ['d-recusou'],
       }));
       mockDispatchService.resolveEffectiveDispatchConfig.mockResolvedValueOnce(cfgExpansivel);
-      mockDispatchService.getGerais.mockResolvedValueOnce({ tempoPadraoAceiteSeg: 30, reencaminharRecusadas: false });
+      mockDispatchService.getGerais.mockResolvedValueOnce({ tempoPadraoAceiteSeg: 30, reencaminharRecusadas: true });
       mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: '5' }]);
       mockDispatchService.resolve.mockResolvedValueOnce({ metodo: 'PROXIMIDADE', algoritmoAplicado: 'PROXIMIDADE', convocados: [] });
 

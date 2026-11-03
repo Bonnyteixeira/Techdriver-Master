@@ -212,7 +212,7 @@ export class Corrida {
   // efetivo (cascata Categoria→Tenant→Rede) e cresce por incrementoKm a cada
   // tempoEntreExpansoesSeg até raioMaximoKm; motoristasRecusaram é a lista de
   // quem recusou EXPLICITAMENTE esta corrida (ver recusar()) — nunca
-  // reconvocado numa onda seguinte quando reencaminharRecusadas=false.
+  // reconvocado nesta busca (RN-053).
   @Column({ name: 'raio_atual_km', type: 'decimal', precision: 6, scale: 2, nullable: true, transformer: decimalTransformer })
   raioAtualKm: number | null;
 
