@@ -101,7 +101,7 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | ID | Tipo | Descrição | Fase | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|---|
 | P1-01 | A | Motorista ocupado não aceita nem vê outra oferta; aceite idempotente; guarda no `recusar()` | 4 | P1 | 4 | ⬜ | RN-054, F4-04, EST-05 | | |
-| P1-02 | C | Repasse imediato ao próximo motorista na recusa/timeout e exclusão de quem recusou (`svc:3306-3318,1430-1442`) | 4 | P1 | 4 | ⬜ | RN-053, F4-09 | | |
+| P1-02 | C | Repasse imediato ao próximo motorista na recusa/timeout e exclusão de quem recusou (`svc:3306-3318,1430-1442`) | 4 | P1 | 4 | ✅ | RN-053, F4-09 | aa4f278 | backend/src/corridas/corridas.service.spec.ts › recusar / recusarComoMotorista — Split 2 + P1-02/EST-05 (6); processarDispatchFollowUp › RN-053: exclui SEMPRE quem já recusou |
 | P1-03 | A | Taxa de cancelamento por categoria + motivo validado por papel + cancelamento e redespacho do motorista | 5 | P1 | 5 | ⬜ | RN-055, RN-056 | | |
 | P1-04 | A | No-show e taxa de espera validados/calculados no servidor; "Cheguei" por proximidade | 5 | P1 | 5 | ⬜ | RN-057, RN-058, RN-059 | | |
 | P1-05 | A | Tela e fluxo de recebimento em dinheiro e troco; corrigir "Você recebeu" | 6 | P1 | 6 | ⬜ | RN-064, TELA-31 | | |
@@ -155,7 +155,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | RN-050 | D | `aceitar()` e transições exigem pagamento aprovado (exceto dinheiro) | 3 | P0 | 2 | ⬜ | ↪ P0-06 | | |
 | RN-051 | C | Idempotência de ponta a ponta: `Idempotency-Key` na criação, chave no gateway, tabela `webhook_events(provider, event_id)` | 3/T | P1 | 2 | ⬜ | P1-11, T-04, T-08, T-09 | | |
 | RN-052 | D | Estorno garantido (pendente com retry, nunca ESTORNADO falso; `corrida.pagamentoStatus` sincronizado) | 3 | P0 | 2 | ⬜ | ↪ P0-05 | | |
-| RN-053 | A | Janela de busca desde o início do despacho; timer por oferta; repasse imediato; exclusão de quem recusou | 4 | P0 | 4 | ⬜ | P0-08, P1-02 | | |
+| RN-053 | A | Janela de busca desde o início do despacho; timer por oferta; repasse imediato; exclusão de quem recusou | 4 | P0 | 4 | ✅ (filhos P0-08 janela/timer + P1-02) | P0-08, P1-02 | 699a07e, aa4f278 | ↪ P0-08, P1-02 |
 | RN-054 | C | Motorista ocupado (`OCUPADO_STATUSES`) não recebe nem aceita outra oferta (`svc:1684-1808`, `svc:3002-3013`) | 4 | P1 | 4 | ⬜ | P1-01, F4-10 | | |
 | RN-055 | C | Taxa de cancelamento por categoria (`cancellationFee`, `freeCancellationMinutes`) conforme status e tempo + endpoint de consulta (o app já chama rota inexistente, `m/core/api/endpoints.ts:242`) | 5 | P1 | 5 | ⬜ | P1-03, F5-18, TELA-23 | | |
 | RN-056 | C | Motivo de cancelamento validado por papel (`ctl:72-75`); cancelamento do motorista dispara redespacho | 5 | P1 | 5 | ⬜ | P1-03, F5-17, F5-19, TELA-24, EST-04, PUSH-02 | | |
@@ -235,7 +235,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | EST-02 | C | "Não pular estados": aceite direto de `SOLICITADA` e volta `BUSCANDO→SOLICITADA` (`recusar()`) | P1 | 4 | ⬜ | DOC-05 | | |
 | EST-03 | D | App distinguir `MOTORISTA_NAO_ENCONTRADO` dos demais cancelamentos | P0 | 4 | ⬜ | ↪ P0-22 | | |
 | EST-04 | D | Cancelamento do motorista → redespacho (`MOTORISTA_ACEITO/A_CAMINHO → BUSCANDO_MOTORISTA`) | P1 | 5 | ⬜ | ↪ RN-056 | | |
-| EST-05 | C | `recusar()` sem guarda de status (`svc:3306-3318`) — atômico e com guarda | P1 | 4 | ⬜ | P1-01, F4-04 | | |
+| EST-05 | C | `recusar()` sem guarda de status (`svc:3306-3318`) — atômico e com guarda | P1 | 4 | ✅ | P1-01, F4-04 | aa4f278 | backend/src/corridas/corridas.service.spec.ts › recusar / recusarComoMotorista — Split 2 + P1-02/EST-05 (6); processarDispatchFollowUp › RN-053: exclui SEMPRE quem já recusou |
 | EST-06 | D | Passageiro preso em `RideTrackingScreen` com `MOTORISTA_CHEGOU`/`EM_ANDAMENTO`/`FINALIZADA` | P0 | 5 | ⬜ | ↪ P0-19 | | |
 | EST-07 | C | Estado explícito `AGUARDANDO_PAGAMENTO` (pré-autorização do cartão; com D3 o Pix é pós-pago e vai direto ao despacho) antes de `BUSCANDO_MOTORISTA`; janela começa na aprovação (migration de enum) | P0 | 4 | ⬜ | P0-08, D3 | | |
 | EST-08 | C | Estado `INTERROMPIDA` (SOS/emergência em `EM_ANDAMENTO`) com fechamento proporcional | P2 | 5 | ⬜ | COMP-F5-01 | | |
@@ -405,7 +405,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F4-06 | D | Pix/aprovação operacional dentro da janela (❌ bug) | P0 | 4 | ✅ | ↪ P0-08 | 699a07e | ↪ |
 | F4-07 | D | Online e offline (🟡): estado do servidor; despacho ignorar OFFLINE | P0 | 1 | ✅ lado app/servidor (↪ P0-16); filtro OFFLINE no despacho = COMP-F4-01 (Etapa 4) | ↪ P0-16 (+ COMP-F4-01 no despacho) | f33531f | ↪ |
 | F4-08 | D | Oferta em segundo plano (🟡) | P0 | 5 | ⬜ | ↪ P0-17 | | |
-| F4-09 | D | Recusa/timeout passa ao próximo (🟡) | P1 | 4 | ⬜ | ↪ P1-02 | | |
+| F4-09 | D | Recusa/timeout passa ao próximo (🟡) | P1 | 4 | ✅ | ↪ P1-02 | aa4f278 | ↪ |
 | F4-10 | D | Motorista ocupado não aceita outra (❌) | P1 | 4 | ⬜ | ↪ RN-054 | | |
 | F4-11 | C | Card da oferta: mostrar o nome da categoria (🟡) | P1 | 4 | ⬜ | — | | |
 
@@ -503,7 +503,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | COMP-F3-01 | D | Pix em dry-run gera QR quebrado | P0 | 2 | ⬜ | ↪ P0-02 | | |
 | COMP-F3-02 | D | Dinheiro não valida `aceitaDinheiro` | P1 | 2 | ⬜ | ↪ RN-045 | | |
 | COMP-F3-03 | C | Carteira inexistente gera erro engolido na reserva | P1 | 2 | ⬜ | — | | |
-| COMP-F4-01 | C | Filtro de elegibilidade ignora `online_status` | P0 | 4 | ✅ | P0-16 | (ver git log) | backend/src/dispatch/dispatch.service.spec.ts › COMP-F4-01 — estado online do servidor (motoristas.online_status) (4) |
+| COMP-F4-01 | C | Filtro de elegibilidade ignora `online_status` | P0 | 4 | ✅ | P0-16 | 115ebf0 | backend/src/dispatch/dispatch.service.spec.ts › COMP-F4-01 — estado online do servidor (motoristas.online_status) (4) |
 | COMP-F4-02 | D | Sem motorista: estorno que falha fica ESTORNADO | P0 | 2 | ⬜ | ↪ P0-05 | | |
 | COMP-F4-03 | C | Descoberta da oferta por polling a cada 5 s (sem WS) | P1 | 5 | ⬜ | P0-17 | | |
 | COMP-F5-01 | C | Botão SOS flutuante (PRD §16) | P2 | 5 | ⬜ | EST-08 | | |
