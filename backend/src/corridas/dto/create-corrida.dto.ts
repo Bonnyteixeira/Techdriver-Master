@@ -127,4 +127,13 @@ export class CreateCorridaDto {
   @IsString()
   @MaxLength(30)
   cupomCodigo?: string;
+
+  // RN-041 / P0-12 — `quoteId` devolvido por POST /corridas/estimar. Obrigatório
+  // para PASSENGER: a corrida cobra o preço travado na cotação (validade de
+  // COTACAO_TTL_SEGUNDOS), conferido contra os pontos/categoria/serviços/cupom
+  // desta requisição. Ver CotacaoService.
+  @ApiPropertyOptional({ description: 'Cotação (quoteId) emitida por POST /corridas/estimar' })
+  @IsOptional()
+  @IsUUID()
+  quoteId?: string;
 }

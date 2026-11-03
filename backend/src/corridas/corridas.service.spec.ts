@@ -4,6 +4,8 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { CorridasService } from './corridas.service';
 import { TenantReadinessService } from '../tenants/tenant-readiness.service';
+import { CotacaoService } from './cotacao/cotacao.service';
+import { RotaEstimativaService, estimativaLinhaReta } from './cotacao/rota-estimativa.service';
 import { DISPATCH_FOLLOWUP_QUEUE } from '../queue/queue.module';
 import { deterministicUuid } from '../common/utils/deterministic-uuid.util';
 import { Corrida, CorridaStatus, CancelamentoMotivo, PagamentoMetodo } from './entities/corrida.entity';
@@ -227,6 +229,10 @@ const mockMetricsService = { startDispatchResolve: jest.fn(() => jest.fn()), obs
 // CorridasService.create); os testes existentes nunca mandam anexos, então
 // o mock nunca precisa resolver de verdade.
 const mockStorageService = { upload: jest.fn() };
+// RN-041/RN-042 (Etapa 3) — cotação travada e rota da estimativa. Por padrão
+// nenhuma cotação (fluxos pré-existentes) e rota pelo fallback documentado.
+const mockCotacoes = { resolverParaCriacao: jest.fn().mockResolvedValue(null), consumir: jest.fn().mockResolvedValue(undefined) };
+const mockRotaEstimativa = { calcular: jest.fn() };
 
 describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
   let service: CorridasService;
@@ -270,6 +276,8 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         { provide: MetricsService, useValue: mockMetricsService },
         { provide: StorageService, useValue: mockStorageService },
         { provide: TenantReadinessService, useValue: mockTenantReadiness },
+        { provide: CotacaoService, useValue: mockCotacoes },
+        { provide: RotaEstimativaService, useValue: mockRotaEstimativa },
       ],
     }).compile();
 
@@ -277,6 +285,9 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     jest.clearAllMocks();
     // TD-M16: re-arma a transação fake e o findOne de "corrida ativa" (null).
     mockCorridaTxFindOne.mockResolvedValue(null);
+    mockCotacoes.resolverParaCriacao.mockResolvedValue(null);
+    mockCotacoes.consumir.mockResolvedValue(undefined);
+    mockRotaEstimativa.calcular.mockImplementation(async (_t: string, pontos: any[]) => estimativaLinhaReta(pontos));
     mockCorridasRepo.manager.transaction.mockImplementation(async (cb: any) => cb({
       getRepository: (entity: any) => {
         if (entity?.name === 'Passageiro') return mockPassageirosRepo;
@@ -2654,6 +2665,67 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     it('finalizar rejeita corrida com parada pendente (não concluída)', async () => {
       mockCorridasRepo.findOne.mockResolvedValue(corridaComParadas());
       await expect(service.finalizar('corrida-1', 5, 10, 30)).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('create — cotação travada (RN-041 / P0-12)', () => {
+    const corpo = {
+      origemEndereco: 'A', origemLat: -21.13, origemLng: -48.97, destinoEndereco: 'B', destinoLat: -21.15, destinoLng: -48.99,
+      categoriaId: undefined, quoteId: '33333333-3333-4333-8333-333333333333',
+    } as any;
+    const passageiro = { role: Role.PASSENGER, sub: 'user-x', tenantId: 'tenant-real' } as any;
+
+    beforeEach(() => {
+      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-real', tenantId: 'tenant-real' });
+      const saved = { id: 'new-q', status: CorridaStatus.SOLICITADA, tenantId: 'tenant-real', passageiroId: 'pass-real' };
+      mockCorridasRepo.create.mockImplementation((v: any) => ({ ...v, id: 'new-q' }));
+      mockCorridasRepo.save.mockImplementation(async (v: any) => v);
+      mockCorridasRepo.findOne.mockResolvedValue(saved);
+    });
+
+    it('PASSENGER: exige cotação e a confere contra o tenant/passageiro do JWT e a corrida pedida', async () => {
+      await service.create(corpo, passageiro);
+      expect(mockCotacoes.resolverParaCriacao).toHaveBeenCalledWith(expect.objectContaining({
+        quoteId: corpo.quoteId, exigida: true, tenantId: 'tenant-real', passageiroId: 'pass-real', entrada: corpo,
+      }));
+    });
+
+    it('PASSENGER sem quoteId / cotação vencida: nada é criado', async () => {
+      mockCotacoes.resolverParaCriacao.mockRejectedValueOnce(new BadRequestException({ code: 'COTACAO_EXPIRADA', message: 'x' }));
+      await expect(service.create(corpo, passageiro)).rejects.toThrow(BadRequestException);
+      expect(mockCorridasRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('painel/atendimento: cotação não é obrigatória', async () => {
+      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'p1', tenantId: 'tenant-A' });
+      await service.create({ ...corpo, quoteId: undefined, tenantId: 'tenant-A', passageiroId: 'p1' }, tenantAdmin as any);
+      expect(mockCotacoes.resolverParaCriacao).toHaveBeenCalledWith(expect.objectContaining({ exigida: false }));
+    });
+
+    it('grava cotacaoId/valorCotado e consome a cotação NA MESMA transação da corrida', async () => {
+      mockCotacoes.resolverParaCriacao.mockResolvedValueOnce({ id: 'q-1', total: 37.9 });
+      await service.create(corpo, passageiro);
+      expect(mockCorridasRepo.create).toHaveBeenCalledWith(expect.objectContaining({ cotacaoId: 'q-1', valorCotado: 37.9 }));
+      expect(mockCotacoes.consumir).toHaveBeenCalledWith(expect.objectContaining({ getRepository: expect.any(Function) }), 'q-1', 'new-q');
+    });
+
+    it('consumo concorrente (outra corrida levou a cotação): 409 e a corrida não sai da transação', async () => {
+      mockCotacoes.resolverParaCriacao.mockResolvedValueOnce({ id: 'q-1', total: 37.9 });
+      mockCotacoes.consumir.mockRejectedValueOnce(new ConflictException({ code: 'COTACAO_JA_USADA', message: 'x' }));
+      await expect(service.create(corpo, passageiro)).rejects.toThrow(ConflictException);
+      expect(mockDispatchService.resolve).not.toHaveBeenCalled();
+    });
+
+    it('cartão cobra o preço TRAVADO na cotação, não um recálculo', async () => {
+      mockCotacoes.resolverParaCriacao.mockResolvedValueOnce({ id: 'q-1', total: 37.9 });
+      mockPricingService.calculateFare.mockResolvedValue(999); // recálculo daria outro valor
+      mockCorridasRepo.findOne.mockResolvedValue({
+        id: 'new-q', tenantId: 'tenant-real', passageiroId: 'pass-real', status: CorridaStatus.SOLICITADA,
+        origemLat: -21.13, origemLng: -48.97, destinoLat: -21.15, destinoLng: -48.99, valorCotado: 37.9, cotacaoId: 'q-1',
+      });
+      mockPaymentsService.create.mockResolvedValue({ status: 'APROVADO' });
+      await service.create({ ...corpo, pagamentoMetodo: PagamentoMetodo.CARTAO_CREDITO }, passageiro);
+      expect(mockPaymentsService.create).toHaveBeenCalledWith(expect.objectContaining({ amount: 37.9 }));
     });
   });
 

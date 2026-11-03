@@ -13,6 +13,7 @@ import { usePassengerStore } from '../store/passenger.store';
 import { rideRequestService } from '../services/ride-request.service';
 import { RideEstimateDto, RidePaymentMethod, CustomServiceOptionDto } from '../types/rideRequest.types';
 import { paradasParaPayload } from './rideRoute';
+import { precisaNovaCotacao, erroDeCotacao, precoMudou } from './rideQuote';
 
 const fmtBRL = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const fmtDuration = (min: number) => {
@@ -47,7 +48,7 @@ export default function ConfirmPaymentScreen() {
     tenantId, passageiroId,
     origin, destination, stops,
     categoriaId, category, serviceOptionIds, services,
-    estimate, notes, anexos, cupomCodigo, couponDesconto,
+    estimate, notes, anexos, cupomCodigo, couponDesconto, cupomCotado: cupomCotadoInicial,
     selectedPayment: initialPayment, paymentMethods, walletBalance,
   }: {
     tenantId: string; passageiroId: string;
@@ -55,11 +56,17 @@ export default function ConfirmPaymentScreen() {
     categoriaId: string; category: { id: string; name: string } | null;
     serviceOptionIds: string[]; services: CustomServiceOptionDto[];
     estimate: RideEstimateDto | null; notes?: string; anexos?: string[]; cupomCodigo?: string; couponDesconto: number;
+    cupomCotado?: string;
     selectedPayment: RidePaymentMethod; paymentMethods: { aceitaDinheiro: boolean; cards: { id: string; brand: string | null; last4: string | null }[] } | null;
     walletBalance: number | null;
   } = route.params;
 
   const [selectedPayment, setSelectedPayment] = useState<RidePaymentMethod>(initialPayment);
+  // RN-041 / P0-12 — cotação em uso (começa com a da tela anterior) e o cupom
+  // com que ela foi emitida. POST /corridas exige o quoteId e cobra o preço
+  // travado nele; vencida ou com outro cupom, é refeita antes de criar.
+  const [cotacao, setCotacao] = useState<RideEstimateDto | null>(estimate);
+  const [cupomCotado, setCupomCotado] = useState<string | undefined>(cupomCotadoInicial);
   const [paymentPickerOpen, setPaymentPickerOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -91,7 +98,7 @@ export default function ConfirmPaymentScreen() {
     if (category) {
       setSelectedCategory({
         id: category.id, name: category.name, description: '', iconUrl: '',
-        estimatedFare: estimate?.total ?? 0, estimatedMinutes: estimate?.tempoMin ?? 0,
+        estimatedFare: cotacao?.total ?? 0, estimatedMinutes: cotacao?.tempoMin ?? 0,
       });
     }
     setSelectedPaymentMethod(selectedPayment);
@@ -137,12 +144,38 @@ export default function ConfirmPaymentScreen() {
     return ok;
   };
 
+  // Nova cotação com os MESMOS dados da corrida que vai ser criada (inclusive
+  // o cupom — a cotação trava o preço já com o desconto).
+  const recotar = async (): Promise<RideEstimateDto> => {
+    const nova = await rideRequestService.estimateRide({
+      tenantId,
+      origemLat: origin.lat, origemLng: origin.lng, destinoLat: destination.lat, destinoLng: destination.lng,
+      paradas: stops.map((p) => ({ lat: p.lat, lng: p.lng })),
+      categoriaId, serviceOptionIds, cupomCodigo,
+    });
+    setCotacao(nova);
+    setCupomCotado(cupomCodigo);
+    return nova;
+  };
+
   const handleConfirmar = async () => {
     setError(null);
     if (!(await confirmarBiometriaSeAtivado())) return;
     setSubmitting(true);
     try {
+      let emUso = cotacao;
+      if (precisaNovaCotacao(cotacao, cupomCotado, cupomCodigo)) {
+        const anterior = cotacao;
+        emUso = await recotar();
+        // Preço mudou desde o que o passageiro viu: mostra o novo e pede uma
+        // segunda confirmação — nunca cria a corrida por um valor não visto.
+        if (precoMudou(anterior, emUso)) {
+          setError(`O preço foi atualizado para ${fmtBRL(emUso.total)}. Confira e confirme novamente.`);
+          return;
+        }
+      }
       const result = await rideRequestService.createRide({
+        quoteId: emUso?.quoteId,
         tenantId, passageiroId,
         origemEndereco: origin.address, origemLat: origin.lat, origemLng: origin.lng,
         destinoEndereco: destination.address, destinoLat: destination.lat, destinoLng: destination.lng,
@@ -165,6 +198,15 @@ export default function ConfirmPaymentScreen() {
 
       irParaBusca(result.id);
     } catch (err: any) {
+      if (erroDeCotacao(err)) {
+        // Cotação recusada (venceu/foi usada/divergiu) — já busca a nova para
+        // a próxima confirmação mostrar o preço certo.
+        const nova = await recotar().catch(() => null);
+        setError(nova
+          ? `A cotação expirou. Novo valor: ${fmtBRL(nova.total)}. Confirme novamente.`
+          : 'A cotação expirou. Volte e refaça a estimativa.');
+        return;
+      }
       setError(err?.response?.data?.message ?? 'Não foi possível processar o pagamento. Tente novamente.');
     } finally {
       setSubmitting(false);

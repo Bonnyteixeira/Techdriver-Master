@@ -79,6 +79,16 @@ export interface RideEstimateDto {
   taxasAdicionais: number;
   acrescimoPercentual: number;
   total: number;
+  descontoCupom?: number;
+  cupomMensagem?: string | null;
+  // RN-041 / P0-12 — cotação travada emitida pelo servidor junto com a
+  // estimativa: POST /corridas exige `quoteId` e cobra o `total` dela.
+  quoteId?: string;
+  expiraEm?: string;
+  validadeSegundos?: number;
+  // RN-042 — 'ROTA_REAL' (Google Routes) ou 'ESTIMATIVA_LINHA_RETA' (fallback).
+  fonteRota?: 'ROTA_REAL' | 'ESTIMATIVA_LINHA_RETA';
+  polyline?: string | null;
 }
 
 // P0-14 — mesmo nome do ParadaDto do backend (`endereco`, não `address`).

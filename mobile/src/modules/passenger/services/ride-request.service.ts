@@ -88,6 +88,7 @@ export const rideRequestService = {
   async estimateRide(payload: {
     tenantId: string; origemLat: number; origemLng: number; destinoLat: number; destinoLng: number;
     paradas?: { lat: number; lng: number }[]; categoriaId?: string; serviceOptionIds?: string[];
+    cupomCodigo?: string;
   }): Promise<RideEstimateDto> {
     const { data } = await api.post(Endpoints.CORRIDA_ESTIMAR, payload);
     return data.data;
@@ -104,6 +105,8 @@ export const rideRequestService = {
   // outros métodos já voltam resolvidos (cartão aprovado/recusado direto na
   // resposta via erro; dinheiro/carteira não geram Payment nenhum).
   async createRide(payload: {
+    // RN-041 — cotação da estimativa (obrigatória para o passageiro).
+    quoteId?: string;
     tenantId: string; passageiroId: string;
     origemEndereco: string; origemLat?: number; origemLng?: number;
     destinoEndereco: string; destinoLat?: number; destinoLng?: number;

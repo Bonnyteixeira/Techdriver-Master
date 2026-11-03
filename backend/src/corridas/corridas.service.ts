@@ -9,6 +9,8 @@ import { Corrida, CorridaStatus, CancelamentoMotivo, PagamentoMetodo, PagamentoS
 import { CorridaMensagem, CorridaMensagemTexto, CORRIDA_MENSAGEM_LABEL } from './entities/corrida-mensagem.entity';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
 import { assertParadasDentroDoLimite } from './paradas.util';
+import { CotacaoService } from './cotacao/cotacao.service';
+import { RotaEstimativaService, estimativaLinhaReta } from './cotacao/rota-estimativa.service';
 import { UpdateCorridaDto } from './dto/update-corrida.dto';
 import { RideOfferDto } from './dto/ride-offer.dto';
 import { RideAcceptedDto } from './dto/ride-accepted.dto';
@@ -277,6 +279,11 @@ export class CorridasService {
     // RN-036 — opcional só para os testes que montam o service sem ele; no app
     // o TenantsModule é global e sempre o fornece.
     @Optional() private readonly tenantReadiness?: TenantReadinessService,
+    // RN-041/RN-042 (Etapa 3) — opcionais pelo mesmo motivo; o CorridasModule
+    // sempre fornece os dois. Sem RotaEstimativaService a estimativa usa o
+    // fallback documentado (estimativaLinhaReta).
+    @Optional() private readonly cotacoes?: CotacaoService,
+    @Optional() private readonly rotaEstimativa?: RotaEstimativaService,
   ) {}
 
   // Estados 02 e 05 — lê CORRIDAS_CONFIG do tenant de uma vez só (mesma
@@ -1129,6 +1136,16 @@ export class CorridasService {
       cupomId = validacao.cupom.id;
     }
 
+    // RN-041 / P0-12 — cotação travada: o passageiro confirma o preço que viu.
+    // Conferida aqui (dona, validade, pontos/categoria/serviços/cupom) e
+    // consumida dentro da transação abaixo.
+    const cotacao = this.cotacoes
+      ? await this.cotacoes.resolverParaCriacao({
+        quoteId: dto.quoteId, exigida: requester?.role === Role.PASSENGER,
+        tenantId: tenantId as string, passageiroId: passageiroId ?? null, entrada: dto,
+      })
+      : null;
+
     // Missão Enterprise Gold (Serviços Personalizados, achado C2 — Regras
     // Operacionais) — solicitarObservacao/solicitarUpload deixam de ser só
     // um toggle salvo em JSONB sem efeito: quando algum serviço anexado
@@ -1213,8 +1230,12 @@ export class CorridasService {
         confirmacaoMotoristaPendente: precisaConfirmacaoMotorista,
         confirmacaoPassageiroPendente: precisaConfirmacaoPassageiro,
         aprovacaoOperacionalStatus: precisaAprovacaoOperacional ? 'PENDENTE' : 'NAO_REQUERIDA',
+        cotacaoId: cotacao?.id ?? null,
+        valorCotado: cotacao ? Number(cotacao.total) : null,
       });
-      return manager.getRepository(Corrida).save(corrida);
+      const salva = await manager.getRepository(Corrida).save(corrida);
+      if (cotacao && this.cotacoes) await this.cotacoes.consumir(manager, cotacao.id, salva.id);
+      return salva;
     });
 
     // GATE FINAL (Zero Ressalvas) — avisarPassageiro produz efeito real assim
@@ -1306,6 +1327,8 @@ export class CorridasService {
   // reportada pelo motorista) — ver capturarReservaCarteira/gap documentado
   // pra cartão.
   private async valorEstimadoParaCobranca(corrida: Corrida): Promise<number> {
+    // RN-041 — corrida nascida de cotação cobra o preço travado nela.
+    if (corrida.valorCotado != null) return Number(corrida.valorCotado);
     if (corrida.origemLat == null || corrida.origemLng == null || corrida.destinoLat == null || corrida.destinoLng == null) {
       throw new BadRequestException('Origem e destino com coordenadas são obrigatórios pra processar o pagamento desta corrida.');
     }
@@ -2933,10 +2956,10 @@ export class CorridasService {
   // Tela de Solicitar Corrida (app passageiro) — estimativa ANTES de criar a
   // corrida (BR-RIDE-024: recalculada a cada mudança de categoria/serviços).
   // Reaproveita a MESMA fórmula real de tarifa (calcularTarifaPorDistancia)
-  // — nunca um cálculo local/paralelo no app. Distância em linha reta
-  // (mesmo raciocínio/limite documentado acima), somando cada trecho quando
-  // há paradas intermediárias (origem→parada1→...→destino) — sem isso, uma
-  // corrida com paradas cotaria como se elas não existissem.
+  // — nunca um cálculo local/paralelo no app. RN-042 (Etapa 3): distância e
+  // tempo pela rota real passando pelas paradas (RotaEstimativaService →
+  // Google Routes), com o fallback documentado (linha reta × fator de rota)
+  // quando a rota real não está disponível — `fonteRota` na resposta diz qual.
   async estimarCorrida(params: {
     tenantId: string; origemLat: number; origemLng: number; destinoLat: number; destinoLng: number;
     paradas?: { lat: number; lng: number }[]; categoriaId?: string; serviceOptionIds?: string[];
@@ -2953,12 +2976,10 @@ export class CorridasService {
       ...(params.paradas ?? []),
       { lat: params.destinoLat, lng: params.destinoLng },
     ];
-    let distanciaKm = 0;
-    for (let i = 0; i < pontos.length - 1; i++) {
-      distanciaKm += haversineKm(pontos[i].lat, pontos[i].lng, pontos[i + 1].lat, pontos[i + 1].lng);
-    }
-    distanciaKm = +distanciaKm.toFixed(1);
-    const tempoMin = kmParaMinutos(distanciaKm);
+    const rota = this.rotaEstimativa
+      ? await this.rotaEstimativa.calcular(params.tenantId, pontos)
+      : estimativaLinhaReta(pontos);
+    const { distanciaKm, tempoMin, fonteRota, polyline } = rota;
 
     // CAT-03 — mesmo na estimativa: só aceita uma categoria que exista, seja
     // do tenant informado e esteja ativa; caso contrário estima sem categoria
@@ -3008,6 +3029,9 @@ export class CorridasService {
       tarifaBase, totalServicos, taxasAdicionais, acrescimoPercentual, acrescimoFixo,
       total: totalComDesconto,
       descontoCupom, cupomMensagem,
+      // RN-042 — de onde vieram distância/tempo; a polyline (rota real, já
+      // com as paradas) é a MESMA rota usada no preço (COMP-F2-01).
+      fonteRota, polyline,
     };
   }
 

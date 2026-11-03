@@ -8,7 +8,6 @@ import { IsEnum, IsOptional, IsString, IsNumber, IsUUID, IsBoolean, Min, Max, Ma
 import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
 import { CorridasService, RequestingUser, scopedTenantId, readScopeOrDeny, MinhasFiltros } from './corridas.service';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
-import { EstimarCorridaDto } from './dto/estimar-corrida.dto';
 import { UpdateCorridaDto } from './dto/update-corrida.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -440,31 +439,8 @@ export class CorridasController {
     return { success: true, data };
   }
 
-  // Rota de UM segmento fixo — precisa vir antes de qualquer coisa que possa
-  // colidir por engano; POST aqui não conflita com o POST() base (verbos
-  // diferentes de path), mas mantém o mesmo cuidado documentado no resto do
-  // projeto.
-  @Post('estimar')
-  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.PASSENGER)
-  @Throttle({ default: { limit: 60, ttl: 60000 } })
-  @ApiOperation({ summary: 'Estimar distância/tempo/valor ANTES de solicitar (BR-RIDE-024 — recalculado a cada mudança de categoria/serviços)' })
-  async estimar(@Body() dto: EstimarCorridaDto, @CurrentUser() user: RequestingUser & { sub?: string }) {
-    // C-07 (hardening): papéis franquia (PASSENGER/TENANT_ADMIN/MANAGER) só
-    // estimam no PRÓPRIO tenant — o `tenantId` do corpo é ignorado. Antes, um
-    // passageiro passava qualquer tenantId e enumerava a estratégia de preço de
-    // outra franquia. Só papéis Matriz escolhem o tenant alvo.
-    const tenantId = scopedTenantId(user, dto.tenantId) ?? dto.tenantId;
-    // Cupom: nesta pré-visualização (antes de existir uma corrida) o
-    // `Passageiro.id` ainda não foi resolvido do JWT aqui no controller — o
-    // desconto geral (elegibilidade/tenant/categoria/limite total) ainda é
-    // aplicado; só o check de limiteUsoPorUsuario fica pra a validação
-    // AUTORITATIVA em create()/finalizar() (que sempre resolvem o passageiro
-    // real). Nunca superestima: se o limite por usuário for o único motivo
-    // de recusa, o pior caso aqui é mostrar um desconto que create() rejeita
-    // em seguida com uma mensagem clara — nunca o contrário.
-    const data = await this.corrService.estimarCorrida({ ...dto, tenantId });
-    return { success: true, data };
-  }
+  // POST /corridas/estimar (e /estimar/lote) vivem em CotacaoController
+  // (corridas/cotacao/) — a estimativa passou a emitir cotação travada (RN-041).
 
   @Post()
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.PASSENGER)

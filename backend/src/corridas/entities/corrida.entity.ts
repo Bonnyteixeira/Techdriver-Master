@@ -159,6 +159,15 @@ export class Corrida {
   @Column({ name: 'valor_total', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
   valorTotal: number;
 
+  // RN-041 / P0-12 — cotação de que a corrida nasceu (corrida_cotacoes) e o
+  // preço travado nela, usado na cobrança/reserva da confirmação no lugar de
+  // um recálculo. O valor FINAL continua sendo fechado em finalizar().
+  @Column({ name: 'cotacao_id', type: 'uuid', nullable: true })
+  cotacaoId: string | null;
+
+  @Column({ name: 'valor_cotado', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
+  valorCotado: number | null;
+
   @Column({ name: 'comissao_plataforma', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
   comissaoPlataforma: number;
 
