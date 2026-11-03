@@ -94,4 +94,7 @@ export interface RideAcceptedDto {
   paradas: RideAcceptedParadaDto[];
   metricas: RideAcceptedMetricsDto;
   financeiro: RideAcceptedFinancialsDto;
+  // P0-20 — quais confirmações o embarque exige; o VALOR do PIN/código nunca
+  // vem para o motorista (ele digita o que o passageiro mostrar).
+  embarque: { exigePin: boolean; exigeCodigo: boolean };
 }

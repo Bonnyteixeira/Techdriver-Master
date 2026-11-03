@@ -1,6 +1,6 @@
 import {
   Controller, Get, Post, Patch, Body, Param, Query,
-  UseGuards, ParseUUIDPipe, ParseIntPipe, ParseEnumPipe, BadRequestException,
+  UseGuards, UseInterceptors, ParseUUIDPipe, ParseIntPipe, ParseEnumPipe, BadRequestException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -22,6 +22,7 @@ import { CorridaMensagemTexto } from './entities/corrida-mensagem.entity';
 import { PaymentsService } from '../payments/payments.service';
 import { assertValidTenantIdParam } from '../common/utils/tenant-scope.util';
 import { HeatmapService } from '../heatmap/heatmap.service';
+import { OcultarSegredosEmbarqueInterceptor } from './ocultar-segredos-embarque.interceptor';
 
 class AceitarCorridaDto {
   @ApiProperty() @IsUUID() motoristaId: string;
@@ -143,6 +144,8 @@ export function periodoDaConsulta(dataInicial?: string, dataFinal?: string): { d
 @ApiTags('Corridas')
 @ApiBearerAuth('JWT')
 @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+// P0-20 / RN-060 — nenhuma resposta destas rotas leva PIN/código de embarque a um DRIVER.
+@UseInterceptors(OcultarSegredosEmbarqueInterceptor)
 @RequireModule('corridas')
 @Controller('corridas')
 export class CorridasController {
@@ -581,6 +584,8 @@ export class CorridasController {
 
   @Patch(':id/iniciar')
   @Roles(Role.DRIVER, Role.MASTER_ADMIN, Role.SUPER_ADMIN)
+  // P0-20 — junto com o limite de erros por PIN (embarque-pin.ts), barra a força bruta.
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({ summary: 'Iniciar corrida — exige PIN/código de embarque quando a corrida nasceu numa Área de Risco que os exige' })
   async iniciar(@Param('id', ParseUUIDPipe) id: string, @Body() dto: IniciarCorridaDto, @CurrentUser() user: RequestingUser & { sub: string }) {
     const data = await this.corrService.iniciar(id, user, dto?.pin, dto?.codigoEmbarque);

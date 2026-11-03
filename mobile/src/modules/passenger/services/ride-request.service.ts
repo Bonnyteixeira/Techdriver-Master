@@ -190,4 +190,6 @@ export interface RidePassengerViewDto {
   destinoEndereco: string; destinoLat: number | null; destinoLng: number | null;
   paradas: { endereco: string; lat: number | null; lng: number | null; chegadaAt: string | null; concluidaAt: string | null }[];
   financeiro: { tarifaBase: number; servicosPersonalizados: number; taxasAdicionais: number; total: number };
+  // P0-20 / RN-060 — só o passageiro recebe o valor; o motorista digita.
+  embarque?: { exigePin: boolean; pin: string | null; exigeCodigo: boolean; codigo: string | null };
 }

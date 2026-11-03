@@ -369,6 +369,11 @@ export class Corrida {
   @Column({ name: 'pin_embarque', nullable: true })
   pinEmbarque: string | null;
 
+  // P0-20 — erros de PIN/código na tentativa atual; ao chegar em
+  // PIN_MAX_TENTATIVAS o servidor sorteia um PIN novo (ver embarque-pin.ts).
+  @Column({ name: 'pin_tentativas', type: 'int', default: 0 })
+  pinTentativas: number;
+
   @Column({ name: 'exige_codigo_embarque', default: false })
   exigeCodigoEmbarque: boolean;
 

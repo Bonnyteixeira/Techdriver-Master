@@ -49,9 +49,10 @@ export const rideLifecycleService = {
     return data.data;
   },
 
-  // Estado 06 — Iniciar Corrida.
-  async iniciar(corridaId: string): Promise<CorridaRaw> {
-    const { data } = await api.patch(Endpoints.CORRIDA_INICIAR(corridaId));
+  // Estado 06 — Iniciar Corrida. P0-20: PIN/código de embarque digitados pelo
+  // motorista (o que o passageiro mostrar) quando a corrida os exige.
+  async iniciar(corridaId: string, embarque: { pin?: string; codigoEmbarque?: string } = {}): Promise<CorridaRaw> {
+    const { data } = await api.patch(Endpoints.CORRIDA_INICIAR(corridaId), embarque);
     return data.data;
   },
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -7,6 +7,7 @@ import { Routes } from '@navigation/routes';
 import { getSocket, connectSocket } from '@core/api/socket';
 import { rideRequestService, RidePassengerViewDto, RideStatusDto } from '../services/ride-request.service';
 import MapRoadGrid from '@shared/components/MapRoadGrid';
+import { embarqueParaMostrar } from './embarquePassageiro';
 
 const POLL_INTERVAL_MS = 4000;
 const CANCELABLE_STATUSES = new Set(['MOTORISTA_ACEITO', 'MOTORISTA_A_CAMINHO', 'MOTORISTA_CHEGOU']);
@@ -92,13 +93,14 @@ export default function RideActiveScreen() {
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const navigatedRef = useRef(false);
 
-  useEffect(() => {
-    if (!corridaId) return;
-    rideRequestService.getMotoristaDaCorrida(corridaId)
-      .then(setView)
-      .catch(() => {})
-      .finally(() => setLoading(false));
+  const carregarView = useCallback(() => {
+    if (!corridaId) return Promise.resolve();
+    return rideRequestService.getMotoristaDaCorrida(corridaId).then(setView).catch(() => {});
   }, [corridaId]);
+
+  useEffect(() => {
+    void carregarView().finally(() => setLoading(false));
+  }, [carregarView]);
 
   useEffect(() => {
     if (!corridaId) return undefined;
@@ -114,6 +116,11 @@ export default function RideActiveScreen() {
       }
     };
     socket.on('ride.cancelled', handleCancelled);
+    // P0-20 — o servidor sorteou um PIN novo (erros demais do motorista).
+    const handlePinRegenerado = (evt: { corridaId: string }) => {
+      if (evt.corridaId === corridaId) void carregarView();
+    };
+    socket.on('ride.pin_regenerated', handlePinRegenerado);
 
     const poll = async () => {
       try {
@@ -143,8 +150,9 @@ export default function RideActiveScreen() {
       if (pollRef.current) clearInterval(pollRef.current);
       socket.emit('ride.leave', { rideId: corridaId });
       socket.off('ride.cancelled', handleCancelled);
+      socket.off('ride.pin_regenerated', handlePinRegenerado);
     };
-  }, [corridaId]);
+  }, [corridaId, carregarView]);
 
   const handleCancelar = async () => {
     if (!corridaId || cancelling) return;
@@ -190,6 +198,7 @@ export default function RideActiveScreen() {
 
   const motorista = view?.motorista;
   const veiculo = view?.veiculo;
+  const embarque = statusAtual === 'EM_ANDAMENTO' ? null : embarqueParaMostrar(view);
   const initial = motorista?.name?.trim()?.charAt(0)?.toUpperCase() ?? '?';
 
   return (
@@ -236,6 +245,17 @@ export default function RideActiveScreen() {
             <Text style={s.routeText} numberOfLines={1}>{view?.destinoEndereco ?? '—'}</Text>
           </View>
         </View>
+
+        {!!embarque && (
+          <View style={s.pinCard} accessibilityLabel="Confirmação de embarque">
+            <Text style={s.pinTitle}>Mostre ao motorista para embarcar</Text>
+            <View style={s.pinRow}>
+              {!!embarque.pin && <Text style={s.pinValue}>{embarque.pin}</Text>}
+              {!!embarque.codigo && <Text style={s.pinValue}>{embarque.codigo}</Text>}
+            </View>
+            <Text style={s.pinHint}>Não compartilhe por mensagem — só pessoalmente, no embarque.</Text>
+          </View>
+        )}
 
         {!!status?.confirmacaoPassageiroPendente && (
           <View style={s.confirmCard}>
@@ -342,6 +362,15 @@ function createStyles(colors: ThemeColors, theme: ThemeMode) {
     routeText: { fontSize: 13, color: colors.text, fontWeight: '500', flex: 1 },
 
     fareText: { fontSize: 12.5, color: colors.authTextSecondary, marginBottom: 14 },
+
+    pinCard: {
+      backgroundColor: colors.authBg, borderRadius: 12, borderWidth: 1, borderColor: colors.turquoise + '60',
+      paddingVertical: 12, paddingHorizontal: 14, marginBottom: 12, alignItems: 'center',
+    },
+    pinTitle: { fontSize: 12.5, fontWeight: '600', color: colors.authTextSecondary, marginBottom: 6 },
+    pinRow: { flexDirection: 'row', gap: 18 },
+    pinValue: { fontSize: 30, fontWeight: '800', letterSpacing: 6, color: colors.text },
+    pinHint: { fontSize: 11, color: colors.authTextSecondary, marginTop: 6, textAlign: 'center' },
 
     confirmCard: {
       backgroundColor: colors.turquoise + '12', borderRadius: 12, borderWidth: 1, borderColor: colors.turquoise + '40',

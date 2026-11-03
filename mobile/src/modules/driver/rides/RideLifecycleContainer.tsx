@@ -23,6 +23,7 @@ import { useRideSocket, RideCancelledEvent } from './useRideSocket';
 import { disconnectSocketIfIdle } from '@core/api/socket';
 import { useRideQuickActions } from './useRideQuickActions';
 import { useDriverStore } from '../store/driver.store';
+import { EntradaEmbarque, corpoIniciar } from './embarque';
 
 const ARRIVED_CONFIRMATION_MS = 3000;
 
@@ -126,11 +127,11 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
     }
   };
 
-  const handleIniciar = async () => {
+  const handleIniciar = async (entrada: EntradaEmbarque) => {
     setIniciando(true);
     setIniciarError(null);
     try {
-      await rideLifecycleService.iniciar(ride.corridaId);
+      await rideLifecycleService.iniciar(ride.corridaId, corpoIniciar(ride.embarque, entrada));
       setRide((r) => ({ ...r, status: 'EM_ANDAMENTO' }));
     } catch (err) {
       // Missão Enterprise Gold Final (achado M) — mensagem real do backend

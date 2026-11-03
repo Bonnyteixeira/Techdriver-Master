@@ -55,6 +55,10 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { MetricsService } from '../observability/metrics.service';
 import { StorageService } from '../storage/storage.service';
 import { validateChatAttachment } from '../common/validators/safe-chat-attachment.util';
+import {
+  PIN_MAX_TENTATIVAS, conferirEmbarque, embarqueParaPassageiro, gerarPinEmbarque, gerarCodigoEmbarque as gerarCodigoEmbarqueSeguro,
+  semSegredosDeEmbarque,
+} from './embarque-pin';
 
 // Split 2 — estimativa de velocidade média urbana pra converter distância
 // (haversine, sem roteamento real — mesma técnica já usada em
@@ -449,7 +453,9 @@ export class CorridasService {
       throw new ForbiddenException('Esta corrida não pertence ao motorista autenticado');
     }
     const [enriquecida] = await this.enrichComPassageiroECategoria([corrida]);
-    return enriquecida;
+    // P0-20 — o motorista digita o PIN, nunca o lê aqui (o interceptor do
+    // controller também limpa; aqui fica a garantia no próprio service).
+    return semSegredosDeEmbarque(enriquecida);
   }
 
   // Hardening P-06: GET /corridas/:id (e /:id/eventos) para um PASSENGER só
@@ -1004,15 +1010,13 @@ export class CorridasService {
     };
   }
 
+  // P0-20 — CSPRNG (crypto.randomInt) em vez de Math.random: o PIN é segredo.
   private gerarPin(): string {
-    return String(Math.floor(1000 + Math.random() * 9000));
+    return gerarPinEmbarque();
   }
 
   private gerarCodigoEmbarque(): string {
-    const alfabeto = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // sem 0/O/1/I — evita confusão na leitura
-    let codigo = '';
-    for (let i = 0; i < 6; i++) codigo += alfabeto[Math.floor(Math.random() * alfabeto.length)];
-    return codigo;
+    return gerarCodigoEmbarqueSeguro();
   }
 
   // Fluxo Confirmação e Pagamento (antes de buscar motorista) — a corrida é
@@ -1845,13 +1849,12 @@ export class CorridasService {
     // qual dos dois está errado (evita oráculo de força-bruta sobre um PIN
     // de 4 dígitos).
     if (corrida.exigePinEmbarque || corrida.exigeCodigoEmbarque) {
-      const pinOk = !corrida.exigePinEmbarque || (!!pin && pin === corrida.pinEmbarque);
-      const codigoOk = !corrida.exigeCodigoEmbarque || (!!codigoEmbarque && codigoEmbarque.toUpperCase() === corrida.codigoEmbarque);
-      if (!pinOk || !codigoOk) {
+      if (!conferirEmbarque(corrida, pin, codigoEmbarque)) {
         void this.auditLogsService.log({
           tenantId: corrida.tenantId, userId: requester?.sub, action: 'SECURITY_AREA_RISCO_EMBARQUE_NEGADO',
           resource: 'security', resourceId: corrida.areaRiscoId ?? undefined, metadata: { corridaId: id },
         });
+        await this.registrarErroDePin(corrida);
         throw new BadRequestException('Confirmação de embarque obrigatória (PIN/código) ausente ou incorreta para esta área de risco.');
       }
     }
@@ -1877,6 +1880,26 @@ export class CorridasService {
       this.logger.warn(`Notificação de início falhou (corrida ${id}): ${(err as Error).message}`),
     );
     return this.findOne(id);
+  }
+
+  // P0-20 — erro de PIN/código: incrementa o contador de forma atômica (o
+  // banco soma, nunca read-modify-write) e, no limite, sorteia PIN/código
+  // novos e zera o contador. O passageiro recebe `ride.pin_regenerated` (sem o
+  // valor — ele relê pela própria rota) e a troca fica no rastro da corrida.
+  private async registrarErroDePin(corrida: Corrida): Promise<void> {
+    await this.corridasRepository.increment({ id: corrida.id }, 'pinTentativas', 1);
+    const atual = await this.corridasRepository.findOne({ where: { id: corrida.id }, select: { id: true, pinTentativas: true } });
+    if ((atual?.pinTentativas ?? 0) < PIN_MAX_TENTATIVAS) return;
+    await this.corridasRepository.update(corrida.id, {
+      pinTentativas: 0,
+      pinEmbarque: corrida.exigePinEmbarque ? this.gerarPin() : corrida.pinEmbarque,
+      codigoEmbarque: corrida.exigeCodigoEmbarque ? this.gerarCodigoEmbarque() : corrida.codigoEmbarque,
+    });
+    this.eventsGateway.broadcastToRide(corrida.id, 'ride.pin_regenerated', { corridaId: corrida.id });
+    void this.rideEventsService.registrar({
+      rideId: corrida.id, tenantId: corrida.tenantId, event: 'SECURITY_EVENT',
+      metadata: { tipo: 'PIN_EMBARQUE_REGENERADO', tentativas: PIN_MAX_TENTATIVAS },
+    }).catch(() => {});
   }
 
   // Dinâmica de paradas — sub-estado dentro de EM_ANDAMENTO (não um
@@ -3203,6 +3226,9 @@ export class CorridasService {
       })),
       metricas: { distanciaEmbarqueKm, tempoEmbarqueMin, distanciaCorridaKm, tempoCorridaMin },
       financeiro: { tarifaBase, servicosPersonalizados: totalServicos, taxasAdicionais, total },
+      // P0-20 — só QUAIS confirmações o embarque exige (o app mostra o campo
+      // pra digitar); o valor fica com o passageiro.
+      embarque: { exigePin: !!corrida.exigePinEmbarque, exigeCodigo: !!corrida.exigeCodigoEmbarque },
     };
   }
 
@@ -3278,6 +3304,9 @@ export class CorridasService {
         concluidaAt: p.concluidaAt ?? null,
       })),
       financeiro: { tarifaBase, servicosPersonalizados: totalServicos, taxasAdicionais, total },
+      // P0-20 / RN-060 — o passageiro é o ÚNICO que vê o PIN/código; some
+      // depois do embarque (não serve pra mais nada e não deve ficar exposto).
+      embarque: embarqueParaPassageiro(corrida),
     };
   }
 

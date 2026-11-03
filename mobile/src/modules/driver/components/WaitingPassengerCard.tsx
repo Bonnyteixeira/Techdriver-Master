@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView, TextInput } from 'react-native';
 import { spacing, radius, typography, rideFlowColors, ThemeColors } from '@shared/theme';
 import { ServiceIcon } from '@shared/components';
 import { RideAcceptedDto } from '../types/rideAccepted.types';
+import { EntradaEmbarque, normalizarCodigo, normalizarPin, validarEntradaEmbarque } from '../rides/embarque';
 
 function formatBRL(value: number): string {
   return `R$ ${value.toFixed(2).replace('.', ',')}`;
@@ -33,11 +34,22 @@ export default function WaitingPassengerCard({
   // quando "Iniciar Corrida" é recusado (ex.: exigirConfirmacaoPassageiro
   // pendente) — antes o motorista não tinha nenhuma pista do motivo.
   iniciarError?: string | null;
-  onIniciar: () => void;
+  // P0-20 — PIN/código digitados (só quando a corrida exige).
+  onIniciar: (entrada: EntradaEmbarque) => void;
   onCancelarAusencia: () => void;
 }) {
   const colors = rideFlowColors;
   const s = createStyles(colors);
+  const [entrada, setEntrada] = useState<EntradaEmbarque>({ pin: '', codigo: '' });
+  const [erroEntrada, setErroEntrada] = useState<string | null>(null);
+  const exigePin = !!ride.embarque?.exigePin;
+  const exigeCodigo = !!ride.embarque?.exigeCodigo;
+
+  const handleIniciar = () => {
+    const erro = validarEntradaEmbarque(ride.embarque, entrada);
+    setErroEntrada(erro);
+    if (!erro) onIniciar(entrada);
+  };
   const startedAt = ride.waitingStartedAt ? new Date(ride.waitingStartedAt).getTime() : Date.now();
   const [elapsedMs, setElapsedMs] = useState(() => Date.now() - startedAt);
 
@@ -75,9 +87,31 @@ export default function WaitingPassengerCard({
         </ScrollView>
       )}
 
-      {!!iniciarError && <Text style={s.iniciarErrorText}>{iniciarError}</Text>}
+      {(exigePin || exigeCodigo) && (
+        <View style={s.embarqueBlock}>
+          <Text style={s.embarqueLabel}>Peça ao passageiro {exigePin && exigeCodigo ? 'o PIN e o código' : exigePin ? 'o PIN' : 'o código'} de embarque</Text>
+          <View style={s.embarqueRow}>
+            {exigePin && (
+              <TextInput
+                style={s.embarqueInput} value={entrada.pin} placeholder="PIN" placeholderTextColor={colors.textSecondary}
+                keyboardType="number-pad" maxLength={4} accessibilityLabel="PIN de embarque"
+                onChangeText={(t) => setEntrada((e) => ({ ...e, pin: normalizarPin(t) }))}
+              />
+            )}
+            {exigeCodigo && (
+              <TextInput
+                style={s.embarqueInput} value={entrada.codigo} placeholder="Código" placeholderTextColor={colors.textSecondary}
+                autoCapitalize="characters" maxLength={6} accessibilityLabel="Código de embarque"
+                onChangeText={(t) => setEntrada((e) => ({ ...e, codigo: normalizarCodigo(t) }))}
+              />
+            )}
+          </View>
+        </View>
+      )}
 
-      <TouchableOpacity style={s.primaryBtn} onPress={onIniciar} disabled={iniciando || cancelando} activeOpacity={0.85}>
+      {!!(erroEntrada ?? iniciarError) && <Text style={s.iniciarErrorText}>{erroEntrada ?? iniciarError}</Text>}
+
+      <TouchableOpacity style={s.primaryBtn} onPress={handleIniciar} disabled={iniciando || cancelando} activeOpacity={0.85}>
         {iniciando ? <ActivityIndicator color={colors.textInverse} /> : <Text style={s.primaryBtnText}>Iniciar Corrida</Text>}
       </TouchableOpacity>
 
@@ -123,6 +157,14 @@ function createStyles(c: ThemeColors) {
     serviceChipText: { fontSize: 11, color: c.text, fontWeight: typography.fontWeight.medium },
     serviceChipValue: { fontSize: 11, color: c.primary, fontWeight: typography.fontWeight.bold },
     iniciarErrorText: { fontSize: 11.5, color: c.error, marginBottom: spacing.xs, textAlign: 'center' },
+    embarqueBlock: { marginBottom: spacing.sm },
+    embarqueLabel: { fontSize: typography.fontSize.xs, color: c.textSecondary, marginBottom: spacing.xs, textAlign: 'center' },
+    embarqueRow: { flexDirection: 'row', gap: spacing.sm, justifyContent: 'center' },
+    embarqueInput: {
+      minWidth: 110, borderWidth: 1, borderColor: c.cardBorder, borderRadius: radius.md, backgroundColor: c.card,
+      paddingVertical: spacing.sm, paddingHorizontal: spacing.md, fontSize: 20, letterSpacing: 4,
+      fontWeight: typography.fontWeight.bold, color: c.text, textAlign: 'center',
+    },
     primaryBtn: {
       backgroundColor: c.primary, borderRadius: radius.md, paddingVertical: spacing.sm + 4,
       alignItems: 'center', marginBottom: spacing.xs,

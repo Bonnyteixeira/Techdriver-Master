@@ -3,6 +3,7 @@
 // contrária: só os campos seguros de mostrar pro passageiro (nunca CNH,
 // endereço, documentos — mesmo espírito de RideAcceptedPassengerDto do lado
 // motorista, que também nunca expõe CPF/endereço do passageiro).
+import type { EmbarquePassageiroDto } from '../embarque-pin';
 
 export interface RidePassengerViewMotoristaDto {
   id: string;
@@ -70,4 +71,6 @@ export interface RidePassengerViewDto {
   destinoLng: number | null;
   paradas: RidePassengerViewParadaDto[];
   financeiro: RidePassengerViewFinancialsDto;
+  // P0-20 / RN-060 — PIN/código de embarque: só o passageiro vê, até embarcar.
+  embarque: EmbarquePassageiroDto;
 }
