@@ -400,6 +400,7 @@ export class SupportService {
     const motorista = await this.resolveMotorista(userId);
     const categoria = await this.complaintCategoryRepo.findOne({ where: { id: dto.categoriaId } });
     if (!categoriaValidaParaTenant(categoria, motorista.tenantId)) throw new BadRequestException('Categoria de reclamação inválida.');
+    const relacionado = await this.resolveRelacionadoMotorista(motorista, dto.corridaId);
 
     return this.create({
       subject: dto.assunto,
@@ -408,10 +409,22 @@ export class SupportService {
       subcategoria: categoria.nome,
       priority: (dto.prioridade as TicketPriority) ?? TicketPriority.MEDIA,
       tipo: TicketTipo.CHAMADO,
-      relacionadoTipo: RelacionadoTipo.MOTORISTA,
-      relacionadoId: motorista.id,
+      relacionadoTipo: relacionado.relacionadoTipo,
+      relacionadoId: relacionado.relacionadoId,
       anexos: dto.anexos ?? [],
     }, userId, motorista.tenantId);
+  }
+
+  // F7-08 / TELA-38: o motorista também relata problema de UMA corrida (antes
+  // o corridaId do DTO era ignorado e o chamado ficava só "do motorista").
+  // Mesma checagem de posse do lado do passageiro (resolveRelacionado).
+  private async resolveRelacionadoMotorista(motorista: Motorista, corridaId?: string): Promise<{ relacionadoTipo: RelacionadoTipo; relacionadoId: string }> {
+    if (!corridaId) return { relacionadoTipo: RelacionadoTipo.MOTORISTA, relacionadoId: motorista.id };
+    const corrida = await this.corridaRepo.findOne({ where: { id: corridaId } });
+    if (!corrida || corrida.motoristaId !== motorista.id) {
+      throw new BadRequestException('Corrida inválida — não pertence ao motorista autenticado.');
+    }
+    return { relacionadoTipo: RelacionadoTipo.CORRIDA, relacionadoId: corrida.id };
   }
 
   // BR-COMP-009: só o próprio motorista vê suas reclamações — filtra por

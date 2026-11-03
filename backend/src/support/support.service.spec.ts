@@ -481,6 +481,36 @@ describe('SupportService — auditoria (Fase 2 item 6)', () => {
       }));
     });
 
+    // F7-08 / TELA-38 — o corridaId do motorista era ignorado.
+    describe('F7-08 — reclamação do motorista ligada à corrida', () => {
+      const motorista = { id: 'mot-1', userId: 'user-mot', tenantId: 'tenant-A', name: 'Carlos' };
+      beforeEach(() => {
+        mockMotoristaRepo.findOne.mockResolvedValue(motorista);
+        mockComplaintCategoryRepo.findOne.mockResolvedValue({ id: 'cat-1', nome: 'Passageiro', ativo: true, ticketCategory: 'OPERACIONAL', tenantId: null });
+        const ticket = { id: 't-1', tenantId: 'tenant-A' };
+        mockTicketRepo.create.mockReturnValue(ticket);
+        mockTicketRepo.save.mockResolvedValue(ticket);
+      });
+
+      it('corrida do próprio motorista marca relacionadoTipo=CORRIDA', async () => {
+        mockCorridaRepo.findOne.mockResolvedValue({ id: 'ride-1', motoristaId: 'mot-1' });
+        await service.createComplaintSelf('user-mot', { categoriaId: 'cat-1', assunto: 'Passageiro sujou', descricao: 'x'.repeat(20), corridaId: 'ride-1' } as any);
+        expect(mockTicketRepo.create).toHaveBeenCalledWith(expect.objectContaining({ relacionadoTipo: 'CORRIDA', relacionadoId: 'ride-1', tenantId: 'tenant-A' }));
+      });
+
+      it('corrida de outro motorista é recusada', async () => {
+        mockCorridaRepo.findOne.mockResolvedValue({ id: 'ride-1', motoristaId: 'mot-2' });
+        await expect(service.createComplaintSelf('user-mot', { categoriaId: 'cat-1', assunto: 'a', descricao: 'x'.repeat(20), corridaId: 'ride-1' } as any))
+          .rejects.toThrow('Corrida inválida — não pertence ao motorista autenticado.');
+        expect(mockTicketRepo.create).not.toHaveBeenCalled();
+      });
+
+      it('sem corridaId continua relacionado ao motorista', async () => {
+        await service.createComplaintSelf('user-mot', { categoriaId: 'cat-1', assunto: 'a', descricao: 'x'.repeat(20) } as any);
+        expect(mockTicketRepo.create).toHaveBeenCalledWith(expect.objectContaining({ relacionadoTipo: 'MOTORISTA', relacionadoId: 'mot-1' }));
+      });
+    });
+
     it('addMyComplaintMessagePassageiro() bloqueia complemento em reclamação já FECHADA', async () => {
       mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', openedBy: 'user-1', status: TicketStatus.FECHADO });
       await expect(service.addMyComplaintMessagePassageiro('user-1', 't-1', { content: 'x' }))
