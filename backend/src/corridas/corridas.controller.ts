@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { IsEnum, IsOptional, IsString, IsNumber, IsUUID, IsBoolean, Min, Max, MaxLength } from 'class-validator';
+import { IsEnum, IsOptional, IsString, IsNumber, IsUUID, IsBoolean, Min, Max, MaxLength, IsArray, ArrayMaxSize } from 'class-validator';
 import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
 import { CorridasService, RequestingUser, scopedTenantId, readScopeOrDeny, MinhasFiltros } from './corridas.service';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
@@ -24,6 +24,7 @@ import { assertValidTenantIdParam } from '../common/utils/tenant-scope.util';
 import { HeatmapService } from '../heatmap/heatmap.service';
 import { RatingsService } from '../ratings/ratings.service';
 import { RatingTarget } from '../ratings/entities/rating.entity';
+import { RATING_TAGS_MAX } from '../ratings/rating-tags';
 
 class AceitarCorridaDto {
   @ApiProperty() @IsUUID() motoristaId: string;
@@ -85,6 +86,8 @@ class AtualizarStatusDto {
 class AvaliarPassageiroDto {
   @ApiProperty({ minimum: 1, maximum: 5 }) @IsNumber() score: number;
   @ApiPropertyOptional() @IsOptional() @IsString() comentario?: string;
+  // F7-03: validadas contra RATING_TAGS.PASSENGER no RatingsService.
+  @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @ArrayMaxSize(RATING_TAGS_MAX) @IsString({ each: true }) @MaxLength(40, { each: true }) tags?: string[];
 }
 
 class EstimarParadaDto {
@@ -678,7 +681,7 @@ export class CorridasController {
     // F7-05: mesma regra e mesma fonte do POST /ratings (target=PASSENGER) —
     // antes esta rota gravava só na corrida e recalculava a nota por conta
     // própria, sobrescrevendo a média calculada pela tabela ratings.
-    await this.ratingsService.create({ rideId: id, target: RatingTarget.PASSENGER, score: dto.score, comment: dto.comentario }, user);
+    await this.ratingsService.create({ rideId: id, target: RatingTarget.PASSENGER, score: dto.score, comment: dto.comentario, tags: dto.tags }, user);
     const data = await this.corrService.findOne(id);
     return { success: true, message: 'Avaliação registrada', data };
   }

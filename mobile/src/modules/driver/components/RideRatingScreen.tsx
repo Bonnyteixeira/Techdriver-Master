@@ -6,6 +6,7 @@ import { ScreenBackground, LOGO_SAFE_TOP, ServiceIcon as RealServiceIcon } from 
 import Input from '@shared/components/Input';
 import { CorridaRaw } from '../services/rideLifecycle.service';
 import { RideAcceptedDto } from '../types/rideAccepted.types';
+import { alternarTag, filtrarTagsDaNota, tagsParaNota } from '@modules/shared/ratings/ratingTags';
 
 // Estado 10 — Recibo + Avaliação do Passageiro, fullscreen (antes era um card
 // pequeno centralizado, ver histórico de RatingCard.tsx). `corrida` é a
@@ -36,13 +37,14 @@ export default function RideRatingScreen({
   ride: RideAcceptedDto;
   corrida: CorridaRaw;
   enviando: boolean;
-  onAvaliar: (score: number, comentario?: string) => void;
+  onAvaliar: (score: number, comentario?: string, tags?: string[]) => void;
   onPular: () => void;
 }) {
   const { colors, theme } = useTheme();
   const styles = useMemo(() => createStyles(colors, theme), [colors, theme]);
   const [score, setScore] = useState(0);
   const [comentario, setComentario] = useState('');
+  const [tags, setTags] = useState<string[]>([]);
 
   const formaPagamentoLabel = corrida.pagamentoMetodo ? (PAGAMENTO_LABEL[corrida.pagamentoMetodo] ?? corrida.pagamentoMetodo) : 'Não informado';
   const servicosPersonalizados = ride.financeiro.servicosPersonalizados ?? 0;
@@ -164,11 +166,24 @@ export default function RideRatingScreen({
               <Text style={styles.rateLabel}>Como foi com {ride.passageiro.name}?</Text>
               <View style={styles.starsRow}>
                 {[1, 2, 3, 4, 5].map((n) => (
-                  <TouchableOpacity key={n} onPress={() => setScore(n)} activeOpacity={0.7}>
+                  <TouchableOpacity key={n} onPress={() => { setScore(n); setTags((t) => filtrarTagsDaNota('PASSENGER', n, t)); }} activeOpacity={0.7}>
                     <Text style={[styles.star, n <= score && styles.starFilled]}>★</Text>
                   </TouchableOpacity>
                 ))}
               </View>
+              {/* F7-03: tags do catálogo do servidor (elogios em 4–5, reclamações em 1–3). */}
+              {score > 0 && (
+                <View style={styles.tagsRow}>
+                  {tagsParaNota('PASSENGER', score).map((t) => {
+                    const ativa = tags.includes(t.codigo);
+                    return (
+                      <TouchableOpacity key={t.codigo} style={[styles.tagChip, ativa && styles.tagChipAtiva]} onPress={() => setTags((sel) => alternarTag(sel, t.codigo))} disabled={enviando} activeOpacity={0.7}>
+                        <Text style={[styles.tagChipText, ativa && styles.tagChipTextAtiva]}>{t.rotulo}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
               {score > 0 && (
                 <Input
                   placeholder="Comentário (opcional)"
@@ -188,7 +203,7 @@ export default function RideRatingScreen({
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.primaryBtn, score === 0 && styles.primaryBtnDisabled]}
-              onPress={() => onAvaliar(score, comentario || undefined)}
+              onPress={() => onAvaliar(score, comentario || undefined, tags)}
               disabled={score === 0 || enviando}
               activeOpacity={0.85}
             >
@@ -254,6 +269,12 @@ function createStyles(c: ThemeColors, theme: ThemeMode) {
       borderWidth: 1, borderColor: c.cardBorder, alignItems: 'center', justifyContent: 'center',
     },
     serviceLabel: { fontSize: 10.5, color: c.textSecondary, textAlign: 'center' },
+
+    tagsRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing.xs, marginBottom: spacing.sm },
+    tagChip: { borderRadius: radius.lg, borderWidth: 1, borderColor: c.cardBorder, paddingHorizontal: spacing.sm, paddingVertical: 6 },
+    tagChipAtiva: { backgroundColor: c.turquoise, borderColor: c.turquoise },
+    tagChipText: { fontSize: 12, color: textColor },
+    tagChipTextAtiva: { color: c.textInverse, fontWeight: typography.fontWeight.bold },
 
     receiptCard: {
       backgroundColor: c.card, borderRadius: radius.lg, borderWidth: 1, borderColor: c.cardBorder, padding: spacing.md,

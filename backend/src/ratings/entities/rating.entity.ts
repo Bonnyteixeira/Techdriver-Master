@@ -34,6 +34,10 @@ export class Rating {
   @Column({ nullable: true })
   comment: string;
 
+  // F7-03: códigos de RATING_TAGS[target] (migration 1700000272000).
+  @Column({ type: 'text', array: true, default: () => "'{}'" })
+  tags: string[];
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 }

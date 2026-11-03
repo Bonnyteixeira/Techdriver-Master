@@ -10,6 +10,7 @@ import { usePassengerStore } from '../store/passenger.store';
 import { historyService } from '../history/history.service';
 import { mapCorridaToCard, RideCardData } from '../history/history.types';
 import { ratingsService, classificarFalhaAvaliacao } from '../services/ratings.service';
+import { alternarTag, filtrarTagsDaNota, tagsParaNota } from '@modules/shared/ratings/ratingTags';
 
 // Gate 7 (Production Readiness, achado real corrigido): esta tela rodava com
 // DRIVER/RECEIPT 100% hardcoded ("Carlos Mendes", "Shopping Vale Sul" fixos)
@@ -42,6 +43,7 @@ export default function RideCompletedScreen() {
   const [loading, setLoading] = useState(true);
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
+  const [tags, setTags] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [erroEnvio, setErroEnvio] = useState<string | null>(null);
@@ -71,7 +73,7 @@ export default function RideCompletedScreen() {
     setSubmitting(true);
     setErroEnvio(null);
     try {
-      await ratingsService.avaliarMotorista(corridaId, rating, comment.trim() || undefined);
+      await ratingsService.avaliarMotorista(corridaId, rating, comment.trim() || undefined, tags);
     } catch (err) {
       // P1-07: antes o catch era vazio e a tela dizia "Avaliação enviada!"
       // mesmo sem nada gravado. Agora só o 409 (já avaliada) conta como
@@ -192,7 +194,7 @@ export default function RideCompletedScreen() {
 
           <View style={s.starsRow}>
             {[1, 2, 3, 4, 5].map((n) => (
-              <TouchableOpacity key={n} onPress={() => setRating(n)} activeOpacity={0.7}>
+              <TouchableOpacity key={n} onPress={() => { setRating(n); setTags((t) => filtrarTagsDaNota('DRIVER', n, t)); }} activeOpacity={0.7}>
                 <Text style={[s.starIcon, n <= rating && s.starIconFilled]}>★</Text>
               </TouchableOpacity>
             ))}
@@ -200,6 +202,17 @@ export default function RideCompletedScreen() {
           <Text style={s.ratingDesc}>
             {rating === 5 ? 'Excelente!' : rating === 4 ? 'Muito bom' : rating === 3 ? 'Ok' : rating === 2 ? 'Regular' : 'Ruim'}
           </Text>
+          {/* F7-03: tags do catálogo do servidor (elogios em 4–5, reclamações em 1–3). */}
+          <View style={s.tagsRow}>
+            {tagsParaNota('DRIVER', rating).map((t) => {
+              const ativa = tags.includes(t.codigo);
+              return (
+                <TouchableOpacity key={t.codigo} style={[s.tagChip, ativa && s.tagChipAtiva]} onPress={() => setTags((sel) => alternarTag(sel, t.codigo))} activeOpacity={0.7}>
+                  <Text style={[s.tagChipText, ativa && s.tagChipTextAtiva]}>{t.rotulo}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
 
         {/* Comment */}
@@ -307,6 +320,12 @@ function createStyles(colors: ThemeColors, theme: ThemeMode) {
   starIcon: { fontSize: 36, color: colors.authBorder },
   starIconFilled: { color: accentStar },
   ratingDesc: { textAlign: 'center', fontSize: 14, fontWeight: '600', color: textColor },
+
+  tagsRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 14 },
+  tagChip: { borderRadius: 16, borderWidth: 1, borderColor: colors.authBorder, paddingHorizontal: 12, paddingVertical: 6 },
+  tagChipAtiva: { backgroundColor: colors.turquoise, borderColor: colors.turquoise },
+  tagChipText: { fontSize: 12, color: textColor },
+  tagChipTextAtiva: { color: colors.black, fontWeight: '700' },
 
   commentInput: {
     backgroundColor: colors.authBg, borderRadius: 12,

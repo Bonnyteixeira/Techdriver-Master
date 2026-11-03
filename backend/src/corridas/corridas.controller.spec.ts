@@ -468,7 +468,7 @@ describe('CorridasController', () => {
 
       const result = await controller.avaliar('c1', { score: 5, comentario: 'Ótimo passageiro' }, user as any);
 
-      expect(mockRatingsService.create).toHaveBeenCalledWith({ rideId: 'c1', target: 'PASSENGER', score: 5, comment: 'Ótimo passageiro' }, user);
+      expect(mockRatingsService.create).toHaveBeenCalledWith({ rideId: 'c1', target: 'PASSENGER', score: 5, comment: 'Ótimo passageiro', tags: undefined }, user);
       expect(result).toEqual({ success: true, message: 'Avaliação registrada', data: { id: 'c1', ratingPassageiro: 5 } });
     });
   });

@@ -192,6 +192,36 @@ describe('RatingsService', () => {
       expect(mockMotoristasRepo.manager.query).not.toHaveBeenCalled();
     });
 
+    describe('F7-03 — tags da avaliação', () => {
+      beforeEach(() => {
+        mockCorridasRepo.findOne.mockResolvedValue(mockCorrida);
+        mockPassageirosRepo.findOne.mockResolvedValue(mockPassageiro);
+        mockMotoristasRepo.findOne.mockResolvedValue(mockMotorista);
+        mockRepo.findOne.mockResolvedValue(null);
+        mockRepo.create.mockImplementation((v) => v);
+        mockRepo.save.mockImplementation((v) => Promise.resolve(v));
+      });
+
+      it('grava as tags do catálogo do alvo, sem repetição', async () => {
+        const r = await service.create({ ...dto, tags: ['CARRO_LIMPO', 'pontual', 'CARRO_LIMPO'] }, requester);
+        expect(r.tags).toEqual(['CARRO_LIMPO', 'PONTUAL']);
+      });
+
+      it('recusa tag fora do catálogo (ou de outro alvo)', async () => {
+        await expect(service.create({ ...dto, tags: ['SUJOU_VEICULO'] }, requester)).rejects.toThrow('Tag de avaliação inválida: SUJOU_VEICULO');
+        expect(mockRepo.save).not.toHaveBeenCalled();
+      });
+
+      it('recusa mais tags que o limite (a rota PATCH /corridas/:id/avaliar não passa pelo DTO de /ratings)', async () => {
+        await expect(service.create({ ...dto, tags: ['DIRECAO_SEGURA', 'CARRO_LIMPO', 'PONTUAL', 'EDUCADO', 'BOA_ROTA', 'ATRASOU'] }, requester)).rejects.toThrow(BadRequestException);
+      });
+
+      it('sem tags grava lista vazia', async () => {
+        const r = await service.create(dto, requester);
+        expect(r.tags).toEqual([]);
+      });
+    });
+
     describe('F7-05 — fonte única da nota do passageiro', () => {
       const driverRequester = { sub: 'driver-user-1', tenantId: 'tenant-1' };
       beforeEach(() => {
@@ -387,4 +417,5 @@ describe('RatingsService', () => {
       expect(qbMock.getRawOne).not.toHaveBeenCalled();
     });
   });
+
 });

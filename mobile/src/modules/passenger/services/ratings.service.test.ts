@@ -13,6 +13,12 @@ describe('P1-07 — envio da avaliação', () => {
     expect(api.post).toHaveBeenCalledWith('/ratings', { rideId: 'c1', target: 'DRIVER', score: 4, comment: 'ok' });
   });
 
+  it('F7-03: envia as tags escolhidas', async () => {
+    (api.post as jest.Mock).mockResolvedValue({ data: {} });
+    await ratingsService.avaliarMotorista('c1', 5, undefined, ['CARRO_LIMPO']);
+    expect(api.post).toHaveBeenCalledWith('/ratings', { rideId: 'c1', target: 'DRIVER', score: 5, comment: undefined, tags: ['CARRO_LIMPO'] });
+  });
+
   it('409 (já avaliada) conta como sucesso', () => {
     expect(classificarFalhaAvaliacao({ response: { status: 409 } })).toEqual({ jaAvaliada: true });
   });

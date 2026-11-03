@@ -6,8 +6,9 @@ import { Endpoints } from '@core/api/endpoints';
 // dos participantes reais da corrida (ver RatingsService.create — P7
 // hardening), então o cliente só manda o que ele realmente decide.
 export const ratingsService = {
-  async avaliarMotorista(rideId: string, score: number, comment?: string): Promise<void> {
-    await api.post(Endpoints.RATINGS, { rideId, target: 'DRIVER', score, comment });
+  async avaliarMotorista(rideId: string, score: number, comment?: string, tags?: string[]): Promise<void> {
+    // F7-03: tags só vão quando há alguma (o servidor valida contra o catálogo).
+    await api.post(Endpoints.RATINGS, { rideId, target: 'DRIVER', score, comment, ...(tags?.length ? { tags } : {}) });
   },
 
   async jaAvaliei(rideId: string): Promise<boolean> {

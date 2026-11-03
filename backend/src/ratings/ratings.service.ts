@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Rating, RatingTarget } from './entities/rating.entity';
 import { CreateRatingDto } from './dto/create-rating.dto';
+import { normalizarTags, RATING_TAGS_MAX } from './rating-tags';
 import { Corrida, CorridaStatus } from '../corridas/entities/corrida.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
@@ -90,6 +91,9 @@ export class RatingsService {
 
     const { fromUserId, toUserId, tenantId, corrida } = await this.resolveParticipantes(dto.rideId, dto.target, requester);
     this.assertAvaliavel(corrida);
+    const { tags, invalidas } = normalizarTags(dto.target, dto.tags);
+    if (invalidas.length) throw new BadRequestException(`Tag de avaliação inválida: ${invalidas.join(', ')}`);
+    if (tags.length > RATING_TAGS_MAX) throw new BadRequestException(`No máximo ${RATING_TAGS_MAX} tags por avaliação`);
 
     const existing = await this.repo.findOne({
       where: { rideId: dto.rideId, fromUserId, target: dto.target },
@@ -104,6 +108,7 @@ export class RatingsService {
       target: dto.target,
       score: dto.score,
       comment: dto.comment,
+      tags,
     });
     let saved: Rating;
     try {
