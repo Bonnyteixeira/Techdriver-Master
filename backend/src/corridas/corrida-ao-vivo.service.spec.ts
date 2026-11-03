@@ -2,7 +2,9 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { montarComMocks } from '../../test/unit/fabrica-de-mocks';
 import { CorridaAoVivoService } from './corrida-ao-vivo.service';
 import { CorridasService } from './corridas.service';
-import { CorridaStatus } from './entities/corrida.entity';
+import { Corrida, CorridaStatus } from './entities/corrida.entity';
+import { Motorista } from '../motoristas/entities/motorista.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { Location } from '../tracking/entities/location.entity';
 import { Role } from '../roles/roles.enum';
 
@@ -43,5 +45,50 @@ describe('P0-18 — CorridaAoVivoService.posicaoDoMotorista', () => {
     const { servico, mock } = await montarComMocks(CorridaAoVivoService);
     mock(CorridasService).assertCorridaVisivelPor.mockRejectedValue(new Error('403'));
     await expect(servico.posicaoDoMotorista('c1', passageiro)).rejects.toThrow('403');
+  });
+});
+
+describe('P0-19 — CorridaAoVivoService.minhaCorridaAtiva (retomada ao abrir o app)', () => {
+  async function montar() {
+    const { servico, mock } = await montarComMocks(CorridaAoVivoService);
+    return {
+      servico,
+      corridas: mock(getRepositoryToken(Corrida)),
+      motoristas: mock(getRepositoryToken(Motorista)),
+      passageiros: mock(getRepositoryToken(Passageiro)),
+    };
+  }
+
+  it('motorista: corrida atribuída a ele em status ao vivo, pelo JWT e no tenant dele', async () => {
+    const { servico, corridas, motoristas } = await montar();
+    motoristas.findOne.mockResolvedValue({ id: 'm1', tenantId: 't1' });
+    corridas.findOne.mockResolvedValue({ id: 'c1', status: CorridaStatus.MOTORISTA_CHEGOU });
+    expect(await servico.minhaCorridaAtiva({ role: Role.DRIVER, sub: 'u-mot' })).toEqual({ corridaId: 'c1', status: CorridaStatus.MOTORISTA_CHEGOU, papel: 'MOTORISTA' });
+    expect(motoristas.findOne.mock.calls[0][0].where).toEqual({ userId: 'u-mot' });
+    const where = corridas.findOne.mock.calls[0][0].where;
+    expect(where.motoristaId).toBe('m1');
+    expect(where.tenantId).toBe('t1');
+  });
+
+  it('passageiro: devolve a corrida em andamento', async () => {
+    const { servico, corridas, passageiros } = await montar();
+    passageiros.findOne.mockResolvedValue({ id: 'p1', tenantId: 't1' });
+    corridas.findOne.mockResolvedValue({ id: 'c9', status: CorridaStatus.EM_ANDAMENTO, createdAt: new Date() });
+    expect(await servico.minhaCorridaAtiva({ role: Role.PASSENGER, sub: 'u-pas' })).toEqual({ corridaId: 'c9', status: CorridaStatus.EM_ANDAMENTO, papel: 'PASSAGEIRO' });
+  });
+
+  it('passageiro: busca abandonada há mais de 30 min não prende o app na tela de busca', async () => {
+    const { servico, corridas, passageiros } = await montar();
+    passageiros.findOne.mockResolvedValue({ id: 'p1', tenantId: 't1' });
+    corridas.findOne.mockResolvedValue({ id: 'c9', status: CorridaStatus.SOLICITADA, createdAt: new Date(Date.now() - 31 * 60 * 1000) });
+    expect(await servico.minhaCorridaAtiva({ role: Role.PASSENGER, sub: 'u-pas' })).toBeNull();
+  });
+
+  it('sem cadastro de motorista/passageiro ou papel de painel → null; sem sub → 403', async () => {
+    const { servico, motoristas } = await montar();
+    motoristas.findOne.mockResolvedValue(null);
+    expect(await servico.minhaCorridaAtiva({ role: Role.DRIVER, sub: 'u' })).toBeNull();
+    expect(await servico.minhaCorridaAtiva({ role: Role.TENANT_ADMIN, sub: 'u' })).toBeNull();
+    await expect(servico.minhaCorridaAtiva({ role: Role.DRIVER } as any)).rejects.toThrow('Sessão inválida');
   });
 });

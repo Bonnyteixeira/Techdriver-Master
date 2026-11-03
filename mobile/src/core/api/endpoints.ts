@@ -181,6 +181,8 @@ export const Endpoints = {
   CORRIDA_RECUSAR: (id: string) => `/corridas/${id}/recusar`,
   // Card 02 — Corrida Aceita
   CORRIDA_ACEITA_ATUAL: '/corridas/aceita-atual',
+  // P0-19 — retomada da corrida em curso ao abrir o app (passageiro e motorista).
+  CORRIDA_MINHA_ATIVA: '/corridas/minha-ativa',
   // Menu do Motorista — Histórico/Ganhos (ver findMinhas/getResumoFiltradoComoMotorista
   // em corridas.service.ts — únicas rotas seguras pro motorista ver as PRÓPRIAS
   // corridas; GET /corridas/:id também é seguro pra DRIVER, mas via findOneComoMotorista)

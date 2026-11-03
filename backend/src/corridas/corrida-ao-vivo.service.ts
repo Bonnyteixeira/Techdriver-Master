@@ -1,9 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { MoreThanOrEqual, Repository } from 'typeorm';
+import { In, MoreThanOrEqual, Repository } from 'typeorm';
 import { Location } from '../tracking/entities/location.entity';
+import { Motorista } from '../motoristas/entities/motorista.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
+import { Role } from '../roles/roles.enum';
 import { CorridasService, RequestingUser } from './corridas.service';
-import { CorridaStatus } from './entities/corrida.entity';
+import { Corrida, CorridaStatus } from './entities/corrida.entity';
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Etapa 5 — corrida em andamento, em tempo real.
@@ -25,6 +28,18 @@ export const STATUS_AO_VIVO: CorridaStatus[] = [
 // mapa do passageiro mostra "sem sinal" em vez de um carro parado no lugar errado.
 const POSICAO_RECENTE_MS = 2 * 60 * 1000;
 
+// P0-19 — corrida ainda em busca de motorista só é "ativa" para a retomada se
+// for recente: uma SOLICITADA abandonada (pagamento nunca confirmado) não pode
+// prender o passageiro na tela de busca ao reabrir o app.
+const BUSCA_ATIVA_MS = 30 * 60 * 1000;
+const STATUS_EM_BUSCA: CorridaStatus[] = [CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA];
+
+export interface CorridaAtivaDto {
+  corridaId: string;
+  status: CorridaStatus;
+  papel: 'PASSAGEIRO' | 'MOTORISTA';
+}
+
 export interface PosicaoMotoristaDto {
   lat: number;
   lng: number;
@@ -38,7 +53,39 @@ export class CorridaAoVivoService {
   constructor(
     private readonly corridasService: CorridasService,
     @InjectRepository(Location) private readonly locationRepo: Repository<Location>,
+    @InjectRepository(Corrida) private readonly corridaRepo: Repository<Corrida>,
+    @InjectRepository(Motorista) private readonly motoristaRepo: Repository<Motorista>,
+    @InjectRepository(Passageiro) private readonly passageiroRepo: Repository<Passageiro>,
   ) {}
+
+  // P0-19 / RN-073 — "tenho uma corrida em curso?" ao abrir o app
+  // (ActiveRideResumeGate). Sempre pelo JWT: o passageiro/motorista do token,
+  // nunca um id do cliente. Motorista: só corrida atribuída a ele e ao vivo.
+  // Passageiro: também a busca por motorista, se recente.
+  async minhaCorridaAtiva(requester: RequestingUser & { sub?: string }): Promise<CorridaAtivaDto | null> {
+    if (!requester?.sub) throw new ForbiddenException('Sessão inválida');
+    if (requester.role === Role.DRIVER) {
+      const motorista = await this.motoristaRepo.findOne({ where: { userId: requester.sub }, select: { id: true, tenantId: true } });
+      if (!motorista) return null;
+      const corrida = await this.corridaRepo.findOne({
+        where: { motoristaId: motorista.id, tenantId: motorista.tenantId, status: In(STATUS_AO_VIVO) },
+        order: { createdAt: 'DESC' }, select: { id: true, status: true },
+      });
+      return corrida ? { corridaId: corrida.id, status: corrida.status, papel: 'MOTORISTA' } : null;
+    }
+    if (requester.role === Role.PASSENGER) {
+      const passageiro = await this.passageiroRepo.findOne({ where: { userId: requester.sub }, select: { id: true, tenantId: true } });
+      if (!passageiro) return null;
+      const corrida = await this.corridaRepo.findOne({
+        where: { passageiroId: passageiro.id, tenantId: passageiro.tenantId, status: In([...STATUS_EM_BUSCA, ...STATUS_AO_VIVO]) },
+        order: { createdAt: 'DESC' }, select: { id: true, status: true, createdAt: true },
+      });
+      if (!corrida) return null;
+      if (STATUS_EM_BUSCA.includes(corrida.status) && Date.now() - new Date(corrida.createdAt).getTime() > BUSCA_ATIVA_MS) return null;
+      return { corridaId: corrida.id, status: corrida.status, papel: 'PASSAGEIRO' };
+    }
+    return null;
+  }
 
   // P0-18 — posição inicial do motorista para o mapa do passageiro (o resto
   // chega por `driver.location`). Só a do motorista DESTA corrida e só

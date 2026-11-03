@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { connectSocket, getSocket } from '@core/api/socket';
+import { entrarNaSalaDaCorrida, getSocket } from '@core/api/socket';
 
 export interface RideCancelledEvent {
   corridaId: string;
@@ -44,8 +44,8 @@ export function useRideSocket(corridaId: string | null, onCancelled: (evt: RideC
     if (!corridaId) return undefined;
 
     const socket = getSocket();
-    connectSocket();
-    socket.emit('ride.join', { rideId: corridaId });
+    // P0-19 — pelo registro de salas: volta à sala sozinho depois de reconectar.
+    const sairDaSala = entrarNaSalaDaCorrida(corridaId);
 
     const handleCancelled = (evt: RideCancelledEvent) => {
       if (evt.corridaId !== corridaId) return;
@@ -67,7 +67,7 @@ export function useRideSocket(corridaId: string | null, onCancelled: (evt: RideC
     socket.on('driver.near_stop', handleNearStop);
 
     return () => {
-      socket.emit('ride.leave', { rideId: corridaId });
+      sairDaSala();
       socket.off('ride.cancelled', handleCancelled);
       socket.off('driver.near_pickup', handleNearPickup);
       socket.off('RIDE_FINISHING', handleRideFinishing);

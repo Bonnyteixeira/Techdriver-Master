@@ -25,6 +25,15 @@ import { OcultarSegredosEmbarqueInterceptor } from './ocultar-segredos-embarque.
 export class CorridaAoVivoController {
   constructor(private readonly aoVivo: CorridaAoVivoService) {}
 
+  // P0-19 / RN-073 — retomada da corrida ativa ao abrir o app.
+  @Get('minha-ativa')
+  @Roles(Role.PASSENGER, Role.DRIVER)
+  @ApiOperation({ summary: 'Corrida em curso do passageiro/motorista do JWT (null quando não há) — usada na retomada ao abrir o app' })
+  async minhaAtiva(@CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.aoVivo.minhaCorridaAtiva(user);
+    return { success: true, data };
+  }
+
   // P0-18 — posição inicial do motorista no mapa do passageiro (depois, WS).
   @Get(':id/motorista/posicao')
   @Roles(Role.PASSENGER, Role.DRIVER, Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)

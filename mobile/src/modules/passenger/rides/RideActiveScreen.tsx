@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useTheme, useThemedStyles, ThemeColors, ThemeMode } from '@shared/theme';
 import { Routes } from '@navigation/routes';
-import { getSocket, connectSocket } from '@core/api/socket';
+import { getSocket, entrarNaSalaDaCorrida, aoReconectar } from '@core/api/socket';
 import { rideRequestService, RidePassengerViewDto, RideStatusDto, PosicaoMotoristaDto } from '../services/ride-request.service';
 import MapRoadGrid from '@shared/components/MapRoadGrid';
 import { embarqueParaMostrar } from './embarquePassageiro';
@@ -111,8 +111,7 @@ export default function RideActiveScreen() {
     let cancelled = false;
 
     const socket = getSocket();
-    connectSocket();
-    socket.emit('ride.join', { rideId: corridaId });
+    const sairDaSala = entrarNaSalaDaCorrida(corridaId);
     const handleCancelled = (evt: { corridaId: string }) => {
       if (evt.corridaId === corridaId && !navigatedRef.current) {
         navigatedRef.current = true;
@@ -156,11 +155,19 @@ export default function RideActiveScreen() {
     };
     poll();
     pollRef.current = setInterval(poll, POLL_INTERVAL_MS);
+    // P0-19 — voltou a conexão: status e posição na hora, sem esperar o tick.
+    const pararReconexao = aoReconectar(() => {
+      void poll();
+      rideRequestService.getPosicaoMotorista(corridaId)
+        .then((p) => { if (!cancelled && p) setPosicao((atual) => aplicarEventoPosicao(atual, { ...p, rideId: corridaId }, corridaId)); })
+        .catch(() => {});
+    });
 
     return () => {
       cancelled = true;
       if (pollRef.current) clearInterval(pollRef.current);
-      socket.emit('ride.leave', { rideId: corridaId });
+      sairDaSala();
+      pararReconexao();
       socket.off('ride.cancelled', handleCancelled);
       socket.off('ride.pin_regenerated', handlePinRegenerado);
       socket.off('driver.location', handlePosicao);

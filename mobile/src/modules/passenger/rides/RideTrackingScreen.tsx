@@ -6,7 +6,8 @@ import { MapPin, Check } from 'lucide-react-native';
 import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
 import { Routes } from '@navigation/routes';
-import { getSocket, connectSocket } from '@core/api/socket';
+import { getSocket, entrarNaSalaDaCorrida } from '@core/api/socket';
+import { rotaDaCorridaPassageiro } from './rotaDaCorrida';
 import { rideRequestService, RideStatusDto } from '../services/ride-request.service';
 import { passengerService } from '../services/passenger.service';
 
@@ -72,8 +73,7 @@ export default function RideTrackingScreen() {
     let cancelled = false;
 
     const socket = getSocket();
-    connectSocket();
-    socket.emit('ride.join', { rideId: corridaId });
+    const sairDaSala = entrarNaSalaDaCorrida(corridaId);
     const handleAccepted = (evt: { corridaId: string }) => {
       if (evt.corridaId === corridaId) irParaCorridaAceita(corridaId);
     };
@@ -91,10 +91,16 @@ export default function RideTrackingScreen() {
         const data = await rideRequestService.getCorrida(corridaId);
         if (cancelled) return;
         setCorrida(data);
-        if (data.status === 'MOTORISTA_ACEITO' || data.status === 'MOTORISTA_A_CAMINHO') {
+        // P0-19 / EST-06 — qualquer status depois da busca tira o
+        // passageiro daqui (antes só ACEITO/A_CAMINHO: CHEGOU, EM_ANDAMENTO e
+        // FINALIZADA o deixavam preso na tela de busca).
+        const rota = rotaDaCorridaPassageiro(data.status);
+        if (rota === Routes.PASSENGER_RIDE_ACTIVE) {
           irParaCorridaAceita(corridaId);
-        } else if (data.status === 'CANCELADA') {
-          if (!navigatedRef.current) { navigatedRef.current = true; navigation.replace(Routes.PASSENGER_HOME); }
+        } else if ((rota === Routes.PASSENGER_RIDE_COMPLETED || rota === Routes.PASSENGER_HOME) && !navigatedRef.current) {
+          navigatedRef.current = true;
+          if (pollRef.current) clearInterval(pollRef.current);
+          navigation.replace(rota, rota === Routes.PASSENGER_RIDE_COMPLETED ? { corridaId } : undefined);
         }
       } catch {
         // rede instável — próximo tick tenta de novo, nunca derruba a tela
@@ -106,7 +112,7 @@ export default function RideTrackingScreen() {
     return () => {
       cancelled = true;
       if (pollRef.current) clearInterval(pollRef.current);
-      socket.emit('ride.leave', { rideId: corridaId });
+      sairDaSala();
       socket.off('ride.accepted', handleAccepted);
       socket.off('ride.cancelled', handleCancelled);
     };

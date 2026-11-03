@@ -1,6 +1,7 @@
 import { io, Socket } from 'socket.io-client';
 import { Env } from '@core/config/env';
 import { secureStorage } from '@core/storage/secureStore';
+import { SalasDaCorrida } from './salasDaCorrida';
 
 // Card 02 — Corrida Aceita. Primeiro consumidor real de WebSocket no app
 // (EventsGateway já existia no backend, `/events`, mas nenhum serviço nem
@@ -18,6 +19,8 @@ function resolveSocketTarget(): { url: string; path: string } {
 }
 
 let socket: Socket | null = null;
+let salas: SalasDaCorrida | null = null;
+const ouvintesReconexao = new Set<() => void>();
 
 // Conecta uma única vez (lazy) e reaproveita a mesma conexão entre todos os
 // hooks que precisarem dela — mesmo padrão de instância única já usado pra
@@ -32,7 +35,33 @@ export function getSocket(): Socket {
     autoConnect: false,
     auth: async (cb) => cb({ token: await secureStorage.getToken() }),
   });
+  const s = socket;
+  salas = new SalasDaCorrida((evento, payload) => { if (s.connected) s.emit(evento, payload); });
+  // P0-19 — toda (re)conexão volta às salas em uso e avisa as telas para
+  // ressincronizar o estado da corrida (eventos perdidos enquanto caído).
+  let jaConectou = false;
+  s.on('connect', () => {
+    salas?.reentrarTodas();
+    if (jaConectou) ouvintesReconexao.forEach((cb) => { try { cb(); } catch { /* tela já desmontada */ } });
+    jaConectou = true;
+  });
   return socket;
+}
+
+// P0-19 — entrar/sair da sala `ride:<id>` SEMPRE por aqui (nunca
+// `socket.emit('ride.join')` direto): é o que garante a volta à sala depois
+// de uma reconexão.
+export function entrarNaSalaDaCorrida(rideId: string): () => void {
+  getSocket();
+  connectSocket();
+  salas!.entrar(rideId);
+  return () => salas?.sair(rideId);
+}
+
+/** Callback chamado a cada RECONEXÃO (não na primeira conexão). */
+export function aoReconectar(cb: () => void): () => void {
+  ouvintesReconexao.add(cb);
+  return () => { ouvintesReconexao.delete(cb); };
 }
 
 export function connectSocket(): void {

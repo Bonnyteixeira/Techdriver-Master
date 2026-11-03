@@ -14,6 +14,7 @@ import { Routes } from './routes';
 import { navigationRef } from './navigationRef';
 import GlobalDevNavBar from '@shared/components/DevNavBar/GlobalDevNavBar';
 import DriverRideOfferOverlay from '@modules/driver/home/DriverRideOfferOverlay';
+import ActiveRideResumeGate from '@modules/shared/ride-resume/ActiveRideResumeGate';
 import BiometricGateScreen from '@modules/auth/biometric/BiometricGateScreen';
 import TermsReconsentScreen from '@modules/shared/legal-terms/TermsReconsentScreen';
 import PermissionsPrimerScreen from '@modules/shared/permissions/PermissionsPrimerScreen';
@@ -145,6 +146,9 @@ export default function AppNavigator() {
           (ver DriverRideOfferOverlay.tsx pro motivo de não viver dentro de
           HomeScreen/RidesScreen). */}
       {isDriverActive && <DriverRideOfferOverlay />}
+      {/* P0-19 — retomada da corrida em curso; só depois dos gates de boot. */}
+      {sessaoApp && termosPendentes?.length === 0 && primerPendente === false
+        && (user?.role === 'passenger' || driverOperational === true) && <ActiveRideResumeGate key={user?.id} />}
     </NavigationContainer>
   );
 }
