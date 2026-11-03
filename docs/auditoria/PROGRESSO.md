@@ -67,6 +67,23 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 
 ---
 
+### Contrato da trilha GPS (Etapa 5 → Etapa 6, P0-10)
+
+Fonte do trajeto real da corrida: tabela `tracking_locations` (RLS `tenant_id`, posse `driver_id` para DRIVER — migration 1700000180000). Gravada por `POST /tracking/location` (o mesmo ping alimenta o mapa do passageiro via WS `driver.location`, P0-18).
+
+| Coluna | Significado |
+|---|---|
+| `ride_id` | `corridas.id` — só preenchido quando a corrida é **do motorista do JWT** (`TrackingService.updateLocation` descarta rideId alheio); ping fora de corrida tem `ride_id` NULL |
+| `driver_id` | `motoristas.id` (nunca `users.id`), resolvido pelo JWT |
+| `tenant_id` | tenant do cadastro do motorista (nunca do corpo) |
+| `latitude`/`longitude` | graus decimais (validados −90..90/−180..180) |
+| `speed` | m/s do GPS (pode ser NULL) · `heading` 0..360 (pode ser NULL) |
+| `recorded_at` | **hora do fix do GPS** no aparelho (timestamptz) — é a ordem do trajeto; `created_at` é a chegada no servidor |
+
+Leitura pela Etapa 6: `WHERE ride_id = :corridaId AND tenant_id = :tenantId ORDER BY recorded_at`, entre `iniciado_at` e `finalizado_at` da corrida. Pings podem chegar **fora de ordem e em rajada** (envio em segundo plano e fila offline, P0-17/T-03) e podem repetir o mesmo `recorded_at` em reenvio — deduplicar por `(ride_id, recorded_at)` e descartar saltos impossíveis (velocidade implícita > ~200 km/h) antes de somar a distância. Com menos de 2 pontos no trecho, cair no fallback já existente (estimativa).
+
+---
+
 ## P0 — bloqueia o go-live (24)
 
 | ID | Tipo | Descrição | Fase | Prior. | Etapa | Status | Rel. | Commit | Teste |
@@ -88,9 +105,9 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P0-15 | C | Tratar `mfaRequired`, `mfaSetupRequired` e `passwordChangeRequired` no login do app (hoje grava `undefined` como token) | 0 | P0 | 1 | ✅ | F0-01, TELA-01, TELA-02 | f32e7b9 | mobile/src/core/auth/auth.service.test.ts › P0-15 — etapas do login (8) |
 | P0-16 | C | Bloqueio do app por status do motorista + estado online vindo do servidor (`app.store.ts:50`, `HomeScreen.tsx:590-595`) | 0/4 | P0 | 1 | ✅ | RN-037, F0-05, F4-07, TELA-05 | f33531f | backend/src/motoristas/motoristas.service.spec.ts › P0-16 (saída forçada do ar, getAccountStatus); mobile/src/modules/driver/account-status/driverAccountStatus.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › motorista não ATIVO não fica online |
 | P0-17 | C | GPS e alerta de oferta em segundo plano (TaskManager, foreground service, `ACCESS_BACKGROUND_LOCATION`, full-screen intent, som em loop) | 0/4 | P0 | 5 | ⬜ | RN-072, F0-09, F4-08, T-10, TELA-07 | | |
-| P0-18 | C | Rastreamento ao vivo do motorista para o passageiro (WS `driver.location.update` → `driver.location`) + mapa real | 5 | P0 | 5 | ⬜ | F5-12, F5-14, TELA-22 | | |
+| P0-18 | C | Rastreamento ao vivo do motorista para o passageiro (WS `driver.location.update` → `driver.location`) + mapa real | 5 | P0 | 5 | ✅ | F5-12, F5-14, TELA-22 | e6f7db0 | `b/tracking/tracking.service.spec.ts` › P0-18 (2 casos); `b/corridas/corrida-ao-vivo.service.spec.ts` › 4 casos; `m/modules/passenger/rides/posicaoAoVivo.test.ts` › 5 casos |
 | P0-19 | C | Retomada da corrida ativa ao abrir o app (passageiro e motorista) + reconexão do socket com volta às salas | 5 | P0 | 5 | ⬜ | RN-073, F5-11, F5-21, F5-22, TELA-30, EST-06 | | |
-| P0-20 | C | PIN de embarque: mostrar ao passageiro, digitar no app do motorista, esconder do DTO do motorista (`svc:440-449`) | 5 | P0 | 5 | ⬜ | RN-060, F5-06, F5-15, TELA-26, TELA-27 | | |
+| P0-20 | C | PIN de embarque: mostrar ao passageiro, digitar no app do motorista, esconder do DTO do motorista (`svc:440-449`) | 5 | P0 | 5 | ✅ | RN-060, F5-06, F5-15, TELA-26, TELA-27 | aa9401e | `b/corridas/embarque-pin.spec.ts` › 10 casos (interceptor DRIVER, findOneComoMotorista sem PIN, regeneração no limite); `m/modules/driver/rides/embarque.test.ts` › 4 casos |
 | P0-21 | C | Notificações do passageiro gravadas com `userId` em vez de `passageiro.id` (`svc:1625,1632,1638,1645`) | 8 | P0 | 7 | ⬜ | F8-01, RN-070 | | |
 | P0-22 | C | Push ao passageiro em cancelamento e "sem motorista" + tela `PASSENGER_NO_DRIVER_FOUND` | 4/8 | P0 | 4 | ⬜ | F4-05, PUSH-02, PUSH-03, TELA-21, EST-03 | | |
 | P0-23 | C | Gravar consentimento LGPD no autocadastro do motorista (`recordConsent` só no cadastro admin, `b/motoristas/motoristas.service.ts:341`) | 0 | P0 | 1 | ✅ | F0-11, RN-040 | d3054f3 | backend/src/driver-registration/driver-registration.service.spec.ts › P0-23 (3); mobile/src/modules/driver-registration/services/driverRegistration.service.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › consentimentos contrato + LGPD |
@@ -162,7 +179,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | RN-057 | C | No-show validado no servidor (MOTORISTA_CHEGOU + tolerância), taxa ao passageiro e compensação ao motorista | 5 | P1 | 5 | ⬜ | P1-04, F5-20 | | |
 | RN-058 | C | Taxa de espera calculada no servidor (`waitingStartedAt`, tempo grátis, valor/min da categoria); contador visível ao passageiro | 5 | P1 | 5 | ⬜ | P1-04, F5-04 | | |
 | RN-059 | C | "Cheguei" e "Iniciar" só dentro do raio de embarque (`readyForArrivalAt`) | 5 | P1 | 5 | ⬜ | P1-04, F5-03 | | |
-| RN-060 | D | PIN de embarque visível só ao passageiro, digitado pelo motorista | 5 | P0 | 5 | ⬜ | ↪ P0-20 | | |
+| RN-060 | D | PIN de embarque visível só ao passageiro, digitado pelo motorista | 5 | P0 | 5 | ✅ (↪ P0-20) | ↪ P0-20 | aa9401e | |
 | RN-061 | C | Privacidade de contato: telefone mascarado (proxy) — interface `VoiceProxyProvider` + pendência (D5); até lá, não expor telefone real em DTO | 5 | P2 | 5 | ⏸ adapter real (B-04) | P2-01, F5-07 | | |
 | RN-062 | C | Alteração de destino com novo preço e aceite do motorista (endpoint, preço, interface) | 5 | P2 | 5 | ⬜ | P2-02, F5-13, TELA-28 | | |
 | RN-063 | D | Fechamento atômico | 6 | P0 | 6 | ⬜ | ↪ P0-09 | | |
@@ -207,12 +224,12 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | TELA-19 | C | `PASSENGER_PIX_EXPIRED` | Passageiro | P1 | 2 | ⬜ | P0-07, P1-10 | | |
 | TELA-20 | C | `PASSENGER_PAYMENT_FAILED` (trocar cartão, usar Pix, tentar de novo) | Passageiro | P1 | 2 | ⬜ | P0-04, P1-10, F3-11 | | |
 | TELA-21 | D | `PASSENGER_NO_DRIVER_FOUND` | Passageiro | P0 | 4 | ⬜ | ↪ P0-22 | | |
-| TELA-22 | D | `PASSENGER_RIDE_MAP_LIVE` | Passageiro | P0 | 5 | ⬜ | ↪ P0-18 | | |
+| TELA-22 | D | `PASSENGER_RIDE_MAP_LIVE` | Passageiro | P0 | 5 | ✅ (↪ P0-18) | ↪ P0-18 | e6f7db0 | |
 | TELA-23 | C | `PASSENGER_CANCEL_RIDE_SHEET` (motivo, taxa da API, confirmação) | Passageiro | P1 | 5 | ⬜ | RN-055, RN-056, F5-17 | | |
 | TELA-24 | C | `DRIVER_CANCEL_RIDE_SHEET` | Motorista | P1 | 5 | ⬜ | RN-056, F5-19 | | |
 | TELA-25 | D | `RIDE_CHAT` | Ambos | P2 | 5 | ⬜ | ↪ F5-05 | | |
-| TELA-26 | D | `PASSENGER_BOARDING_PIN` | Passageiro | P0 | 5 | ⬜ | ↪ P0-20 | | |
-| TELA-27 | D | `DRIVER_BOARDING_PIN_INPUT` | Motorista | P0 | 5 | ⬜ | ↪ P0-20 | | |
+| TELA-26 | D | `PASSENGER_BOARDING_PIN` | Passageiro | P0 | 5 | ✅ (↪ P0-20) | ↪ P0-20 | aa9401e | |
+| TELA-27 | D | `DRIVER_BOARDING_PIN_INPUT` | Motorista | P0 | 5 | ✅ (↪ P0-20) | ↪ P0-20 | aa9401e | |
 | TELA-28 | D | `PASSENGER_CHANGE_DESTINATION` | Passageiro | P2 | 5 | ⬜ | ↪ RN-062 | | |
 | TELA-29 | D | `PASSENGER_SHARE_TRIP` | Passageiro | P2 | 5 | ⬜ | ↪ P2-03 | | |
 | TELA-30 | D | `ActiveRideResumeGate` (boot) | Ambos | P0 | 5 | ⬜ | ↪ P0-19 | | |
@@ -418,16 +435,16 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F5-03 | D | Botão "Cheguei" (🟡): validar proximidade | P1 | 5 | ⬜ | ↪ RN-059 | | |
 | F5-04 | D | Contador de espera (🟡) | P1 | 5 | ⬜ | ↪ RN-058 | | |
 | F5-05 | C | Chat por corrida nos dois sentidos (❌) | P2 | 5 | ⬜ | P2-01, TELA-25 | | |
-| F5-06 | D | PIN de embarque, backend (🟡): exposto ao motorista | P0 | 5 | ⬜ | ↪ P0-20 | | |
+| F5-06 | D | PIN de embarque, backend (🟡): exposto ao motorista | P0 | 5 | ✅ (↪ P0-20) | ↪ P0-20 | aa9401e | |
 | F5-07 | D | Ligação mascarada (🟡) | P2 | 5 | ⏸ (B-04) | ↪ RN-061 | | |
 | F5-08 | C | Navegação até embarque (🟡): navegação até paradas e destino; rota no mapa | P1 | 5 | ⬜ | — | | |
 | F5-09 | C | Mapa em tela cheia, motorista (🟡): cards ocupam o rodapé (PRD §14.3) | P2 | 5 | ⬜ | — | | |
 | F5-10 | C | Rastreamento durante a viagem (🟡): só com app aberto; trajeto real persistido para o preço | P0 | 5 | ⬜ | P0-17, P0-10 | | |
 | F5-11 | D | Retomada ao reabrir, motorista (🟡) | P0 | 5 | ⬜ | ↪ P0-19 | | |
-| F5-12 | D | Rastreamento em tempo real WS (❌) | P0 | 5 | ⬜ | ↪ P0-18 | | |
+| F5-12 | D | Rastreamento em tempo real WS (❌) | P0 | 5 | ✅ (↪ P0-18) | ↪ P0-18 | e6f7db0 | |
 | F5-13 | D | Alterar destino com recálculo (❌) | P2 | 5 | ⬜ | ↪ RN-062 | | |
-| F5-14 | D | Mapa em tela cheia, passageiro (❌) | P0 | 5 | ⬜ | ↪ P0-18 | | |
-| F5-15 | D | PIN de embarque, app (❌) | P0 | 5 | ⬜ | ↪ P0-20 | | |
+| F5-14 | D | Mapa em tela cheia, passageiro (❌) | P0 | 5 | ✅ (↪ P0-18) | ↪ P0-18 | e6f7db0 | |
+| F5-15 | D | PIN de embarque, app (❌) | P0 | 5 | ✅ (↪ P0-20) | ↪ P0-20 | aa9401e | |
 | F5-16 | D | Compartilhar viagem (❌) | P2 | 5 | ⬜ | ↪ P2-03 | | |
 | F5-17 | D | Cancelamento pelo passageiro (🟡): motivo e confirmação; motivo sem validação | P1 | 5 | ⬜ | ↪ RN-056, TELA-23 | | |
 | F5-18 | D | Taxa de cancelamento por categoria (❌) | P1 | 5 | ⬜ | ↪ RN-055 | | |
