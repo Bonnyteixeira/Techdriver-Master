@@ -5,9 +5,11 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { useTheme, useThemedStyles, ThemeColors, ThemeMode } from '@shared/theme';
 import { Routes } from '@navigation/routes';
 import { getSocket, connectSocket } from '@core/api/socket';
-import { rideRequestService, RidePassengerViewDto, RideStatusDto } from '../services/ride-request.service';
+import { rideRequestService, RidePassengerViewDto, RideStatusDto, PosicaoMotoristaDto } from '../services/ride-request.service';
 import MapRoadGrid from '@shared/components/MapRoadGrid';
 import { embarqueParaMostrar } from './embarquePassageiro';
+import PassengerLiveMap from './PassengerLiveMap';
+import { EventoPosicaoMotorista, aplicarEventoPosicao, posicaoVelha } from './posicaoAoVivo';
 
 const POLL_INTERVAL_MS = 4000;
 const CANCELABLE_STATUSES = new Set(['MOTORISTA_ACEITO', 'MOTORISTA_A_CAMINHO', 'MOTORISTA_CHEGOU']);
@@ -21,10 +23,9 @@ const STATUS_LABEL: Record<string, string> = {
 
 const fmtBRL = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
-// ─── Map — decoração ambiente real (origem/destino da corrida real), sem
-// progresso fabricado: não existe hoje nenhum feed de posição do motorista
-// pro passageiro (só GET /corridas/:id/status), então mover um carrinho por
-// uma trajetória inventada seria mentir sobre onde o motorista está. ──
+// ─── Map — fundo decorativo só para corrida sem coordenadas (legado/central
+// de atendimento sem geocodificação). Com coordenadas, o mapa real
+// (PassengerLiveMap, P0-18) mostra o motorista ao vivo. ──
 function MapBackground() {
   const map = useThemedStyles(createMapStyles);
   return (
@@ -90,6 +91,9 @@ export default function RideActiveScreen() {
   const [loading, setLoading] = useState(true);
   const [cancelling, setCancelling] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [posicao, setPosicao] = useState<PosicaoMotoristaDto | null>(null);
+  const [sheetHeight, setSheetHeight] = useState(360);
+  const [agora, setAgora] = useState(() => Date.now());
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const navigatedRef = useRef(false);
 
@@ -121,6 +125,14 @@ export default function RideActiveScreen() {
       if (evt.corridaId === corridaId) void carregarView();
     };
     socket.on('ride.pin_regenerated', handlePinRegenerado);
+    // P0-18 — motorista ao vivo: posição inicial por REST, depois WS.
+    const handlePosicao = (evt: EventoPosicaoMotorista) => {
+      setPosicao((atual) => aplicarEventoPosicao(atual, evt, corridaId));
+    };
+    socket.on('driver.location', handlePosicao);
+    rideRequestService.getPosicaoMotorista(corridaId)
+      .then((p) => { if (!cancelled && p) setPosicao((atual) => aplicarEventoPosicao(atual, { ...p, rideId: corridaId }, corridaId)); })
+      .catch(() => {});
 
     const poll = async () => {
       try {
@@ -151,8 +163,15 @@ export default function RideActiveScreen() {
       socket.emit('ride.leave', { rideId: corridaId });
       socket.off('ride.cancelled', handleCancelled);
       socket.off('ride.pin_regenerated', handlePinRegenerado);
+      socket.off('driver.location', handlePosicao);
     };
   }, [corridaId, carregarView]);
+
+  // Reavalia "sem sinal" mesmo sem evento novo chegando.
+  useEffect(() => {
+    const t = setInterval(() => setAgora(Date.now()), 15000);
+    return () => clearInterval(t);
+  }, []);
 
   const handleCancelar = async () => {
     if (!corridaId || cancelling) return;
@@ -200,19 +219,31 @@ export default function RideActiveScreen() {
   const veiculo = view?.veiculo;
   const embarque = statusAtual === 'EM_ANDAMENTO' ? null : embarqueParaMostrar(view);
   const initial = motorista?.name?.trim()?.charAt(0)?.toUpperCase() ?? '?';
+  const ponto = (lat: number | null | undefined, lng: number | null | undefined) =>
+    lat != null && lng != null ? { lat: Number(lat), lng: Number(lng) } : null;
+  const origem = ponto(view?.origemLat, view?.origemLng);
+  const destino = ponto(view?.destinoLat, view?.destinoLng);
+  const paradas = (view?.paradas ?? []).map((p) => ponto(p.lat, p.lng)).filter((p): p is { lat: number; lng: number } => !!p);
+  const semSinal = !!posicao && posicaoVelha(posicao, agora);
 
   return (
     <View style={{ flex: 1 }}>
-      <MapBackground />
+      {origem || destino ? (
+        <PassengerLiveMap
+          origem={origem} destino={destino} paradas={paradas} motorista={posicao}
+          emViagem={statusAtual === 'EM_ANDAMENTO'} bottomInset={sheetHeight}
+        />
+      ) : <MapBackground />}
 
       <SafeAreaView style={s.floatSafe} pointerEvents="box-none">
         <View style={s.pill}>
           <View style={s.pillDot} />
           <Text style={s.pillText}>{statusLabel}</Text>
         </View>
+        {semSinal && <Text style={s.semSinal}>Sem sinal do motorista no momento — a posição pode estar desatualizada.</Text>}
       </SafeAreaView>
 
-      <View style={s.sheet}>
+      <View style={s.sheet} onLayout={(e) => setSheetHeight(e.nativeEvent.layout.height)}>
         <View style={s.sheetHandle} />
 
         <View style={s.driverRow}>
@@ -314,6 +345,10 @@ function createStyles(colors: ThemeColors, theme: ThemeMode) {
     },
     pillDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.turquoise, marginRight: 8 },
     pillText: { fontSize: 13, fontWeight: '600', color: accentText },
+    semSinal: {
+      marginTop: 8, marginHorizontal: 24, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12,
+      fontSize: 11.5, color: colors.authText, backgroundColor: colors.authSurface, textAlign: 'center', overflow: 'hidden',
+    },
 
     sheet: {
       position: 'absolute', bottom: 0, left: 0, right: 0,

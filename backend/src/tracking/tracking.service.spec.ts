@@ -8,6 +8,7 @@ import { Role } from '../roles/roles.enum';
 import { Corrida, CorridaStatus } from '../corridas/entities/corrida.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { RideEventsService } from '../ride-events/ride-events.service';
+import { EventsGateway } from '../events/events.gateway';
 
 // RN-QA-009: localização em tempo real é dado sensível — isolamento multi-tenant
 // (achado real de auditoria: nenhum GET filtrava por tenant antes desta correção).
@@ -21,6 +22,7 @@ const mockMapsService = { getRoute: jest.fn() };
 const mockCorridasRepo = { findOne: jest.fn(), update: jest.fn() };
 const mockMotoristasRepo = { findOne: jest.fn() };
 const mockRideEventsService = { registrar: jest.fn().mockResolvedValue(undefined), listByRide: jest.fn() };
+const mockEventsGateway = { broadcastToRide: jest.fn() };
 
 // M-08: a partir da correção, updateLocation resolve o motorista pelo JWT.
 const driverReq = { sub: 'user-driver-A', role: Role.DRIVER, tenantId: 'tenant-A' };
@@ -37,6 +39,7 @@ describe('TrackingService — isolamento multi-tenant (RN-QA-009)', () => {
         { provide: getRepositoryToken(Motorista), useValue: mockMotoristasRepo },
         { provide: MapsService, useValue: mockMapsService },
         { provide: RideEventsService, useValue: mockRideEventsService },
+        { provide: EventsGateway, useValue: mockEventsGateway },
       ],
     }).compile();
 
@@ -133,6 +136,24 @@ describe('TrackingService — isolamento multi-tenant (RN-QA-009)', () => {
 
   // Card 02 — Corrida Aceita: detecção de zona de chegada (100m/50m), só
   // preparada aqui, sem nenhuma tela consumindo ainda.
+  describe('P0-18 — posição ao vivo para o passageiro', () => {
+    const dto = { rideId: 'ride-1', latitude: -21.13, longitude: -48.97, heading: 90, speed: 8, recordedAt: '2026-11-02T10:00:00.000Z' };
+
+    it('ping da corrida do próprio motorista vira `driver.location` na sala da corrida', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce({ id: 'ride-1', motoristaId: 'motorista-1' });
+      await service.updateLocation(dto as any, driverReq as any);
+      expect(mockEventsGateway.broadcastToRide).toHaveBeenCalledWith('ride-1', 'driver.location', expect.objectContaining({
+        driverId: 'motorista-1', rideId: 'ride-1', lat: -21.13, lng: -48.97, heading: 90, speed: 8, recordedAt: '2026-11-02T10:00:00.000Z',
+      }));
+    });
+
+    it('rideId de corrida alheia não é retransmitido', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce({ id: 'ride-1', motoristaId: 'outro-motorista' });
+      await service.updateLocation(dto as any, driverReq as any);
+      expect(mockEventsGateway.broadcastToRide).not.toHaveBeenCalledWith('ride-1', 'driver.location', expect.anything());
+    });
+  });
+
   describe('updateLocation — Matriz sem driverId', () => {
     it('→ 400, sem consultar motorista (antes: where { id: undefined } → 500)', async () => {
       mockMotoristasRepo.findOne.mockClear();

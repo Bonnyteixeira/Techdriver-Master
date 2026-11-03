@@ -150,7 +150,22 @@ export const rideRequestService = {
     const { data } = await api.get(Endpoints.CORRIDA_MOTORISTA(id));
     return data.data;
   },
+
+  // P0-18 — posição inicial do motorista no mapa (null = sem ping recente).
+  async getPosicaoMotorista(id: string): Promise<PosicaoMotoristaDto | null> {
+    const { data } = await api.get(Endpoints.CORRIDA_MOTORISTA_POSICAO(id));
+    return data.data ?? null;
+  },
 };
+
+// Espelha backend/src/corridas/corrida-ao-vivo.service.ts (PosicaoMotoristaDto).
+export interface PosicaoMotoristaDto {
+  lat: number;
+  lng: number;
+  heading: number | null;
+  speed: number | null;
+  recordedAt: string;
+}
 
 export interface RideStatusDto {
   id: string;

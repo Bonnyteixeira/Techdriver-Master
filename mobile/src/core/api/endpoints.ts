@@ -191,6 +191,8 @@ export const Endpoints = {
   CORRIDA_MINHAS_GANHOS: '/corridas/minhas/ganhos',
   CORRIDA_DETALHE: (id: string) => `/corridas/${id}`,
   CORRIDA_MOTORISTA: (id: string) => `/corridas/${id}/motorista`,
+  // P0-18 — última posição do motorista (o resto chega por WS `driver.location`).
+  CORRIDA_MOTORISTA_POSICAO: (id: string) => `/corridas/${id}/motorista/posicao`,
 
   // Menu do Motorista — Carteira (ver GET /wallets/me* e POST/GET
   // /withdrawal-requests/minha(s) em wallets.controller.ts/withdrawals.controller.ts

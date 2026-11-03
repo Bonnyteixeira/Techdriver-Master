@@ -16,6 +16,9 @@ import { CorridasAgendadasProcessor } from './corridas-agendadas.processor';
 import { DispatchFollowUpProcessor } from './dispatch-followup.processor';
 import { OcorrenciasService } from './ocorrencias.service';
 import { OcorrenciasController } from './ocorrencias.controller';
+import { CorridaAoVivoController } from './corrida-ao-vivo.controller';
+import { CorridaAoVivoService } from './corrida-ao-vivo.service';
+import { Location } from '../tracking/entities/location.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { User } from '../users/entities/user.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
@@ -46,7 +49,7 @@ import { StorageModule } from '../storage/storage.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Corrida, CorridaMensagem, Motorista, Passageiro, Veiculo, ServiceCategory, CustomService, CorridaAgendada, Ocorrencia, User, Rating, SecurityRiskArea, SettlementOutbox]),
+    TypeOrmModule.forFeature([Corrida, CorridaMensagem, Motorista, Passageiro, Veiculo, ServiceCategory, CustomService, CorridaAgendada, Ocorrencia, User, Rating, SecurityRiskArea, SettlementOutbox, Location]),
     PricingRulesModule,
     PricingEngineModule,
     BillingPlansModule,
@@ -73,8 +76,8 @@ import { StorageModule } from '../storage/storage.module';
   // `GET /corridas/ocorrencias` (casava "agendadas"/"ocorrencias" como :id e
   // devolvia 400 "uuid is expected"), deixando as duas listagens inacessíveis.
   // Falhava fechado (sem vazamento), mas as telas não carregavam.
-  controllers: [CorridasAgendadasController, OcorrenciasController, CorridasController],
-  providers: [CorridasService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService, DispatchFollowUpProcessor, SettlementOutboxWorkerService],
+  controllers: [CorridasAgendadasController, OcorrenciasController, CorridaAoVivoController, CorridasController],
+  providers: [CorridasService, CorridaAoVivoService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService, DispatchFollowUpProcessor, SettlementOutboxWorkerService],
   // CorridasAgendadasService exportado para a Central de Atendimento orquestrar
   // o fluxo "Nova Solicitação" (imediata ou agendada) num único endpoint.
   exports: [CorridasService, CorridasAgendadasService],

@@ -10,6 +10,7 @@ import { Corrida, CorridaStatus } from '../corridas/entities/corrida.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { haversineKm } from '../common/utils/haversine.util';
 import { RideEventsService } from '../ride-events/ride-events.service';
+import { EventsGateway } from '../events/events.gateway';
 
 // Card 02 — Corrida Aceita / Estado 08 — Chegada ao Destino. Mesma técnica de
 // estimativa em linha reta (haversine) já usada em CorridasService, agora
@@ -42,6 +43,7 @@ export class TrackingService {
     private readonly motoristasRepository: Repository<Motorista>,
     private readonly mapsService: MapsService,
     private readonly rideEventsService: RideEventsService,
+    private readonly eventsGateway: EventsGateway,
   ) {}
 
   // Hardening M-08 (CRÍTICO): driverId/tenantId do corpo NUNCA são autoritativos.
@@ -79,6 +81,11 @@ export class TrackingService {
       ...dto, driverId, tenantId, rideId, recordedAt: new Date(dto.recordedAt),
     });
     const saved = await this.repo.save(location);
+    // P0-18 — o ping que persiste a trilha é o MESMO que alimenta o mapa do
+    // passageiro: `driver.location` na sala `ride:<id>` (só participantes
+    // entram nela, ver EventsGateway.podeEntrarNaSalaDaCorrida). REST e não
+    // WS no app porque o envio em segundo plano (TaskManager) é HTTP.
+    if (rideId) this.retransmitirParaCorrida(saved);
     // Aguardado (não fire-and-forget) pra ficar determinístico — mas erro
     // aqui nunca derruba o ping de localização em si (mesma filosofia de
     // "falha isolada não derruba" já usada nos pollings do app mobile).
@@ -88,6 +95,22 @@ export class TrackingService {
     await this.detectarZonaDeParada(driverId, dto.latitude, dto.longitude).catch(() => {});
     await this.detectarZonaDeDestino(driverId, dto.latitude, dto.longitude).catch(() => {});
     return saved;
+  }
+
+  private retransmitirParaCorrida(l: Location): void {
+    try {
+      this.eventsGateway.broadcastToRide(l.rideId, 'driver.location', {
+        driverId: l.driverId,
+        rideId: l.rideId,
+        lat: l.latitude,
+        lng: l.longitude,
+        heading: l.heading ?? null,
+        speed: l.speed ?? null,
+        recordedAt: l.recordedAt instanceof Date ? l.recordedAt.toISOString() : l.recordedAt,
+      });
+    } catch {
+      // gateway ainda não inicializado (boot/testes) — o ping já foi gravado.
+    }
   }
 
   // Card 02 — Corrida Aceita. `driverId` aqui é Motorista.id (mesmo campo já
