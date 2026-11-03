@@ -32,6 +32,26 @@ export function erroDeCotacao(err: any): boolean {
   return typeof code === 'string' && CODIGOS_COTACAO.includes(code);
 }
 
+/**
+ * F3-01 — resumo financeiro da tela de confirmação, SÓ com números do
+ * servidor. Antes o app subtraía o desconto do cupom do total por conta
+ * própria (e o `total` do servidor nem tinha o cupom), então a tela podia
+ * mostrar um valor diferente do que a corrida cobrava. Agora o total é o da
+ * cotação (já com o desconto que o servidor aceitou) e o desconto exibido é o
+ * que o servidor aplicou — cupom recusado mostra a mensagem do servidor.
+ */
+export function resumoDaCotacao(cotacao: RideEstimateDto | null): {
+  tarifaBase: number; totalServicos: number; desconto: number; total: number; cupomMensagem: string | null;
+} {
+  return {
+    tarifaBase: cotacao?.tarifaBase ?? 0,
+    totalServicos: cotacao?.totalServicos ?? 0,
+    desconto: Math.max(cotacao?.descontoCupom ?? 0, 0),
+    total: cotacao?.total ?? 0,
+    cupomMensagem: cotacao?.cupomMensagem ?? null,
+  };
+}
+
 /** A cotação nova mudou o valor que o passageiro viu (centavos)? */
 export function precoMudou(anterior: RideEstimateDto | null, nova: RideEstimateDto): boolean {
   return Math.round((anterior?.total ?? -1) * 100) !== Math.round(nova.total * 100);

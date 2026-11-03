@@ -375,7 +375,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 
 | ID | Tipo | Etapa (status auditoria) — o que falta | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
-| F3-01 | C | Confirmar categoria e valor (🟡): total com cupom calculado no app → usar o total do servidor/quote | P1 | 3 | ⬜ | P0-12 | | |
+| F3-01 | C | Confirmar categoria e valor (🟡): total com cupom calculado no app → usar o total do servidor/quote | P1 | 3 | ✅ | P0-12 | (este commit) | mobile/src/modules/passenger/rides/rideQuote.test.ts › F3-01 — total com cupom vem do servidor (3) |
 | F3-02 | C | Seleção da forma de pagamento (🟡): cartão habilitado sem cartão; escolher qual cartão; cobrança usa sempre o principal (`pay:256`) | P1 | 2 | ⬜ | P1-10, TELA-16 | | |
 | F3-03 | D | Métodos configurados por franquia (❌) | P1 | 2 | ⬜ | ↪ RN-045 | | |
 | F3-04 | C | Cadastro/gestão de cartões, interface (🟡): listar, excluir e definir principal sobre o cartão salvo pelo provider resolvido (CAP-03) | P0 | 2 | ⬜ | P0-01 | | |

@@ -13,7 +13,7 @@ import { usePassengerStore } from '../store/passenger.store';
 import { rideRequestService } from '../services/ride-request.service';
 import { RideEstimateDto, RidePaymentMethod, CustomServiceOptionDto } from '../types/rideRequest.types';
 import { paradasParaPayload } from './rideRoute';
-import { precisaNovaCotacao, erroDeCotacao, precoMudou } from './rideQuote';
+import { precisaNovaCotacao, erroDeCotacao, precoMudou, resumoDaCotacao } from './rideQuote';
 
 const fmtBRL = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const fmtDuration = (min: number) => {
@@ -48,14 +48,14 @@ export default function ConfirmPaymentScreen() {
     tenantId, passageiroId,
     origin, destination, stops,
     categoriaId, category, serviceOptionIds, services,
-    estimate, notes, anexos, cupomCodigo, couponDesconto, cupomCotado: cupomCotadoInicial,
+    estimate, notes, anexos, cupomCodigo, cupomCotado: cupomCotadoInicial,
     selectedPayment: initialPayment, paymentMethods, walletBalance,
   }: {
     tenantId: string; passageiroId: string;
     origin: LocalPoint; destination: LocalPoint; stops: LocalPoint[];
     categoriaId: string; category: { id: string; name: string } | null;
     serviceOptionIds: string[]; services: CustomServiceOptionDto[];
-    estimate: RideEstimateDto | null; notes?: string; anexos?: string[]; cupomCodigo?: string; couponDesconto: number;
+    estimate: RideEstimateDto | null; notes?: string; anexos?: string[]; cupomCodigo?: string;
     cupomCotado?: string;
     selectedPayment: RidePaymentMethod; paymentMethods: { aceitaDinheiro: boolean; cards: { id: string; brand: string | null; last4: string | null }[] } | null;
     walletBalance: number | null;
@@ -158,6 +158,19 @@ export default function ConfirmPaymentScreen() {
     return nova;
   };
 
+  // F3-01 — a tela anterior cota SEM cupom; com cupom aplicado, refaz a
+  // cotação já ao abrir para o total exibido ser o do servidor (com o
+  // desconto que ele aceitou), nunca uma subtração feita no app.
+  const [recotando, setRecotando] = useState(false);
+  useEffect(() => {
+    if (!precisaNovaCotacao(estimate, cupomCotadoInicial, cupomCodigo)) return;
+    setRecotando(true);
+    recotar()
+      .catch(() => setError('Não foi possível atualizar o valor da corrida. Tente novamente.'))
+      .finally(() => setRecotando(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleConfirmar = async () => {
     setError(null);
     if (!(await confirmarBiometriaSeAtivado())) return;
@@ -226,9 +239,7 @@ export default function ConfirmPaymentScreen() {
     navigation.goBack();
   };
 
-  const totalServicos = estimate?.totalServicos ?? 0;
-  const desconto = Math.min(couponDesconto ?? 0, estimate?.total ?? 0);
-  const totalFinal = Math.max((estimate?.total ?? 0) - desconto, 0);
+  const { tarifaBase, totalServicos, desconto, total: totalFinal, cupomMensagem } = resumoDaCotacao(cotacao);
 
   return (
     <ScreenBackground>
@@ -273,11 +284,11 @@ export default function ConfirmPaymentScreen() {
             <View style={s.summaryRowSplit}>
               <View>
                 <Text style={s.summaryLabel}>Distância</Text>
-                <Text style={s.summaryValue}>{estimate ? `${estimate.distanciaKm.toFixed(1)} km` : '—'}</Text>
+                <Text style={s.summaryValue}>{cotacao ? `${cotacao.distanciaKm.toFixed(1)} km` : '—'}</Text>
               </View>
               <View>
                 <Text style={s.summaryLabel}>Tempo</Text>
-                <Text style={s.summaryValue}>{estimate ? fmtDuration(estimate.tempoMin) : '—'}</Text>
+                <Text style={s.summaryValue}>{cotacao ? fmtDuration(cotacao.tempoMin) : '—'}</Text>
               </View>
             </View>
           </View>
@@ -286,7 +297,7 @@ export default function ConfirmPaymentScreen() {
           <View style={s.card}>
             <View style={s.summaryRow}>
               <Text style={s.summaryLabel}>Valor Base</Text>
-              <Text style={s.summaryValue}>{fmtBRL(estimate?.tarifaBase ?? 0)}</Text>
+              <Text style={s.summaryValue}>{fmtBRL(tarifaBase)}</Text>
             </View>
             {totalServicos > 0 && (
               <View style={s.summaryRow}>
@@ -300,10 +311,15 @@ export default function ConfirmPaymentScreen() {
                 <Text style={[s.summaryValue, { color: colors.success }]}>−{fmtBRL(desconto)}</Text>
               </View>
             )}
+            {!!cupomCodigo && desconto === 0 && !!cupomMensagem && !recotando && (
+              <Text style={[s.summaryLabel, { color: colors.error }]}>Cupom {cupomCodigo}: {cupomMensagem}</Text>
+            )}
             <View style={s.totalDivider} />
             <View style={s.summaryRowSplit}>
               <Text style={s.totalLabel}>Total da Corrida</Text>
-              <Text style={s.totalValue}>{fmtBRL(totalFinal)}</Text>
+              {recotando
+                ? <ActivityIndicator size="small" color={colors.turquoise} />
+                : <Text style={s.totalValue}>{fmtBRL(totalFinal)}</Text>}
             </View>
           </View>
 
@@ -339,9 +355,9 @@ export default function ConfirmPaymentScreen() {
         {!waitingPix && (
           <View style={s.footer}>
             <TouchableOpacity
-              style={[s.submitBtn, submitting && s.submitBtnDisabled]}
+              style={[s.submitBtn, (submitting || recotando) && s.submitBtnDisabled]}
               onPress={handleConfirmar}
-              disabled={submitting}
+              disabled={submitting || recotando}
               activeOpacity={0.85}
             >
               {submitting ? <ActivityIndicator color={colors.black} /> : <Text style={s.submitBtnText}>Confirmar e Continuar  →</Text>}

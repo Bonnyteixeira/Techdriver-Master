@@ -1,4 +1,4 @@
-import { precisaNovaCotacao, erroDeCotacao, precoMudou, MARGEM_VALIDADE_MS } from './rideQuote';
+import { precisaNovaCotacao, erroDeCotacao, precoMudou, resumoDaCotacao, MARGEM_VALIDADE_MS } from './rideQuote';
 import { RideEstimateDto } from '../types/rideRequest.types';
 
 const agora = Date.parse('2026-11-02T12:00:00Z');
@@ -38,5 +38,23 @@ describe('P0-12 / RN-041 — cotação travada no app', () => {
     expect(precoMudou(cot({ total: 20 }), cot({ total: 20.001 }))).toBe(false);
     expect(precoMudou(cot({ total: 20 }), cot({ total: 21.5 }))).toBe(true);
     expect(precoMudou(null, cot())).toBe(true);
+  });
+});
+
+describe('F3-01 — total com cupom vem do servidor', () => {
+  it('total exibido é o da cotação (já com desconto), nunca total − desconto calculado no app', () => {
+    // servidor: tarifa 25, cupom 5 → total 20. O app antigo fazia 20 − 5 = 15.
+    const r = resumoDaCotacao(cot({ tarifaBase: 25, total: 20, descontoCupom: 5, cupomMensagem: 'Cupom aplicado' }));
+    expect(r.total).toBe(20);
+    expect(r.desconto).toBe(5);
+  });
+
+  it('cupom recusado pelo servidor: desconto 0, total cheio e a mensagem do servidor', () => {
+    const r = resumoDaCotacao(cot({ total: 20, descontoCupom: 0, cupomMensagem: 'Cupom expirado' }));
+    expect(r).toEqual(expect.objectContaining({ desconto: 0, total: 20, cupomMensagem: 'Cupom expirado' }));
+  });
+
+  it('sem cotação: zeros (a tela mostra carregando/erro)', () => {
+    expect(resumoDaCotacao(null)).toEqual({ tarifaBase: 0, totalServicos: 0, desconto: 0, total: 0, cupomMensagem: null });
   });
 });

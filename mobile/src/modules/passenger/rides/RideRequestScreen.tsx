@@ -473,8 +473,9 @@ export default function RideRequestScreen() {
         estimate,
         notes: notes.trim() || undefined,
         anexos: anexos.length > 0 ? anexos : undefined,
+        // F3-01 — só o código; o desconto e o total vêm da cotação do servidor
+        // (a ConfirmPaymentScreen recota com o cupom ao abrir).
         cupomCodigo: couponResult?.valido ? couponCode.trim().toUpperCase() : undefined,
-        couponDesconto: couponResult?.valido ? couponResult.desconto : 0,
         selectedPayment, paymentMethods, walletBalance,
       });
     } catch (err: any) {
