@@ -99,6 +99,8 @@ const mockCorridasRepo = {
 // mockCorridasRepo (os testes fazem asserções neles) mas tem seu próprio
 // findOne — que por padrão devolve `null` (nenhuma corrida ativa do passageiro).
 const mockCorridaTxFindOne = jest.fn().mockResolvedValue(null);
+// RN-054 — aceitar() pega um advisory lock por motorista dentro da transação.
+const mockTxQuery = jest.fn().mockResolvedValue([]);
 // Missão Enterprise Gold (achado L — Outbox) — finalizar() também abre uma
 // transação (Corrida + SettlementOutbox). Default "feliz": cria/salva um
 // evento de outbox com id fixo, pra nenhum teste pré-existente de finalizar()
@@ -110,6 +112,7 @@ const mockSettlementOutboxRepo = {
   manager: { query: jest.fn().mockResolvedValue([[], 0]) },
 };
 mockCorridasRepo.manager.transaction.mockImplementation(async (cb: any) => cb({
+  query: mockTxQuery,
   getRepository: (entity: any) => {
     if (entity?.name === 'Passageiro') return mockPassageirosRepo;
     if (entity?.name === 'SettlementOutbox') return mockSettlementOutboxRepo;
@@ -278,6 +281,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     // TD-M16: re-arma a transação fake e o findOne de "corrida ativa" (null).
     mockCorridaTxFindOne.mockResolvedValue(null);
     mockCorridasRepo.manager.transaction.mockImplementation(async (cb: any) => cb({
+      query: mockTxQuery,
       getRepository: (entity: any) => {
         if (entity?.name === 'Passageiro') return mockPassageirosRepo;
         if (entity?.name === 'SettlementOutbox') return mockSettlementOutboxRepo;
@@ -813,6 +817,19 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       // elapsed é lido via Postgres (segundosDesdeCriacao) — mesma regra do
       // reforço em aceitar(); por padrão dentro da janela.
       mockCorridasRepo.manager.query.mockResolvedValue([{ elapsed: 3 }]);
+      mockCorridasRepo.findOne.mockResolvedValue(null); // motorista livre (RN-054)
+    });
+
+    it('RN-054: motorista já em corrida (OCUPADO_STATUSES) não vê oferta nova', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', tenantId: 'tenant-A', userId: 'user-1' });
+      mockCorridasRepo.findOne.mockResolvedValueOnce({ id: 'corrida-em-curso' });
+      mockOcupadosQB.getOne.mockResolvedValue(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, { motoristasConvocados: ['motorista-1'] }));
+
+      expect(await service.getOfertaPendente('user-1')).toBeNull();
+      expect(mockCorridasRepo.findOne).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ motoristaId: 'motorista-1' }),
+      }));
+      expect(mockOcupadosQB.getOne).not.toHaveBeenCalled();
     });
 
     it('retorna null quando o userId não corresponde a nenhum motorista', async () => {
@@ -1061,8 +1078,8 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       mockCorridasRepo.manager.query.mockResolvedValue([{ elapsed: 5 }]); // dentro da janela de 15s por padrão
     });
 
-    it('aceita corrida com status SOLICITADA → MOTORISTA_ACEITO via UPDATE condicional atômico', async () => {
-      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.SOLICITADA)); // pre-check de expiração
+    it('aceita corrida em BUSCANDO_MOTORISTA → MOTORISTA_ACEITO via UPDATE condicional atômico', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA)); // pre-check de expiração
       mockCorridasRepo.update.mockResolvedValueOnce({ affected: 1 });
       mockCorridasRepo.findOne.mockResolvedValueOnce({ ...makeCorrida(CorridaStatus.MOTORISTA_ACEITO) });
 
@@ -1081,6 +1098,56 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.MOTORISTA_ACEITO));
 
       await expect(service.aceitar('corrida-1', 'driver-2', 'veiculo-2')).rejects.toThrow(BadRequestException);
+    });
+
+    // ─── EST-02 / RN-054 / F4-04 (Etapa 4) ────────────────────────────────
+    it('EST-02: o UPDATE do aceite só parte de BUSCANDO_MOTORISTA (nunca direto de SOLICITADA)', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA));
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.MOTORISTA_ACEITO));
+
+      await service.aceitar('corrida-1', 'driver-1', 'veiculo-1');
+
+      const [filtro] = mockCorridasRepo.update.mock.calls.find(([, patch]: any[]) => patch?.status === CorridaStatus.MOTORISTA_ACEITO)!;
+      expect(filtro).toEqual({ id: 'corrida-1', status: CorridaStatus.BUSCANDO_MOTORISTA });
+    });
+
+    it('RN-054: motorista já em outra corrida (OCUPADO_STATUSES) recebe 409 DRIVER_BUSY e nada é gravado', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA));
+      mockCorridaTxFindOne.mockResolvedValueOnce({ id: 'corrida-em-curso' });
+
+      await expect(service.aceitar('corrida-1', 'driver-1', 'veiculo-1')).rejects.toMatchObject({ status: 409, response: { code: 'DRIVER_BUSY' } });
+      expect(mockCorridasRepo.update).not.toHaveBeenCalled();
+      // checagem e UPDATE serializados por motorista (advisory lock na mesma transação)
+      expect(mockTxQuery).toHaveBeenCalledWith(expect.stringContaining('pg_advisory_xact_lock'), ['aceite-motorista:driver-1']);
+      expect(mockCorridaTxFindOne).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ motoristaId: 'driver-1' }),
+      }));
+    });
+
+    it('F4-04: retry do MESMO motorista com a corrida já aceita por ele → sucesso idempotente (antes 400), sem novo UPDATE nem efeitos', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.MOTORISTA_ACEITO, { motoristaId: 'driver-1' }));
+
+      const result = await service.aceitar('corrida-1', 'driver-1', 'veiculo-1');
+
+      expect(result.status).toBe(CorridaStatus.MOTORISTA_ACEITO);
+      expect(mockCorridasRepo.update).not.toHaveBeenCalled();
+      expect(mockEventsGateway.broadcastToRide).not.toHaveBeenCalled();
+    });
+
+    it('F4-04: aceite concorrente do mesmo motorista (affected=0, mas a corrida já é dele) → sucesso, não 400', async () => {
+      mockCorridasRepo.findOne
+        .mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA))
+        .mockResolvedValue(makeCorrida(CorridaStatus.MOTORISTA_ACEITO, { motoristaId: 'driver-1' }));
+      mockCorridasRepo.update.mockResolvedValueOnce({ affected: 0 });
+
+      await expect(service.aceitar('corrida-1', 'driver-1', 'veiculo-1')).resolves.toMatchObject({ status: CorridaStatus.MOTORISTA_ACEITO });
+      expect(mockEventsGateway.broadcastToRide).not.toHaveBeenCalled();
+    });
+
+    it('F4-04: corrida aceita por OUTRO motorista continua 400', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.MOTORISTA_ACEITO, { motoristaId: 'driver-OUTRO' }));
+      mockCorridasRepo.update.mockResolvedValueOnce({ affected: 0 });
+      await expect(service.aceitar('corrida-1', 'driver-1', 'veiculo-1')).rejects.toThrow(BadRequestException);
     });
 
     // ─── M-03 (CRÍTICO): identidade do motorista vem do JWT ───────────────
@@ -2790,14 +2857,14 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
   });
 
   describe('atualizarStatus — máquina de estados (RN-QA-007)', () => {
-    it('permite SOLICITADA → BUSCANDO_MOTORISTA', async () => {
-      const corrida = makeCorrida(CorridaStatus.SOLICITADA);
-      mockCorridasRepo.findOne
-        .mockResolvedValueOnce(corrida)
-        .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.BUSCANDO_MOTORISTA });
-
-      const result = await service.atualizarStatus('corrida-1', CorridaStatus.BUSCANDO_MOTORISTA, tenantAdmin);
-      expect(result.status).toBe(CorridaStatus.BUSCANDO_MOTORISTA);
+    // EST-02 — BUSCANDO_MOTORISTA só por iniciarDespacho (pagamento/aprovação
+    // ok, despacho_iniciado_at gravado); o PATCH genérico pulava os dois.
+    it('EST-02: recusa SOLICITADA → BUSCANDO_MOTORISTA pelo PATCH genérico', async () => {
+      mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.SOLICITADA));
+      await expect(
+        service.atualizarStatus('corrida-1', CorridaStatus.BUSCANDO_MOTORISTA, tenantAdmin),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockCorridasRepo.update).not.toHaveBeenCalled();
     });
 
     it('permite MOTORISTA_ACEITO → MOTORISTA_A_CAMINHO', async () => {
@@ -2841,13 +2908,13 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     });
 
     it('MASTER_ADMIN sem tenantId consegue atualizar corrida de qualquer tenant', async () => {
-      const corrida = makeCorrida(CorridaStatus.SOLICITADA);
+      const corrida = makeCorrida(CorridaStatus.MOTORISTA_ACEITO);
       mockCorridasRepo.findOne
         .mockResolvedValueOnce(corrida)
-        .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.BUSCANDO_MOTORISTA });
+        .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.MOTORISTA_A_CAMINHO });
 
-      const result = await service.atualizarStatus('corrida-1', CorridaStatus.BUSCANDO_MOTORISTA, masterAdmin);
-      expect(result.status).toBe(CorridaStatus.BUSCANDO_MOTORISTA);
+      const result = await service.atualizarStatus('corrida-1', CorridaStatus.MOTORISTA_A_CAMINHO, masterAdmin);
+      expect(result.status).toBe(CorridaStatus.MOTORISTA_A_CAMINHO);
     });
 
     // C-04: um DRIVER só transiciona a PRÓPRIA corrida atribuída.

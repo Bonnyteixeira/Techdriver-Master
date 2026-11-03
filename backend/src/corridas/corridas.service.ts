@@ -3,7 +3,7 @@ import { TenantReadinessService } from '../tenants/tenant-readiness.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
-import { Brackets, In, Raw, Repository, SelectQueryBuilder } from 'typeorm';
+import { Brackets, In, Not, Raw, Repository, SelectQueryBuilder } from 'typeorm';
 import { DISPATCH_FOLLOWUP_QUEUE } from '../queue/queue.module';
 import { janelaBuscaSeg, ondaDevida, particionarConvocados, raioDaOnda, segundosRestantesOferta, totalExpansoes } from './despacho-janela';
 import { Corrida, CorridaStatus, CancelamentoMotivo, PagamentoMetodo, PagamentoStatus } from './entities/corrida.entity';
@@ -179,7 +179,10 @@ const LIFECYCLE_ORDER = [
   CorridaStatus.EM_ANDAMENTO,
   CorridaStatus.FINALIZADA,
 ];
-const GENERIC_STATUS_TARGETS = [CorridaStatus.BUSCANDO_MOTORISTA, CorridaStatus.MOTORISTA_A_CAMINHO, CorridaStatus.MOTORISTA_CHEGOU];
+// EST-02 — BUSCANDO_MOTORISTA saiu daqui: só iniciarDespacho() entra em busca
+// (depois do pagamento/aprovação, gravando despacho_iniciado_at); o PATCH
+// genérico pulava a cobrança e o relógio da janela.
+const GENERIC_STATUS_TARGETS = [CorridaStatus.MOTORISTA_A_CAMINHO, CorridaStatus.MOTORISTA_CHEGOU];
 
 // C-06 (hardening): teto de paginação — mesmo padrão já aplicado em
 // Motoristas/Veículos/Passageiros. Sem isto, `?limit=999999` era honrado ao
@@ -1413,7 +1416,7 @@ export class CorridasService {
   async processarDispatchFollowUp(corridaId: string, opts: { reagendar?: boolean } = {}): Promise<void> {
     const reagendar = opts.reagendar !== false;
     const corrida = await this.corridasRepository.findOne({ where: { id: corridaId } });
-    if (!corrida || ![CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA].includes(corrida.status)) return;
+    if (!corrida || corrida.status !== CorridaStatus.BUSCANDO_MOTORISTA) return;
 
     const [cfg, gerais] = await Promise.all([
       this.dispatchService.resolveEffectiveDispatchConfig(corrida.tenantId, corrida.categoriaId ?? null),
@@ -1480,7 +1483,7 @@ export class CorridasService {
       const snapshot = JSON.stringify(corrida.motoristasConvocados ?? []);
       const claim = await this.corridasRepository.update(
         {
-          id: corridaId, status: In([CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA]),
+          id: corridaId, status: CorridaStatus.BUSCANDO_MOTORISTA,
           motoristasConvocados: Raw((col) => `COALESCE(${col}, '[]'::jsonb) = :snapshot::jsonb`, { snapshot }),
         } as any,
         {
@@ -1776,6 +1779,11 @@ export class CorridasService {
     return { restanteSeg, decorridoOfertaSeg, tempoAceiteSeg: cfg.tempoAceiteSeg };
   }
 
+  // F4-04 — a corrida já está com ESTE motorista (aceite anterior dele).
+  private jaAceitaPor(corrida: Pick<Corrida, 'status' | 'motoristaId'>, motoristaId: string): boolean {
+    return !!motoristaId && corrida.motoristaId === motoristaId && OCUPADO_STATUSES.includes(corrida.status);
+  }
+
   // BR-CORRIDA-EXP-001/002/003 — achado real da auditoria operacional: a
   // janela de expiração (tempoPadraoAceiteSeg, mesma configuração já usada
   // por getOfertaPendente pra esconder a oferta da tela do motorista) só era
@@ -1816,6 +1824,9 @@ export class CorridasService {
       if (motoristaJwt.tenantId !== corridaAtual.tenantId) {
         throw new ForbiddenException('Corrida de outra operação');
       }
+      // F4-04 — aceite idempotente: o retry do MESMO motorista (rede caiu
+      // depois do commit, toque duplo) recebe sucesso com a corrida, não 400.
+      if (this.jaAceitaPor(corridaAtual, motoristaId)) return this.findOne(id);
       // Só quem foi convocado pode aceitar (quando há lista de convocação).
       const convocados = corridaAtual.motoristasConvocados ?? [];
       if (convocados.length > 0 && !convocados.includes(motoristaId)) {
@@ -1830,6 +1841,8 @@ export class CorridasService {
     // tenant, inativo ou inexistente, gerando corrida inconsistente com
     // impacto no fechamento financeiro. O DRIVER já teve o motoristaId
     // resolvido do JWT acima; a Matriz usa os ids do corpo, aqui validados.
+    if (this.jaAceitaPor(corridaAtual, motoristaId)) return this.findOne(id);
+
     if (requester) {
       const motorista = await this.motoristasRepository.findOne({ where: { id: motoristaId } });
       if (!motorista) throw new NotFoundException('Motorista não encontrado');
@@ -1864,22 +1877,42 @@ export class CorridasService {
       throw new ConflictException({ code: 'OFFER_EXPIRED', message: 'Esta oferta de corrida expirou.' });
     }
 
-    const result = await this.corridasRepository.update(
-      { id, status: In([CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA]) } as any,
-      {
-        status: CorridaStatus.MOTORISTA_ACEITO, motoristaId, veiculoId, aceitoAt: new Date(),
-        // Card 02 — posição real do motorista no momento do aceite, quando o
-        // app já teve permissão de localização (best-effort: nunca bloqueia
-        // o aceite por falta dela).
-        aceitoLat: lat ?? null,
-        aceitoLng: lng ?? null,
-        confirmacaoMotoristaPendente: false,
-      },
-    );
+    // RN-054 — motorista ocupado (já em outra corrida de OCUPADO_STATUSES) não
+    // aceita. A checagem e o UPDATE condicional rodam na mesma transação sob
+    // um advisory lock POR MOTORISTA: dois aceites simultâneos do mesmo
+    // motorista em corridas diferentes se serializam e o segundo enxerga o
+    // primeiro já gravado (sem o lock, os dois passariam pela checagem).
+    // EST-02 — o aceite só parte de BUSCANDO_MOTORISTA: SOLICITADA (pré-
+    // despacho, aprovação operacional pendente) não pula direto para aceito.
+    const result = await this.corridasRepository.manager.transaction(async (manager) => {
+      await manager.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`aceite-motorista:${motoristaId}`]);
+      const repo = manager.getRepository(Corrida);
+      const emOutra = await repo.findOne({ where: { motoristaId, status: In(OCUPADO_STATUSES), id: Not(id) }, select: { id: true } });
+      if (emOutra) return { ocupado: true, affected: 0 };
+      const upd = await repo.update(
+        { id, status: CorridaStatus.BUSCANDO_MOTORISTA } as any,
+        {
+          status: CorridaStatus.MOTORISTA_ACEITO, motoristaId, veiculoId, aceitoAt: new Date(),
+          // Card 02 — posição real do motorista no momento do aceite, quando o
+          // app já teve permissão de localização (best-effort: nunca bloqueia
+          // o aceite por falta dela).
+          aceitoLat: lat ?? null,
+          aceitoLng: lng ?? null,
+          confirmacaoMotoristaPendente: false,
+        },
+      );
+      return { ocupado: false, affected: upd.affected ?? 0 };
+    });
 
+    if (result.ocupado) {
+      throw new ConflictException({ code: 'DRIVER_BUSY', message: 'Você já está em outra corrida — finalize-a antes de aceitar uma nova.' });
+    }
     if (!result.affected) {
       const corrida = await this.corridasRepository.findOne({ where: { id } });
       if (!corrida) throw new NotFoundException('Corrida não encontrada');
+      // F4-04 — a corrida foi aceita por ESTE motorista no meio (retry
+      // concorrente): sucesso idempotente, sem repetir os efeitos colaterais.
+      if (this.jaAceitaPor(corrida, motoristaId)) return this.findOne(id);
       throw new BadRequestException('Corrida não pode ser aceita no status atual — outro motorista já aceitou ou ela não está mais disponível');
     }
     const corrida = await this.findOne(id);
@@ -3105,10 +3138,17 @@ export class CorridasService {
     const motorista = await this.motoristasRepository.findOne({ where: { userId } });
     if (!motorista) return null;
 
+    // RN-054 — motorista em corrida (OCUPADO_STATUSES) não vê oferta nova,
+    // mesmo que tenha sido convocado antes de aceitar a atual.
+    const emCorrida = await this.corridasRepository.findOne({
+      where: { motoristaId: motorista.id, status: In(OCUPADO_STATUSES) }, select: { id: true },
+    });
+    if (emCorrida) return null;
+
     const corrida = await this.corridasRepository
       .createQueryBuilder('c')
       .where('c.tenant_id = :tenantId', { tenantId: motorista.tenantId })
-      .andWhere('c.status IN (:...status)', { status: [CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA] })
+      .andWhere('c.status IN (:...status)', { status: [CorridaStatus.BUSCANDO_MOTORISTA] })
       .andWhere('c.motoristas_convocados @> :convocado::jsonb', { convocado: JSON.stringify([motorista.id]) })
       .orderBy('c.created_at', 'ASC')
       .getOne();

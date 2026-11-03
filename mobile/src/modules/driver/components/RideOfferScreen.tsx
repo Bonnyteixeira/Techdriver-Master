@@ -326,6 +326,13 @@ export default function RideOfferScreen({ offer, onResolved, simulated = false }
         onResolvedRef.current('expired');
         return;
       }
+      // RN-054 — 409 DRIVER_BUSY: o servidor recusa aceite de quem já está
+      // em outra corrida (a oferta some na próxima consulta).
+      if (code === 'DRIVER_BUSY') {
+        setError('Você já está em outra corrida — finalize-a antes de aceitar uma nova.');
+        setSubmitting(null);
+        return;
+      }
       setError('Não foi possível aceitar — talvez outro motorista já tenha aceitado.');
       setSubmitting(null);
     }
