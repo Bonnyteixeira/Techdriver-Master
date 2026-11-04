@@ -62,6 +62,13 @@ export class CreateCorridaDto {
   @IsEnum(PagamentoMetodo)
   pagamentoMetodo?: PagamentoMetodo;
 
+  // F3-02 / TELA-16 — qual cartão salvo cobrar (passenger_card_tokens.id, do
+  // próprio passageiro — conferido no servidor). Ausente = cartão principal.
+  @ApiPropertyOptional({ description: 'Cartão escolhido (id de GET /passengers/me/cards). Ausente = principal.' })
+  @IsOptional()
+  @IsUUID()
+  cartaoId?: string;
+
   // Categoria real do serviço solicitado — sem isso, regras de Tarifa
   // Dinâmica com aplicação ESPECIFICAS (por categoria) não têm como ser
   // resolvidas no fechamento automático da corrida (ver DynamicFaresService.calcularAcrescimoTotal).

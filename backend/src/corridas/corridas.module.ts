@@ -12,6 +12,9 @@ import { CorridasAgendadasService } from './corridas-agendadas.service';
 import { CorridasAgendadasController } from './corridas-agendadas.controller';
 import { CorridasAgendadasSchedulerService } from './corridas-agendadas-scheduler.service';
 import { SettlementOutboxWorkerService } from './settlement-outbox-worker.service';
+import { PagamentosWorkerService } from './pagamentos-worker.service';
+import { IdempotencyKey } from '../payments/entities/idempotency-key.entity';
+import { PaymentProvidersModule } from '../payment-providers/payment-providers.module';
 import { CorridasAgendadasProcessor } from './corridas-agendadas.processor';
 import { DispatchFollowUpProcessor } from './dispatch-followup.processor';
 import { OcorrenciasService } from './ocorrencias.service';
@@ -46,7 +49,8 @@ import { StorageModule } from '../storage/storage.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Corrida, CorridaMensagem, Motorista, Passageiro, Veiculo, ServiceCategory, CustomService, CorridaAgendada, Ocorrencia, User, Rating, SecurityRiskArea, SettlementOutbox]),
+    TypeOrmModule.forFeature([Corrida, CorridaMensagem, Motorista, Passageiro, Veiculo, ServiceCategory, CustomService, CorridaAgendada, Ocorrencia, User, Rating, SecurityRiskArea, SettlementOutbox, IdempotencyKey]),
+    PaymentProvidersModule,
     PricingRulesModule,
     PricingEngineModule,
     BillingPlansModule,
@@ -74,7 +78,7 @@ import { StorageModule } from '../storage/storage.module';
   // devolvia 400 "uuid is expected"), deixando as duas listagens inacessíveis.
   // Falhava fechado (sem vazamento), mas as telas não carregavam.
   controllers: [CorridasAgendadasController, OcorrenciasController, CorridasController],
-  providers: [CorridasService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService, DispatchFollowUpProcessor, SettlementOutboxWorkerService],
+  providers: [CorridasService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService, DispatchFollowUpProcessor, SettlementOutboxWorkerService, PagamentosWorkerService],
   // CorridasAgendadasService exportado para a Central de Atendimento orquestrar
   // o fluxo "Nova Solicitação" (imediata ou agendada) num único endpoint.
   exports: [CorridasService, CorridasAgendadasService],

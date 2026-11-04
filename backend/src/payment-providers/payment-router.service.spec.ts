@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { PaymentRouterService } from './payment-router.service';
+import { NenhumGatewayConfiguradoError, PaymentRouterService } from './payment-router.service';
 import { PaymentRoutingRule, ContextoNegocio, MetodoPagamento } from './entities/payment-routing-rule.entity';
 import { TenantPaymentProvider } from './entities/tenant-payment-provider.entity';
 import { PaymentProviderRegistry } from './payment-provider.registry';
@@ -125,5 +125,85 @@ describe('PaymentRouterService', () => {
 
       expect(result).toHaveLength(1);
     });
+  });
+});
+
+describe('PaymentRouterService — Etapa 2 (CAP-01, CAP-13, MEN-02, RN-049)', () => {
+  let service: PaymentRouterService;
+  const capacidades = (over: Record<string, boolean> = {}) => ({
+    pix: true, boleto: true, tokenizacaoCliente: false, cartaoSalvo: false, preAutorizacao: false,
+    capturaParcial: false, estornoParcial: false, webhookAssinado: false, idempotencia: false, expiracaoPixMinutos: false, ...over,
+  });
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        PaymentRouterService,
+        { provide: getRepositoryToken(PaymentRoutingRule), useValue: mockRulesRepo },
+        { provide: getRepositoryToken(TenantPaymentProvider), useValue: mockProvidersRepo },
+        { provide: PaymentProviderRegistry, useValue: mockRegistry },
+      ],
+    }).compile();
+    service = module.get(PaymentRouterService);
+    jest.clearAllMocks();
+  });
+
+  it('CAP-13 — BOLETO em CORRIDA é recusado explicitamente (D3)', async () => {
+    await expect(service.resolveChain('t1', ContextoNegocio.CORRIDA, MetodoPagamento.BOLETO)).rejects.toThrow(/BOLETO não é aceito no contexto CORRIDA/);
+    expect(mockRulesRepo.findOne).not.toHaveBeenCalled();
+  });
+
+  it('CAP-13 — MENSALIDADE aceita BOLETO e PIX, recusa cartão', async () => {
+    mockRulesRepo.findOne.mockResolvedValue(null);
+    await expect(service.resolveChain('t1', ContextoNegocio.MENSALIDADE, MetodoPagamento.BOLETO)).resolves.toEqual([]);
+    await expect(service.resolveChain('t1', ContextoNegocio.MENSALIDADE, MetodoPagamento.PIX)).resolves.toEqual([]);
+    await expect(service.resolveChain('t1', ContextoNegocio.MENSALIDADE, MetodoPagamento.CARTAO_CREDITO)).rejects.toThrow(/não é aceito/);
+  });
+
+  it('MEN-02 — sem regra, resolverCadeiaObrigatoria lança "nenhum gateway configurado para <contexto>/<método>"', async () => {
+    mockRulesRepo.findOne.mockResolvedValue(null);
+    const err = await service.resolverCadeiaObrigatoria('t1', ContextoNegocio.CORRIDA, MetodoPagamento.PIX).catch((e) => e);
+    expect(err).toBeInstanceOf(NenhumGatewayConfiguradoError);
+    expect(err.message).toBe('Nenhum gateway configurado para CORRIDA/PIX.');
+  });
+
+  it('CAP-01 — pula gateway sem a capacidade e recusa explicitamente se nenhum tiver', async () => {
+    mockRulesRepo.findOne.mockResolvedValue({ id: 'r1', gatewayPrioridade1: 'tpp-1', gatewayPrioridade2: 'tpp-2', gatewayPrioridade3: null, gatewayPrioridade4: null });
+    mockProvidersRepo.find.mockResolvedValue([
+      { id: 'tpp-1', tenantId: 't1', fornecedor: 'ASAAS', status: 'ATIVO', ambiente: 'Produção', nome: 'A' },
+      { id: 'tpp-2', tenantId: 't1', fornecedor: 'STRIPE', status: 'ATIVO', ambiente: 'Produção', nome: 'S' },
+    ]);
+    mockRegistry.get.mockImplementation((code: string) => ({
+      code, capacidades: () => capacidades(code === 'STRIPE' ? { preAutorizacao: true, cartaoSalvo: true } : {}),
+    }));
+    const cadeia = await service.resolverCadeiaObrigatoria('t1', ContextoNegocio.CORRIDA, MetodoPagamento.CARTAO_CREDITO, 'preAutorizacao');
+    expect(cadeia.map((c) => c.adapter.code)).toEqual(['STRIPE']);
+
+    mockRegistry.get.mockImplementation((code: string) => ({ code, capacidades: () => capacidades() }));
+    await expect(service.resolverCadeiaObrigatoria('t1', ContextoNegocio.CORRIDA, MetodoPagamento.CARTAO_CREDITO, 'preAutorizacao'))
+      .rejects.toThrow(/nenhum gateway da cadeia \(ASAAS, STRIPE\) oferece "preAutorizacao"/);
+  });
+
+  it('RN-049 — em produção, gateway Sandbox/credencial de teste é pulado (salvo PAGAMENTOS_PERMITIR_SANDBOX)', async () => {
+    const env = { ...process.env };
+    process.env.NODE_ENV = 'production';
+    delete process.env.PAGAMENTOS_PERMITIR_SANDBOX;
+    try {
+      mockRulesRepo.findOne.mockResolvedValue({ id: 'r1', gatewayPrioridade1: 'tpp-1', gatewayPrioridade2: 'tpp-2', gatewayPrioridade3: 'tpp-3', gatewayPrioridade4: null });
+      mockProvidersRepo.find.mockResolvedValue([
+        { id: 'tpp-1', tenantId: 't1', fornecedor: 'STRIPE', status: 'ATIVO', ambiente: 'Sandbox', nome: 'sandbox' },
+        { id: 'tpp-2', tenantId: 't1', fornecedor: 'STRIPE', status: 'ATIVO', ambiente: 'Produção', secretKey: 'sk_test_123', nome: 'chave de teste' },
+        { id: 'tpp-3', tenantId: 't1', fornecedor: 'STRIPE', status: 'ATIVO', ambiente: 'Produção', secretKey: 'sk_live_123', nome: 'real' },
+      ]);
+      mockRegistry.get.mockReturnValue({ code: 'STRIPE', capacidades: () => capacidades() });
+      const cadeia = await service.resolveChain('t1', ContextoNegocio.CORRIDA, MetodoPagamento.PIX);
+      expect(cadeia.map((c) => c.tenantPaymentProvider.id)).toEqual(['tpp-3']);
+
+      process.env.PAGAMENTOS_PERMITIR_SANDBOX = 'true';
+      const homolog = await service.resolveChain('t1', ContextoNegocio.CORRIDA, MetodoPagamento.PIX);
+      expect(homolog).toHaveLength(3);
+    } finally {
+      process.env = env;
+    }
   });
 });

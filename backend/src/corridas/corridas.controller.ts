@@ -1,6 +1,6 @@
 import {
   Controller, Get, Post, Patch, Body, Param, Query,
-  UseGuards, ParseUUIDPipe, ParseIntPipe, ParseEnumPipe, BadRequestException,
+  UseGuards, ParseUUIDPipe, ParseIntPipe, ParseEnumPipe, BadRequestException, Headers,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -22,6 +22,16 @@ import { CorridaMensagemTexto } from './entities/corrida-mensagem.entity';
 import { PaymentsService } from '../payments/payments.service';
 import { assertValidTenantIdParam } from '../common/utils/tenant-scope.util';
 import { HeatmapService } from '../heatmap/heatmap.service';
+
+// F3-13 — nova tentativa de pagamento na MESMA corrida (outro cartão ou Pix).
+class NovaTentativaPagamentoDto {
+  @ApiProperty({ enum: [PagamentoMetodo.CARTAO_CREDITO, PagamentoMetodo.CARTAO_DEBITO, PagamentoMetodo.PIX] })
+  @IsEnum(PagamentoMetodo)
+  metodo: PagamentoMetodo;
+
+  @ApiPropertyOptional() @IsOptional() @IsUUID()
+  cartaoId?: string;
+}
 
 class AceitarCorridaDto {
   @ApiProperty() @IsUUID() motoristaId: string;
@@ -433,6 +443,36 @@ export class CorridasController {
     return { success: true, data };
   }
 
+  // TELA-18/19/20 · F3-16 — status real do pagamento da própria corrida
+  // (Pix com QR/copia-e-cola e validade do servidor, recusa com motivo).
+  @Get(':id/pagamento')
+  @Roles(Role.PASSENGER)
+  @ApiOperation({ summary: 'Pagamento da corrida (passageiro dono)' })
+  async pagamento(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.corrService.getPagamentoComoPassageiro(id, user.sub);
+    return { success: true, data };
+  }
+
+  @Post(':id/pagamento/nova-tentativa')
+  @Roles(Role.PASSENGER)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @ApiOperation({ summary: 'Nova tentativa de pagamento na mesma corrida após recusa (F3-13)' })
+  async novaTentativaPagamento(
+    @Param('id', ParseUUIDPipe) id: string, @Body() dto: NovaTentativaPagamentoDto, @CurrentUser() user: RequestingUser & { sub: string },
+  ) {
+    const data = await this.corrService.novaTentativaPagamento(id, user.sub, dto.metodo, dto.cartaoId ?? null);
+    return { success: true, data };
+  }
+
+  @Post(':id/pagamento/pix/reemitir')
+  @Roles(Role.PASSENGER)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @ApiOperation({ summary: 'Gerar novo Pix da corrida depois do vencimento (CAP-11)' })
+  async reemitirPix(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.corrService.reemitirPixComoPassageiro(id, user.sub);
+    return { success: true, data };
+  }
+
   @Get(':id')
   @AllowAnyAuthenticated() // DRIVER/PASSENGER só a própria corrida (branch por role no service); admin travado no tenant
   @ApiOperation({ summary: 'Buscar corrida por ID' })
@@ -492,13 +532,22 @@ export class CorridasController {
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.PASSENGER)
   @Throttle({ default: { limit: 20, ttl: 60000 } })
   @ApiOperation({ summary: 'Solicitar corrida' })
-  async create(@Body() dto: CreateCorridaDto, @CurrentUser() user: RequestingUser & { sub: string }) {
-    const data = await this.corrService.create(dto, user);
-    // Pix — o app precisa do QR/payload pra mostrar a cobrança e aguardar
-    // confirmação; os outros métodos não têm nada aqui (Cartão já veio
-    // aprovado/recusado, Dinheiro/Carteira nunca criam Payment).
-    const payment = dto.pagamentoMetodo === PagamentoMetodo.PIX ? await this.paymentsService.findByRideId(data.id) : null;
-    const pagamento = payment ? { status: payment.status, pixQrCode: payment.pixQrCode ?? null, pixPayload: payment.pixPayload ?? null } : null;
+  async create(
+    @Body() dto: CreateCorridaDto,
+    @CurrentUser() user: RequestingUser & { sub: string },
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ) {
+    // RN-051 / T-04 — a chave do app (uuid por tentativa de solicitar) faz o
+    // retry depois de uma queda de rede devolver a MESMA corrida.
+    const chave = idempotencyKey?.trim();
+    if (chave && !/^[A-Za-z0-9_.:-]{8,200}$/.test(chave)) throw new BadRequestException('Idempotency-Key inválida');
+    const data = await this.corrService.create(dto, user, chave || undefined);
+    // Cartão: resultado real da pré-autorização (GARANTIDO → busca; RECUSADO →
+    // tela de falha com nova tentativa na mesma corrida). Pix é pós-pago (D3):
+    // nada a pagar agora — o QR chega no fim da corrida.
+    const payment = dto.pagamentoMetodo === PagamentoMetodo.CARTAO_CREDITO || dto.pagamentoMetodo === PagamentoMetodo.CARTAO_DEBITO
+      ? await this.paymentsService.findByRideId(data.id) : null;
+    const pagamento = payment ? { status: payment.status, motivoRecusa: payment.status === 'RECUSADO' ? payment.ultimoErro : null } : null;
     return { success: true, message: 'Corrida solicitada com sucesso', data, pagamento };
   }
 

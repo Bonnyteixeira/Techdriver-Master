@@ -37,6 +37,8 @@ export interface Gateway {
   // Só a Efí exige — certificado mTLS (.p12 em base64) e a chave Pix da conta.
   certificado?: string | null;
   chavePix?: string | null;
+  // P0-07 / CAP-14 — validade (min) do Pix gerado por este gateway; null = padrão do servidor (15).
+  pixExpiracaoMinutos?: number | null;
 }
 
 function mapGateway(raw: any): Gateway {
@@ -46,6 +48,7 @@ function mapGateway(raw: any): Gateway {
     urlCallback: raw.urlCallback, descricao: raw.descricao, servicos: raw.servicos ?? [], status: raw.status,
     ultimoTeste: raw.ultimoTeste, criadoEm: raw.createdAt,
     certificado: raw.certificado ?? null, chavePix: raw.chavePix ?? null,
+    pixExpiracaoMinutos: raw.pixExpiracaoMinutos ?? null,
   };
 }
 

@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsIn, IsArray } from 'class-validator';
+import { IsString, IsOptional, IsIn, IsArray, IsInt, Min, Max } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateTenantPaymentProviderDto {
@@ -44,6 +44,15 @@ export class CreateTenantPaymentProviderDto {
   @IsOptional()
   @IsString()
   chavePix?: string;
+
+  // P0-07 / CAP-14 — validade do Pix (minutos) gerado por este gateway. Null/
+  // ausente = padrão do servidor (15 min). CHECK 5–1440 também no banco.
+  @ApiPropertyOptional({ description: 'Validade do Pix em minutos (5 a 1440). Vazio = 15 min.' })
+  @IsOptional()
+  @IsInt()
+  @Min(5)
+  @Max(1440)
+  pixExpiracaoMinutos?: number | null;
 
   @ApiPropertyOptional()
   @IsOptional()

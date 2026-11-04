@@ -115,7 +115,7 @@ describe('EfiAdapter', () => {
 
   describe('processWebhook', () => {
     it('webhook de Pix só notifica recebimento confirmado — sempre APROVADO', () => {
-      expect(adapter.processWebhook({ pix: [{ txid: 'txid123', valor: '100.00', endToEndId: 'E1' }] })).toEqual({ externalId: 'txid123', status: 'APROVADO' });
+      expect(adapter.processWebhook({ pix: [{ txid: 'txid123', valor: '100.00', endToEndId: 'E1' }] })).toEqual({ externalId: 'txid123', status: 'APROVADO', eventId: 'E1' });
     });
     it('retorna null quando não há pix[]', () => {
       expect(adapter.processWebhook({})).toBeNull();

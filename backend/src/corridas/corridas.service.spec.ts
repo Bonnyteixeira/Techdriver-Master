@@ -15,6 +15,7 @@ import { Veiculo } from '../veiculos/entities/veiculo.entity';
 import { ServiceCategory } from '../service-categories/entities/service-category.entity';
 import { CustomService } from '../custom-services/entities/custom-service.entity';
 import { SettlementOutbox } from './entities/settlement-outbox.entity';
+import { IdempotencyKey } from '../payments/entities/idempotency-key.entity';
 import { EmailService } from '../email/email.service';
 import { PricingRulesService } from '../pricing-rules/pricing-rules.service';
 import { CategoryPricingEngine } from '../pricing-engine/category-pricing.engine';
@@ -103,6 +104,7 @@ const mockCorridaTxFindOne = jest.fn().mockResolvedValue(null);
 // transação (Corrida + SettlementOutbox). Default "feliz": cria/salva um
 // evento de outbox com id fixo, pra nenhum teste pré-existente de finalizar()
 // (que não faz asserção sobre o outbox) quebrar por causa de um `undefined`.
+const mockIdempotencyKeysRepo = { findOne: jest.fn().mockResolvedValue(null), save: jest.fn(), create: jest.fn((v: any) => v) };
 const mockSettlementOutboxRepo = {
   create: jest.fn((v: any) => v),
   save: jest.fn(async (v: any) => ({ id: 'outbox-1', ...v })),
@@ -246,6 +248,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         { provide: getRepositoryToken(Rating), useValue: mockRatingsRepo },
         { provide: getRepositoryToken(SecurityRiskArea), useValue: mockRiskAreaRepo },
         { provide: getRepositoryToken(SettlementOutbox), useValue: mockSettlementOutboxRepo },
+        { provide: getRepositoryToken(IdempotencyKey), useValue: mockIdempotencyKeysRepo },
         { provide: AuditLogsService, useValue: mockAuditLogsService },
         { provide: EmailService, useValue: mockEmailService },
         { provide: PricingRulesService, useValue: mockPricingService },

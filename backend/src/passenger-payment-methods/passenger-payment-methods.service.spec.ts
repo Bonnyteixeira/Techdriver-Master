@@ -1,13 +1,15 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, ValidationPipe } from '@nestjs/common';
 import { PassengerPaymentMethodsService } from './passenger-payment-methods.service';
 import { PagamentoMetodo } from '../corridas/entities/corrida.entity';
 import { PassengerPixKey } from '../security/entities/passenger-pix-key.entity';
 import { PassengerCardToken, PassengerCardTipo } from '../security/entities/passenger-card-token.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
-import { TenantPaymentProvider } from '../payment-providers/entities/tenant-payment-provider.entity';
-import { AsaasAdapter } from '../payment-providers/adapters/asaas.adapter';
+import { PaymentRouterService } from '../payment-providers/payment-router.service';
+import { MetodosCorridaService } from '../payment-providers/metodos-corrida.service';
+import { CapacidadeAusenteError } from '../payment-providers/interfaces/payment-provider.interface';
+import { ConfirmarCartaoDto } from './dto/confirmar-cartao.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { SiemService } from '../siem/siem.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -15,8 +17,8 @@ import { NotificationsService } from '../notifications/notifications.service';
 const mockPixRepo = { find: jest.fn(), findOne: jest.fn(), create: jest.fn(), save: jest.fn(), update: jest.fn(), delete: jest.fn(), count: jest.fn(), manager: { transaction: jest.fn() } };
 const mockCardRepo = { find: jest.fn(), findOne: jest.fn(), create: jest.fn(), save: jest.fn(), update: jest.fn(), delete: jest.fn(), count: jest.fn(), manager: { transaction: jest.fn() } };
 const mockPassageirosRepo = { findOne: jest.fn(), update: jest.fn() };
-const mockProvidersRepo = { findOne: jest.fn() };
-const mockAsaasAdapter = { tokenizeCard: jest.fn() };
+const mockRouter = { resolverCadeiaObrigatoria: jest.fn(), candidatoPorProviderId: jest.fn() };
+const mockMetodosCorrida = { configuracao: jest.fn() };
 const mockAuditLogsService = { log: jest.fn() };
 const mockSiemService = { emit: jest.fn() };
 const mockNotificationsService = { create: jest.fn() };
@@ -33,8 +35,8 @@ describe('PassengerPaymentMethodsService', () => {
         { provide: getRepositoryToken(PassengerPixKey), useValue: mockPixRepo },
         { provide: getRepositoryToken(PassengerCardToken), useValue: mockCardRepo },
         { provide: getRepositoryToken(Passageiro), useValue: mockPassageirosRepo },
-        { provide: getRepositoryToken(TenantPaymentProvider), useValue: mockProvidersRepo },
-        { provide: AsaasAdapter, useValue: mockAsaasAdapter },
+        { provide: PaymentRouterService, useValue: mockRouter },
+        { provide: MetodosCorridaService, useValue: mockMetodosCorrida },
         { provide: AuditLogsService, useValue: mockAuditLogsService },
         { provide: SiemService, useValue: mockSiemService },
         { provide: NotificationsService, useValue: mockNotificationsService },
@@ -53,76 +55,85 @@ describe('PassengerPaymentMethodsService', () => {
     await expect(service.listPixKeys('user-x')).rejects.toThrow(ForbiddenException);
   });
 
-  describe('tokenizeCard — resolução do gateway', () => {
-    const cardDto = { holderName: 'MARIA S', number: '4111111111111111', expiryMonth: '12', expiryYear: '2030', ccv: '123', holderDocument: '52998224725', tipo: PassengerCardTipo.CREDITO };
+  describe('cartão pelo Motor de Roteamento (P0-01 / CAP-03)', () => {
+    const adapterStripe = {
+      code: 'STRIPE',
+      prepararCadastroCartao: jest.fn(),
+      confirmarCadastroCartao: jest.fn(),
+      removerCartao: jest.fn(),
+    };
+    const gateway = { tenantPaymentProvider: { id: 'tpp-stripe', tenantId: 'tenant-A' }, adapter: adapterStripe, credentials: { ambiente: 'Sandbox', publicKey: 'pk_test_x' } };
+    const cartaoGateway = { clienteExternoId: 'cus_1', tokenCartao: 'pm_1', bandeira: 'visa', ultimos4: '4242', expMes: 12, expAno: 2030, funcao: 'credit', titular: 'MARIA S', externalReference: 'passageiro-1' };
 
-    it('lança BadRequestException quando não há gateway ASAAS configurado (nem por tenant, nem global) — nunca finge sucesso', async () => {
-      mockProvidersRepo.findOne.mockResolvedValue(null);
-      await expect(service.tokenizeCard('user-1', cardDto)).rejects.toThrow(BadRequestException);
-      expect(mockAsaasAdapter.tokenizeCard).not.toHaveBeenCalled();
+    beforeEach(() => {
+      mockRouter.resolverCadeiaObrigatoria.mockResolvedValue([gateway]);
+      adapterStripe.prepararCadastroCartao.mockResolvedValue({ clienteExternoId: 'cus_1', setupId: 'seti_1', clientSecret: 'seti_1_secret', chavePublica: 'pk_test_x' });
+      adapterStripe.confirmarCadastroCartao.mockResolvedValue(cartaoGateway);
     });
 
-    it('prioriza o gateway ASAAS do próprio tenant sobre o default global', async () => {
-      const providerTenant = { id: 'provider-tenant', tenantId: 'tenant-A', fornecedor: 'ASAAS', status: 'ATIVO', ambiente: 'Sandbox' };
-      mockProvidersRepo.findOne.mockResolvedValueOnce(providerTenant); // 1ª busca: escopada ao tenant, já encontra
+    it('resolve o gateway pela regra CORRIDA/CARTAO_CREDITO exigindo tokenização no aparelho — nunca um Asaas fixo', async () => {
       mockCardRepo.findOne.mockResolvedValue(null);
-      mockAsaasAdapter.tokenizeCard.mockResolvedValue({ customerId: 'cus_1', creditCardToken: 'tok_1', creditCardNumber: '**** 1111', creditCardBrand: 'VISA' });
-      mockCardRepo.save.mockResolvedValue({ id: 'card-1', tenantPaymentProviderId: 'provider-tenant', gatewayToken: 'tok_1', brand: 'VISA', last4: '1111' });
-
-      await service.tokenizeCard('user-1', cardDto);
-
-      expect(mockProvidersRepo.findOne).toHaveBeenCalledTimes(1);
-      expect(mockCardRepo.save).toHaveBeenCalledWith(expect.objectContaining({ tenantPaymentProviderId: 'provider-tenant' }));
+      const r = await service.prepararCadastroCartao('user-1');
+      expect(mockRouter.resolverCadeiaObrigatoria).toHaveBeenCalledWith('tenant-A', 'CORRIDA', 'CARTAO_CREDITO', 'tokenizacaoCliente');
+      expect(r).toEqual({ provider: 'STRIPE', tenantPaymentProviderId: 'tpp-stripe', chavePublica: 'pk_test_x', clientSecret: 'seti_1_secret', setupId: 'seti_1' });
     });
 
-    it('cai pro gateway ASAAS global (tenantId NULL) quando a franquia não tem o próprio', async () => {
-      const providerGlobal = { id: 'provider-global', tenantId: null, fornecedor: 'ASAAS', status: 'ATIVO', ambiente: 'Sandbox' };
-      mockProvidersRepo.findOne
-        .mockResolvedValueOnce(null) // busca escopada ao tenant não encontra
-        .mockResolvedValueOnce(providerGlobal); // fallback global encontra
-      mockCardRepo.findOne.mockResolvedValue(null);
-      mockAsaasAdapter.tokenizeCard.mockResolvedValue({ customerId: 'cus_1', creditCardToken: 'tok_1', creditCardNumber: '**** 1111', creditCardBrand: 'VISA' });
-      mockCardRepo.save.mockResolvedValue({ id: 'card-1' });
-
-      await service.tokenizeCard('user-1', cardDto);
-
-      expect(mockProvidersRepo.findOne).toHaveBeenCalledTimes(2);
+    it('sem regra/gateway capaz propaga o erro explícito do roteador (nunca finge sucesso)', async () => {
+      mockRouter.resolverCadeiaObrigatoria.mockRejectedValue(new BadRequestException('Nenhum gateway configurado para CORRIDA/CARTAO_CREDITO.'));
+      await expect(service.prepararCadastroCartao('user-1')).rejects.toThrow('Nenhum gateway configurado');
+      expect(adapterStripe.prepararCadastroCartao).not.toHaveBeenCalled();
     });
 
-    it('reaproveita o gatewayCustomerId de um cartão anterior no mesmo provedor, sem criar customer novo', async () => {
-      const provider = { id: 'provider-1', tenantId: 'tenant-A', fornecedor: 'ASAAS', status: 'ATIVO', ambiente: 'Sandbox' };
-      mockProvidersRepo.findOne.mockResolvedValue(provider);
+    it('reaproveita o Customer de um cartão anterior no mesmo gateway', async () => {
       mockCardRepo.findOne.mockResolvedValue({ gatewayCustomerId: 'cus_existente' });
-      mockAsaasAdapter.tokenizeCard.mockResolvedValue({ customerId: 'cus_existente', creditCardToken: 'tok_2', creditCardNumber: '**** 1111', creditCardBrand: 'VISA' });
-      mockCardRepo.save.mockResolvedValue({ id: 'card-2' });
-
-      await service.tokenizeCard('user-1', cardDto);
-
-      expect(mockAsaasAdapter.tokenizeCard).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ customerId: 'cus_existente' }));
+      await service.prepararCadastroCartao('user-1');
+      expect(adapterStripe.prepararCadastroCartao).toHaveBeenCalledWith(gateway.credentials, expect.objectContaining({ clienteExternoId: 'cus_existente', externalReference: 'passageiro-1' }));
     });
 
-    it('nunca devolve gatewayToken na resposta — só o service interno de cobrança lê essa coluna', async () => {
-      const provider = { id: 'provider-1', tenantId: 'tenant-A', fornecedor: 'ASAAS', status: 'ATIVO', ambiente: 'Sandbox' };
-      mockProvidersRepo.findOne.mockResolvedValue(provider);
+    it('confirma o SetupIntent e grava só token/bandeira/últimos 4 — nunca devolve o token', async () => {
       mockCardRepo.findOne.mockResolvedValue(null);
-      mockAsaasAdapter.tokenizeCard.mockResolvedValue({ customerId: 'cus_1', creditCardToken: 'segredo-nao-pode-vazar', creditCardNumber: '**** 1111', creditCardBrand: 'VISA' });
-      mockCardRepo.save.mockResolvedValue({ id: 'card-1', gatewayToken: 'segredo-nao-pode-vazar', brand: 'VISA', last4: '1111' });
-
-      const result = await service.tokenizeCard('user-1', cardDto);
-
-      expect(result).not.toHaveProperty('gatewayToken');
+      mockCardRepo.save.mockImplementation(async (v: any) => ({ id: 'card-1', ...v }));
+      const r = await service.confirmarCadastroCartao('user-1', { setupId: 'seti_1' });
+      expect(mockCardRepo.save).toHaveBeenCalledWith(expect.objectContaining({
+        tenantPaymentProviderId: 'tpp-stripe', gatewayCustomerId: 'cus_1', gatewayToken: 'pm_1', brand: 'visa', last4: '4242', tipo: PassengerCardTipo.CREDITO, isPrincipal: true,
+      }));
+      expect(r).not.toHaveProperty('gatewayToken');
     });
 
-    it('persiste o tipo (crédito/débito) escolhido no cadastro', async () => {
-      const provider = { id: 'provider-1', tenantId: 'tenant-A', fornecedor: 'ASAAS', status: 'ATIVO', ambiente: 'Sandbox' };
-      mockProvidersRepo.findOne.mockResolvedValue(provider);
+    it('recusa SetupIntent criado para OUTRO passageiro (anti-IDOR)', async () => {
+      adapterStripe.confirmarCadastroCartao.mockResolvedValue({ ...cartaoGateway, externalReference: 'passageiro-outro' });
+      await expect(service.confirmarCadastroCartao('user-1', { setupId: 'seti_x' })).rejects.toThrow(ForbiddenException);
+      expect(mockCardRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('F3-05 — crédito × débito vem do emissor (funding), não da escolha do app', async () => {
+      adapterStripe.confirmarCadastroCartao.mockResolvedValue({ ...cartaoGateway, funcao: 'debit' });
       mockCardRepo.findOne.mockResolvedValue(null);
-      mockAsaasAdapter.tokenizeCard.mockResolvedValue({ customerId: 'cus_1', creditCardToken: 'tok_1', creditCardNumber: '**** 1111', creditCardBrand: 'VISA' });
-      mockCardRepo.save.mockResolvedValue({ id: 'card-1' });
-
-      await service.tokenizeCard('user-1', { ...cardDto, tipo: PassengerCardTipo.DEBITO });
-
+      mockCardRepo.save.mockImplementation(async (v: any) => ({ id: 'card-1', ...v }));
+      await service.confirmarCadastroCartao('user-1', { setupId: 'seti_1', tipo: PassengerCardTipo.CREDITO });
       expect(mockCardRepo.save).toHaveBeenCalledWith(expect.objectContaining({ tipo: PassengerCardTipo.DEBITO }));
+    });
+
+    it('adapter sem a capacidade de cadastro → CapacidadeAusenteError (CAP-01)', async () => {
+      mockRouter.resolverCadeiaObrigatoria.mockResolvedValue([{ ...gateway, adapter: { code: 'ASAAS' } }]);
+      await expect(service.prepararCadastroCartao('user-1')).rejects.toThrow(CapacidadeAusenteError);
+    });
+
+    it('excluir o cartão também o desanexa no gateway que o cadastrou', async () => {
+      mockCardRepo.findOne.mockResolvedValueOnce({ id: 'card-1', passengerId: 'passageiro-1', tenantPaymentProviderId: 'tpp-stripe', gatewayToken: 'pm_1', isPrincipal: false });
+      mockRouter.candidatoPorProviderId.mockResolvedValue(gateway);
+      adapterStripe.removerCartao.mockResolvedValue(undefined);
+      await service.deleteCard('user-1', 'card-1');
+      expect(adapterStripe.removerCartao).toHaveBeenCalledWith(gateway.credentials, 'pm_1');
+    });
+  });
+
+  describe('PCI — o DTO de confirmação recusa PAN/CVV', () => {
+    it('ConfirmarCartaoDto com number/ccv é rejeitado pela whitelist global', async () => {
+      const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true });
+      await expect(pipe.transform({ setupId: 'seti_1', number: '4111111111111111', ccv: '123' }, { type: 'body', metatype: ConfirmarCartaoDto }))
+        .rejects.toBeInstanceOf(BadRequestException);
+      await expect(pipe.transform({ setupId: 'seti_1' }, { type: 'body', metatype: ConfirmarCartaoDto })).resolves.toBeDefined();
     });
   });
 

@@ -3,7 +3,7 @@ import { TenantReadinessService } from '../tenants/tenant-readiness.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
-import { Brackets, In, Repository, SelectQueryBuilder } from 'typeorm';
+import { Brackets, In, LessThanOrEqual, Repository, SelectQueryBuilder } from 'typeorm';
 import { DISPATCH_FOLLOWUP_QUEUE } from '../queue/queue.module';
 import { Corrida, CorridaStatus, CancelamentoMotivo, PagamentoMetodo, PagamentoStatus } from './entities/corrida.entity';
 import { CorridaMensagem, CorridaMensagemTexto, CORRIDA_MENSAGEM_LABEL } from './entities/corrida-mensagem.entity';
@@ -45,8 +45,10 @@ import { TransactionType } from '../wallets/entities/wallet-transaction.entity';
 import { OperationalRulesService } from '../operational-rules/operational-rules.service';
 import { SettingsService } from '../settings/settings.service';
 import { MotoristasService } from '../motoristas/motoristas.service';
-import { PaymentsService } from '../payments/payments.service';
-import { PaymentMethod as GatewayPaymentMethod, PaymentStatus as GatewayPaymentStatus } from '../payments/entities/payment.entity';
+import { EfeitoPagamento, PaymentsService, SituacaoCobrancaCorrida } from '../payments/payments.service';
+import { IdempotencyKey } from '../payments/entities/idempotency-key.entity';
+import { MetodosCorridaService } from '../payment-providers/metodos-corrida.service';
+import { PaymentMethod as GatewayPaymentMethod, PaymentStatus as GatewayPaymentStatus, ReferenciaPagamento } from '../payments/entities/payment.entity';
 import { MarketingService } from '../marketing/marketing.service';
 import { Rating, RatingTarget } from '../ratings/entities/rating.entity';
 import { CuponsService } from '../cupons/cupons.service';
@@ -94,6 +96,7 @@ const CANCELAMENTO_MOTIVO_LABEL: Record<CancelamentoMotivo, string> = {
   [CancelamentoMotivo.PASSAGEIRO_AUSENTE]: 'Passageiro ausente',
   [CancelamentoMotivo.FRANQUIA_SUSPENSA]: 'Franquia suspensa/bloqueada',
   [CancelamentoMotivo.REJEITADA_OPERACIONALMENTE]: 'Aprovação operacional rejeitada',
+  [CancelamentoMotivo.PAGAMENTO_RECUSADO]: 'Pagamento recusado',
 };
 
 // Missão Enterprise Gold Final (achado M) — anexos de Serviços Personalizados
@@ -214,6 +217,12 @@ const OCUPADO_STATUSES = [
 // TD-M16: um passageiro só pode ter UMA corrida em curso por vez. Estes são os
 // status não-terminais — se o passageiro já tem uma corrida em qualquer um
 // deles, uma nova solicitação é recusada (409).
+// RN-051 / T-04 — escopo da Idempotency-Key de POST /corridas.
+export const IDEMPOTENCIA_CRIAR_CORRIDA = 'CORRIDA_CREATE';
+// F3-13 — prazo para o passageiro tentar outro cartão/Pix depois de uma recusa;
+// passado, a corrida é cancelada (PAGAMENTO_RECUSADO) pelo worker de pagamentos.
+export const PAGAMENTO_RECUSADO_JANELA_MIN = 10;
+
 const STATUS_ATIVOS_PASSAGEIRO = [
   CorridaStatus.SOLICITADA,
   CorridaStatus.BUSCANDO_MOTORISTA,
@@ -250,6 +259,8 @@ export class CorridasService {
     private readonly riskAreaRepository: Repository<SecurityRiskArea>,
     @InjectRepository(SettlementOutbox)
     private readonly settlementOutboxRepository: Repository<SettlementOutbox>,
+    @InjectRepository(IdempotencyKey)
+    private readonly idempotencyKeysRepository: Repository<IdempotencyKey>,
     private readonly auditLogsService: AuditLogsService,
     private readonly emailService: EmailService,
     private readonly pricingRulesService: PricingRulesService,
@@ -276,6 +287,8 @@ export class CorridasService {
     // RN-036 — opcional só para os testes que montam o service sem ele; no app
     // o TenantsModule é global e sempre o fornece.
     @Optional() private readonly tenantReadiness?: TenantReadinessService,
+    // RN-045 — opcional pelo mesmo motivo (testes antigos montam sem ele).
+    @Optional() private readonly metodosCorrida?: MetodosCorridaService,
   ) {}
 
   // Estados 02 e 05 — lê CORRIDAS_CONFIG do tenant de uma vez só (mesma
@@ -1022,7 +1035,7 @@ export class CorridasService {
   // (WebhooksService → iniciarDespachoSeAprovado). Pagamento recusado/saldo
   // insuficiente cancela a corrida recém-criada em vez de deixá-la solta,
   // nunca despachada, pra sempre.
-  async create(dto: CreateCorridaDto, requester?: RequestingUser & { sub?: string }): Promise<Corrida> {
+  async create(dto: CreateCorridaDto, requester?: RequestingUser & { sub?: string }, idempotencyKey?: string): Promise<Corrida> {
     // CAT-03 — nunca confiar em tenantId/passageiroId do corpo.
     //  • PASSENGER: cria só a PRÓPRIA corrida, no PRÓPRIO tenant (corpo ignorado).
     //  • TENANT_ADMIN/MANAGER (atendimento): trava no próprio tenant.
@@ -1060,6 +1073,37 @@ export class CorridasService {
     // olhava nem tenant.status.
     if (requester && tenantId && this.tenantReadiness) {
       await this.tenantReadiness.assertPronto(tenantId, 'PASSAGEIRO');
+    }
+
+    // RN-051 / T-04 — retry do app com a mesma Idempotency-Key (rede caiu
+    // depois do servidor gravar) devolve a MESMA corrida, sem cobrar de novo.
+    if (idempotencyKey && requester?.sub) {
+      const anterior = await this.idempotencyKeysRepository.findOne({
+        where: { userId: requester.sub, escopo: IDEMPOTENCIA_CRIAR_CORRIDA, chave: idempotencyKey },
+      });
+      if (anterior?.recursoId) return this.findOne(anterior.recursoId);
+    }
+
+    if (requester && tenantId && dto.pagamentoMetodo) {
+      const passageiroPagador = passageiroId ? await this.passageirosRepository.findOne({ where: { id: passageiroId } }) : null;
+      // RN-045 — método liberado pela franquia (`enabledPaymentMethods`),
+      // dinheiro só com "aceito pagar em dinheiro" e cartão/Pix só com regra de
+      // roteamento ativa e gateway capaz (a mesma fonte do GET payment-config).
+      if (this.metodosCorrida) {
+        await this.metodosCorrida.assertMetodoDisponivel(tenantId, dto.pagamentoMetodo, passageiroPagador ?? undefined);
+      }
+      // CAP-11 / RN-079 — Pix pós-pago de corrida anterior ainda não pago
+      // bloqueia nova solicitação até ser quitado (o app leva à tela do Pix).
+      if (passageiroId) {
+        const pendente = await this.paymentsService.pixPendenteDoPassageiro(passageiroId);
+        if (pendente) {
+          throw new ConflictException({
+            code: 'PIX_PENDENTE',
+            message: `Você tem um Pix de R$ ${Number(pendente.amount).toFixed(2).replace('.', ',')} de uma corrida anterior em aberto. Pague para solicitar outra corrida.`,
+            corridaId: pendente.rideId,
+          });
+        }
+      }
     }
 
     // CAT-03 — a categoria precisa existir, pertencer ao tenant da corrida e
@@ -1174,9 +1218,21 @@ export class CorridasService {
     // Serializa requisições paralelas travando a linha do passageiro
     // (SELECT ... FOR UPDATE) antes de checar e inserir — sem depender de um
     // índice único parcial (nenhuma migration).
+    let repetida = false;
     const saved = await this.corridasRepository.manager.transaction(async (manager) => {
       if (passageiroId) {
         await manager.getRepository(Passageiro).findOne({ where: { id: passageiroId }, lock: { mode: 'pessimistic_write' } });
+        // T-04 — requisição concorrente com a mesma chave esperou o lock acima:
+        // a primeira já gravou a corrida, esta devolve a mesma.
+        if (idempotencyKey && requester?.sub) {
+          const anterior = await manager.getRepository(IdempotencyKey).findOne({
+            where: { userId: requester.sub, escopo: IDEMPOTENCIA_CRIAR_CORRIDA, chave: idempotencyKey },
+          });
+          if (anterior?.recursoId) {
+            repetida = true;
+            return manager.getRepository(Corrida).findOneOrFail({ where: { id: anterior.recursoId } });
+          }
+        }
         const jaAtiva = await manager.getRepository(Corrida).findOne({
           where: { passageiroId, status: In(STATUS_ATIVOS_PASSAGEIRO) },
           select: { id: true, status: true },
@@ -1209,8 +1265,17 @@ export class CorridasService {
         confirmacaoPassageiroPendente: precisaConfirmacaoPassageiro,
         aprovacaoOperacionalStatus: precisaAprovacaoOperacional ? 'PENDENTE' : 'NAO_REQUERIDA',
       });
-      return manager.getRepository(Corrida).save(corrida);
+      const salva = await manager.getRepository(Corrida).save(corrida);
+      // T-04 — chave gravada na MESMA transação da corrida (o lock do
+      // passageiro acima serializa requisições concorrentes com a mesma chave).
+      if (idempotencyKey && requester?.sub) {
+        await manager.getRepository(IdempotencyKey).save(manager.getRepository(IdempotencyKey).create({
+          tenantId: salva.tenantId, userId: requester.sub, escopo: IDEMPOTENCIA_CRIAR_CORRIDA, chave: idempotencyKey, recursoId: salva.id,
+        }));
+      }
+      return salva;
     });
+    if (repetida) return this.findOne(saved.id);
 
     // GATE FINAL (Zero Ressalvas) — avisarPassageiro produz efeito real assim
     // que o titular do alerta (o passageiro) é conhecido — não espera o
@@ -1244,34 +1309,39 @@ export class CorridasService {
           // da vítima, sem liberação no cancelamento (fundos presos). O
           // expectedTenantId reforça no WalletsService: a carteira precisa ser
           // do mesmo tenant da corrida.
-          await this.walletsService.bloquearSaldoInterno(saved.passageiroId, valor, `Reserva da corrida ${saved.id}`, saved.tenantId);
+          // COMP-F3-03 — carteira inexistente (404) ou de outra operação (403)
+          // era engolida pelo catch abaixo e a corrida ficava parada em
+          // SOLICITADA sem despacho: agora é recusa clara e a corrida é cancelada.
+          await this.walletsService.bloquearSaldoInterno(saved.passageiroId, valor, `Reserva da corrida ${saved.id}`, saved.tenantId)
+            .catch((err) => {
+              if (err instanceof NotFoundException) throw new BadRequestException('Você ainda não tem carteira nesta cidade. Escolha outra forma de pagamento.');
+              if (err instanceof ForbiddenException) throw new BadRequestException('Carteira indisponível para esta operação. Escolha outra forma de pagamento.');
+              throw err;
+            });
           await this.corridasRepository.update(saved.id, { pagamentoStatus: PagamentoStatus.APROVADO, carteiraReservaValor: valor });
           await this.iniciarDespacho(await this.findOne(saved.id));
           break;
         }
         case PagamentoMetodo.CARTAO_CREDITO:
         case PagamentoMetodo.CARTAO_DEBITO: {
+          // D2 / CAP-04 — pré-autorização pelo roteador com o cartão escolhido
+          // (F3-02; senão o principal). P0-04 / RN-047: recusa → RECUSADO e a
+          // corrida espera nova tentativa/troca de método na MESMA corrida
+          // (F3-13) até a janela de PAGAMENTO_RECUSADO_JANELA_MIN, quando é
+          // cancelada; incerto → conciliação (sem despacho até confirmar).
           const valor = await this.valorEstimadoParaCobranca(saved);
           const method = dto.pagamentoMetodo === PagamentoMetodo.CARTAO_CREDITO ? GatewayPaymentMethod.CARTAO_CREDITO : GatewayPaymentMethod.CARTAO_DEBITO;
-          const payment = await this.paymentsService.create({
-            rideId: saved.id, tenantId: saved.tenantId, passengerId: saved.passageiroId, amount: valor, method,
+          const resultado = await this.paymentsService.cobrarCartaoCorrida({
+            rideId: saved.id, tenantId: saved.tenantId, passengerId: saved.passageiroId, amount: valor, method, cartaoId: dto.cartaoId ?? null,
           });
-          if (payment.status !== GatewayPaymentStatus.APROVADO) {
-            await this.corridasRepository.update(saved.id, { pagamentoStatus: PagamentoStatus.RECUSADO });
-            throw new BadRequestException('Pagamento recusado pelo cartão. Tente outro cartão ou forma de pagamento.');
-          }
-          await this.corridasRepository.update(saved.id, { pagamentoStatus: PagamentoStatus.APROVADO });
-          await this.iniciarDespacho(await this.findOne(saved.id));
+          await this.aplicarResultadoCobranca(saved.id, resultado.situacao, resultado.motivo);
           break;
         }
         case PagamentoMetodo.PIX: {
-          const valor = await this.valorEstimadoParaCobranca(saved);
-          await this.paymentsService.create({
-            rideId: saved.id, tenantId: saved.tenantId, passengerId: saved.passageiroId, amount: valor, method: GatewayPaymentMethod.PIX,
-          });
-          // Fica pendente de propósito — o app mostra o QR e aguarda; o
-          // Dispatch Engine só roda quando o webhook confirmar o pagamento
-          // (ver WebhooksService.tentarConciliarPagamentoCorrida).
+          // D3 / P0-07 — Pix da corrida é PÓS-PAGO: nada é cobrado agora; a
+          // cobrança nasce no fechamento pelo valor final validado no servidor
+          // (PaymentsService.reconcileForFinalizedRide). Vai direto ao despacho.
+          await this.iniciarDespacho(saved);
           break;
         }
         default:
@@ -1509,6 +1579,181 @@ export class CorridasService {
     await this.iniciarDespacho(await this.findOne(rideId));
   }
 
+  // ─── Pagamento da corrida (Etapa 2) ─────────────────────────────────────
+
+  /**
+   * P0-04 / RN-047 — aplica na corrida o resultado da cobrança do cartão:
+   * GARANTIDO (pré-autorizado) → despacho; RECUSADO → `pagamento_status`
+   * RECUSADO, push ao passageiro (PUSH-04) e a corrida aguarda nova tentativa
+   * na MESMA corrida (F3-13) até PAGAMENTO_RECUSADO_JANELA_MIN, quando o
+   * worker a cancela; PENDENTE (resultado incerto) → sem despacho até a
+   * conciliação confirmar.
+   */
+  private async aplicarResultadoCobranca(rideId: string, situacao: SituacaoCobrancaCorrida, motivo?: string): Promise<void> {
+    if (situacao === 'GARANTIDO') {
+      await this.corridasRepository.update(rideId, { pagamentoStatus: PagamentoStatus.APROVADO });
+      await this.iniciarDespacho(await this.findOne(rideId));
+      return;
+    }
+    if (situacao === 'RECUSADO') {
+      await this.corridasRepository.update(rideId, { pagamentoStatus: PagamentoStatus.RECUSADO });
+      const corrida = await this.findOne(rideId);
+      this.eventsGateway.broadcastToRide(rideId, 'ride.payment.updated', { corridaId: rideId, pagamentoStatus: PagamentoStatus.RECUSADO, motivo: motivo ?? null });
+      void this.notificarPassageiroPagamento(corrida, 'RECUSADO', motivo);
+      return;
+    }
+    await this.corridasRepository.update(rideId, { pagamentoStatus: PagamentoStatus.PENDENTE });
+  }
+
+  /**
+   * P0-06 / RN-050 — motorista só aceita (e a corrida só vai a
+   * BUSCANDO_MOTORISTA pelo PATCH genérico) com o pagamento garantido.
+   * Exceções: dinheiro (recebido na entrega) e Pix (pós-pago, D3).
+   */
+  private assertPagamentoGarantido(corrida: Corrida): void {
+    const metodo = corrida.pagamentoMetodo;
+    if (!metodo || metodo === PagamentoMetodo.DINHEIRO || metodo === PagamentoMetodo.PIX) return;
+    if (corrida.pagamentoStatus !== PagamentoStatus.APROVADO) {
+      throw new ConflictException({ code: 'PAGAMENTO_NAO_CONFIRMADO', message: 'O pagamento desta corrida ainda não foi confirmado.' });
+    }
+  }
+
+  // PUSH-04 — pagamento recusado, estornado ou Pix a pagar/vencido → passageiro.
+  private async notificarPassageiroPagamento(
+    corrida: Corrida, tipo: 'RECUSADO' | 'ESTORNADO' | 'ESTORNO_PENDENTE' | 'PIX_GERADO' | 'PIX_EXPIRADO' | 'PIX_PAGO', detalhe?: string,
+  ): Promise<void> {
+    const passageiro = await this.passageirosRepository.findOne({ where: { id: corrida.passageiroId } });
+    if (!passageiro?.userId) return;
+    const valor = corrida.valorTotal != null ? ` de R$ ${Number(corrida.valorTotal).toFixed(2).replace('.', ',')}` : '';
+    const textos: Record<typeof tipo, [string, string]> = {
+      RECUSADO: ['Pagamento recusado', `O pagamento da sua corrida foi recusado${detalhe ? ` (${detalhe})` : ''}. Tente outro cartão ou pague com Pix.`],
+      ESTORNADO: ['Pagamento estornado', 'O valor da sua corrida cancelada foi estornado para o seu meio de pagamento.'],
+      ESTORNO_PENDENTE: ['Estorno em processamento', 'Sua corrida foi cancelada e o estorno está sendo processado. Avisaremos quando concluir.'],
+      PIX_GERADO: ['Pague sua corrida com Pix', `Seu Pix${valor} está pronto. Abra o app para copiar o código.`],
+      PIX_EXPIRADO: ['Pix vencido', 'O Pix da sua corrida venceu. Gere um novo no app para quitar a corrida.'],
+      PIX_PAGO: ['Pix confirmado', 'Recebemos o pagamento da sua corrida. Obrigado!'],
+    };
+    const [titulo, corpo] = textos[tipo];
+    await this.notificationsService.sendPush(
+      passageiro.userId, corrida.tenantId, titulo, corpo, passageiro.fcmToken ?? undefined,
+      { rideId: corrida.id, type: `PAYMENT_${tipo}` }, { channelId: 'media_prioridade' },
+    ).catch((err) => this.logger.warn(`Push de pagamento (${tipo}) falhou na corrida ${corrida.id}: ${(err as Error).message}`));
+  }
+
+  /**
+   * Efeitos de mudança de status de pagamento vindos do webhook assinado, da
+   * consulta ao gateway ou do worker de pendências (só referência CORRIDA —
+   * mensalidade/diária são do BillingPlansService).
+   */
+  async aplicarEfeitosPagamento(efeitos: EfeitoPagamento[]): Promise<void> {
+    for (const ef of efeitos) {
+      if (ef.referenciaTipo !== ReferenciaPagamento.CORRIDA || !ef.rideId) continue;
+      const corrida = await this.corridasRepository.findOne({ where: { id: ef.rideId } });
+      if (!corrida) continue;
+      try {
+        switch (ef.status) {
+          case GatewayPaymentStatus.AUTORIZADO:
+          case GatewayPaymentStatus.APROVADO:
+            if (corrida.status === CorridaStatus.SOLICITADA) {
+              await this.iniciarDespachoSeAprovado(corrida.id);
+            } else if (corrida.status === CorridaStatus.CANCELADA && ef.status === GatewayPaymentStatus.APROVADO && corrida.pagamentoMetodo === PagamentoMetodo.PIX) {
+              // P0-07 — Pix pago depois de a corrida ser cancelada: devolve.
+              await this.paymentsService.reverterPorCancelamentoCorrida(corrida.id);
+            } else if (corrida.pagamentoMetodo === PagamentoMetodo.PIX && ef.status === GatewayPaymentStatus.APROVADO) {
+              await this.corridasRepository.update(corrida.id, { pagamentoStatus: PagamentoStatus.APROVADO });
+              void this.notificarPassageiroPagamento(corrida, 'PIX_PAGO');
+            }
+            break;
+          case GatewayPaymentStatus.RECUSADO:
+            if (corrida.status === CorridaStatus.SOLICITADA) await this.aplicarResultadoCobranca(corrida.id, 'RECUSADO');
+            break;
+          case GatewayPaymentStatus.ESTORNADO:
+          case GatewayPaymentStatus.CANCELADO:
+            if (corrida.pagamentoStatus === PagamentoStatus.ESTORNO_PENDENTE || corrida.status === CorridaStatus.CANCELADA) {
+              await this.corridasRepository.update(corrida.id, { pagamentoStatus: PagamentoStatus.ESTORNADO });
+              if (ef.anterior === GatewayPaymentStatus.ESTORNO_PENDENTE || ef.status === GatewayPaymentStatus.ESTORNADO) {
+                void this.notificarPassageiroPagamento(corrida, 'ESTORNADO');
+              }
+            }
+            break;
+          case GatewayPaymentStatus.EXPIRADO:
+            void this.notificarPassageiroPagamento(corrida, 'PIX_EXPIRADO');
+            break;
+          default:
+            break;
+        }
+        this.eventsGateway.broadcastToRide(corrida.id, 'ride.payment.updated', { corridaId: corrida.id, pagamentoStatus: ef.status });
+      } catch (err) {
+        this.logger.warn(`Efeito de pagamento ${ef.paymentId} (${ef.status}) na corrida ${corrida.id} falhou: ${(err as Error).message}`);
+      }
+    }
+  }
+
+  /** F3-13 — recusa sem nova tentativa dentro da janela → corrida cancelada. */
+  async cancelarRecusasExpiradas(): Promise<number> {
+    const limite = new Date(Date.now() - PAGAMENTO_RECUSADO_JANELA_MIN * 60_000);
+    const corridas = await this.corridasRepository.find({
+      where: { status: CorridaStatus.SOLICITADA, pagamentoStatus: PagamentoStatus.RECUSADO, updatedAt: LessThanOrEqual(limite) } as any,
+      take: 50,
+    });
+    let n = 0;
+    for (const c of corridas) {
+      const claim = await this.corridasRepository.update(
+        { id: c.id, status: CorridaStatus.SOLICITADA, pagamentoStatus: PagamentoStatus.RECUSADO } as any,
+        { status: CorridaStatus.CANCELADA, cancelamentoMotivo: CancelamentoMotivo.PAGAMENTO_RECUSADO, cancelamentoDescricao: 'Pagamento recusado e nenhuma nova tentativa no prazo.', canceladoAt: new Date() },
+      );
+      if (!claim.affected) continue;
+      n++;
+      this.eventsGateway.broadcastToRide(c.id, 'ride.cancelled', { corridaId: c.id, motivo: CancelamentoMotivo.PAGAMENTO_RECUSADO });
+      void this.rideEventsService.registrar({ rideId: c.id, tenantId: c.tenantId, event: 'RIDE_CANCELLED', metadata: { motivo: CancelamentoMotivo.PAGAMENTO_RECUSADO, automatico: true } });
+    }
+    return n;
+  }
+
+  /** Visão do pagamento da corrida para o próprio passageiro (TELA-18/19/20, F3-16). */
+  async getPagamentoComoPassageiro(corridaId: string, userId: string) {
+    const corrida = await this.findOneComoPassageiro(corridaId, userId);
+    const p = await this.paymentsService.findByRideId(corrida.id);
+    return {
+      corridaId: corrida.id,
+      metodo: corrida.pagamentoMetodo ?? null,
+      pagamentoStatus: corrida.pagamentoStatus,
+      status: p?.status ?? null,
+      valor: p ? Number(p.amount) : null,
+      cartaoId: p?.cartaoId ?? null,
+      pixQrCode: p?.pixQrCode ?? null,
+      pixPayload: p?.pixPayload ?? null,
+      pixExpiraEm: p?.pixExpiraEm ?? null,
+      motivoRecusa: p?.status === GatewayPaymentStatus.RECUSADO ? p.ultimoErro : null,
+      podeTentarNovamente: corrida.status === CorridaStatus.SOLICITADA && corrida.pagamentoStatus === PagamentoStatus.RECUSADO,
+    };
+  }
+
+  /** F3-13 — nova tentativa na MESMA corrida (outro cartão ou Pix pós-pago). */
+  async novaTentativaPagamento(corridaId: string, userId: string, metodo: PagamentoMetodo, cartaoId?: string | null) {
+    const corrida = await this.findOneComoPassageiro(corridaId, userId);
+    if (corrida.status !== CorridaStatus.SOLICITADA || corrida.pagamentoStatus !== PagamentoStatus.RECUSADO) {
+      throw new BadRequestException('Esta corrida não está aguardando nova tentativa de pagamento.');
+    }
+    const passageiro = await this.passageirosRepository.findOne({ where: { id: corrida.passageiroId } });
+    if (this.metodosCorrida) await this.metodosCorrida.assertMetodoDisponivel(corrida.tenantId, metodo, passageiro ?? undefined);
+    const gatewayMetodo = metodo === PagamentoMetodo.PIX ? GatewayPaymentMethod.PIX
+      : metodo === PagamentoMetodo.CARTAO_CREDITO ? GatewayPaymentMethod.CARTAO_CREDITO
+        : metodo === PagamentoMetodo.CARTAO_DEBITO ? GatewayPaymentMethod.CARTAO_DEBITO : null;
+    if (!gatewayMetodo) throw new BadRequestException('Nova tentativa aceita só cartão ou Pix.');
+    const resultado = await this.paymentsService.novaTentativaCorrida(corrida.id, corrida.passageiroId, { metodo: gatewayMetodo, cartaoId });
+    await this.corridasRepository.update(corrida.id, { pagamentoMetodo: metodo });
+    await this.aplicarResultadoCobranca(corrida.id, resultado.situacao, resultado.motivo);
+    return this.getPagamentoComoPassageiro(corrida.id, userId);
+  }
+
+  /** CAP-11 — reemite o Pix pós-pago vencido. */
+  async reemitirPixComoPassageiro(corridaId: string, userId: string) {
+    const corrida = await this.findOneComoPassageiro(corridaId, userId);
+    await this.paymentsService.reemitirPixCorrida(corrida.id, corrida.passageiroId);
+    return this.getPagamentoComoPassageiro(corrida.id, userId);
+  }
+
   // Reversão do pagamento no cancelamento — chamado por cancelar() abaixo,
   // best-effort (nunca impede o cancelamento em si de acontecer).
   // Missão Enterprise Gold (achado C2 — Regras Operacionais, `aplicarMulta`/
@@ -1541,9 +1786,20 @@ export class CorridasService {
         break;
       case PagamentoMetodo.CARTAO_CREDITO:
       case PagamentoMetodo.CARTAO_DEBITO:
-      case PagamentoMetodo.PIX:
-        await this.paymentsService.reverterPorCancelamentoCorrida(corrida.id);
+      case PagamentoMetodo.PIX: {
+        // P0-05 / RN-052 — `pagamento_status` da corrida acompanha o estorno
+        // real: ESTORNADO só quando o gateway confirmou; senão
+        // ESTORNO_PENDENTE (o worker repete e avisa o passageiro ao concluir).
+        const final = await this.paymentsService.reverterPorCancelamentoCorrida(corrida.id);
+        if (final === GatewayPaymentStatus.ESTORNO_PENDENTE) {
+          await this.corridasRepository.update(corrida.id, { pagamentoStatus: PagamentoStatus.ESTORNO_PENDENTE });
+          void this.notificarPassageiroPagamento(corrida, 'ESTORNO_PENDENTE');
+        } else if (final === GatewayPaymentStatus.ESTORNADO || (final === GatewayPaymentStatus.CANCELADO && corrida.pagamentoStatus === PagamentoStatus.APROVADO)) {
+          await this.corridasRepository.update(corrida.id, { pagamentoStatus: PagamentoStatus.ESTORNADO });
+          if (final === GatewayPaymentStatus.ESTORNADO) void this.notificarPassageiroPagamento(corrida, 'ESTORNADO');
+        }
         break;
+      }
       default:
         break; // DINHEIRO — nada pra reverter
     }
@@ -1698,6 +1954,8 @@ export class CorridasService {
   ): Promise<Corrida> {
     const corridaAtual = await this.corridasRepository.findOne({ where: { id } });
     if (!corridaAtual) throw new NotFoundException('Corrida não encontrada');
+    // P0-06 / RN-050 — nunca aceitar corrida com cartão/carteira sem pagamento garantido.
+    this.assertPagamentoGarantido(corridaAtual);
 
     // Missão Enterprise Gold (achado C2 — Regras Operacionais,
     // `exigirConfirmacaoMotorista`) — a confirmação acontece NO PRÓPRIO
@@ -2330,10 +2588,20 @@ export class CorridasService {
     // APROVADO pra QUALQUER método (inclusive dinheiro/carteira, que nunca
     // geravam payment) — o Dashboard/Settlement/Royalties passam a bater com
     // corridas.valor_total. Best-effort: falha aqui não desfaz a corrida.
+    // Etapa 2 — o fechamento também CAPTURA a pré-autorização do cartão
+    // (CAP-04) e GERA o Pix pós-pago pelo valor final (P0-07 / D3): o
+    // passageiro recebe o QR/copia-e-cola no app (WS + push).
     void this.paymentsService.reconcileForFinalizedRide({
       rideId: id, tenantId: corrida.tenantId, passengerId: corrida.passageiroId,
       driverId: corrida.motoristaId ?? null, metodo: corrida.pagamentoMetodo ?? null,
       valorTotal: valorFinal, valorMotorista, comissaoPlataforma: comissaoPlataformaTotal,
+    }).then((pagamento) => {
+      if (pagamento && pagamento.method === GatewayPaymentMethod.PIX && pagamento.status === GatewayPaymentStatus.PENDENTE && pagamento.pixPayload) {
+        this.eventsGateway.broadcastToRide(id, 'ride.payment.updated', {
+          corridaId: id, pagamentoStatus: pagamento.status, pixPayload: pagamento.pixPayload, pixQrCode: pagamento.pixQrCode, pixExpiraEm: pagamento.pixExpiraEm,
+        });
+        void this.notificarPassageiroPagamento({ ...corrida, valorTotal: valorFinal } as Corrida, 'PIX_GERADO');
+      }
     }).catch((err) => this.logger.warn(`Reconciliação de pagamento falhou pra corrida ${id}: ${(err as Error).message}`));
 
     // Motor de Cashback (Carteira do Passageiro) — mesma filosofia best-effort
@@ -2798,6 +3066,9 @@ export class CorridasService {
         `Transição para ${status} deve usar o endpoint dedicado (aceitar/iniciar/finalizar/cancelar), não PATCH /:id/status`,
       );
     }
+    // P0-06 / RN-050 — PATCH genérico não pula a confirmação do pagamento
+    // (ex.: SOLICITADA → BUSCANDO_MOTORISTA com cartão recusado/pendente).
+    this.assertPagamentoGarantido(corrida);
     const currentIndex = LIFECYCLE_ORDER.indexOf(corrida.status);
     const targetIndex = LIFECYCLE_ORDER.indexOf(status);
     if (currentIndex === -1 || targetIndex !== currentIndex + 1) {

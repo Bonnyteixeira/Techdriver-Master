@@ -52,6 +52,12 @@ describe('PaymentRoutingRulesService', () => {
       }));
     });
 
+    it('CAP-13 — recusa regra CORRIDA/BOLETO (boleto nunca na corrida, D3)', async () => {
+      await expect(service.upsert('tenant-1', { contexto: ContextoNegocio.CORRIDA, metodoPagamento: MetodoPagamento.BOLETO, gatewayPrioridade1: 'tpp-1' }))
+        .rejects.toThrow(/BOLETO não é aceito no contexto CORRIDA/);
+      expect(mockRepo.save).not.toHaveBeenCalled();
+    });
+
     it('atualiza a regra existente em vez de duplicar (mesmo tenant+contexto+método)', async () => {
       mockRepo.findOne.mockResolvedValueOnce({ id: 'rule-1' }).mockResolvedValueOnce({ id: 'rule-1', gatewayPrioridade1: 'tpp-2' });
       mockProvidersRepo.find.mockResolvedValue([{ id: 'tpp-2', tenantId: 'tenant-1' }]);

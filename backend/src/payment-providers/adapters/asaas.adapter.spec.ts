@@ -65,3 +65,29 @@ describe('AsaasAdapter', () => {
     });
   });
 });
+
+describe('AsaasAdapter — Etapa 2', () => {
+  const adapter = new AsaasAdapter();
+
+  it('GAP-01 / CAP-01 — declara cartão e pré-autorização ausentes e webhook não assinado', () => {
+    expect(adapter.capacidades()).toMatchObject({ tokenizacaoCliente: false, cartaoSalvo: false, preAutorizacao: false, webhookAssinado: false, pix: true, boleto: true });
+  });
+
+  it('P0-01 — não existe mais tokenização com PAN no backend', () => {
+    expect((adapter as any).tokenizeCard).toBeUndefined();
+    expect((adapter as any).chargeWithToken).toBeUndefined();
+  });
+
+  it('CAP-05 — estorno parcial manda value', async () => {
+    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'REFUNDED' }) } as any);
+    await adapter.refund({ ambiente: 'Produção', secretKey: 'k' }, 'pay_1', { valor: 7.25 });
+    expect(JSON.parse((fetchSpy.mock.calls[0][1] as any).body)).toEqual({ value: 7.25 });
+    fetchSpy.mockRestore();
+  });
+
+  it('CAP-12 — getStatus normaliza CONFIRMED como APROVADO', async () => {
+    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'CONFIRMED', value: 10 }) } as any);
+    expect(await adapter.getStatus({ ambiente: 'Produção', secretKey: 'k' }, 'pay_1')).toEqual({ status: 'CONFIRMED', value: 10, situacao: 'APROVADO' });
+    fetchSpy.mockRestore();
+  });
+});

@@ -81,10 +81,10 @@ describe('PagBankAdapter', () => {
 
   describe('processWebhook', () => {
     it('mapeia PAID pra APROVADO (charge isolado)', () => {
-      expect(adapter.processWebhook({ id: 'CHAR_1', status: 'PAID', reference_id: 'pay-1' })).toEqual({ externalId: 'CHAR_1', externalReference: 'pay-1', status: 'APROVADO' });
+      expect(adapter.processWebhook({ id: 'CHAR_1', status: 'PAID', reference_id: 'pay-1' })).toEqual({ externalId: 'CHAR_1', externalReference: 'pay-1', status: 'APROVADO', eventId: 'CHAR_1:PAID' });
     });
     it('mapeia a partir de order.charges[0]', () => {
-      expect(adapter.processWebhook({ charges: [{ id: 'CHAR_1', status: 'PAID', reference_id: 'pay-1' }] })).toEqual({ externalId: 'CHAR_1', externalReference: 'pay-1', status: 'APROVADO' });
+      expect(adapter.processWebhook({ charges: [{ id: 'CHAR_1', status: 'PAID', reference_id: 'pay-1' }] })).toEqual({ externalId: 'CHAR_1', externalReference: 'pay-1', status: 'APROVADO', eventId: 'CHAR_1:PAID' });
     });
     it('retorna null quando não há id', () => {
       expect(adapter.processWebhook({})).toBeNull();

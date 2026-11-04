@@ -4,8 +4,10 @@ import { randomUUID } from 'crypto';
 import {
   IPaymentProvider, PaymentProviderCredentials, CreateChargeParams, ChargeResult, WebhookResult,
   DestinoTransferencia, TransferParams, TransferResult, TransferStatus, TransferWebhookResult, TransferenciaRecusadaError,
+  CapacidadesGateway, StatusGateway, EstornoOpcoes, SituacaoGateway, GatewayConfiguracaoError, CapacidadeAusenteError,
 } from '../interfaces/payment-provider.interface';
 import { constantTimeEqual } from '../../common/utils/constant-time-equal.util';
+import { erroDaResposta, erroDoStatus, exigirCredencialOuDryRun, fetchGateway } from '../utils/gateway-http.util';
 
 // Adapter real da Efí (ex-Gerencianet) — é o único gateway do catálogo cuja
 // API Pix (v2) exige mTLS: certificado .p12 (base64, sem senha — assumido,
@@ -19,6 +21,16 @@ import { constantTimeEqual } from '../../common/utils/constant-time-equal.util';
 export class EfiAdapter implements IPaymentProvider {
   readonly code = 'EFI';
   private readonly logger = new Logger(EfiAdapter.name);
+
+  // GAP-02 — cartão (SDK Efí client-side), pré-autorização e devolução Pix
+  // parcial ausentes; webhook com hmac fixo na query (não assinado) →
+  // confirmação só por consulta (CAP-12). Pix expira em segundos (`calendario.expiracao`).
+  capacidades(): CapacidadesGateway {
+    return {
+      pix: true, boleto: true, tokenizacaoCliente: false, cartaoSalvo: false, preAutorizacao: false,
+      capturaParcial: false, estornoParcial: false, webhookAssinado: false, idempotencia: false, expiracaoPixMinutos: true,
+    };
+  }
 
   private hostPix(credentials: PaymentProviderCredentials): string {
     return credentials.ambiente === 'Produção' ? 'pix.api.efipay.com.br' : 'pix-h.api.efipay.com.br';
@@ -76,19 +88,25 @@ export class EfiAdapter implements IPaymentProvider {
     const certificado = credentials.certificado?.trim();
     const chave = credentials.chavePix?.trim();
     if (!clientId || !clientSecret || !certificado || !chave) {
-      this.logger.warn(`[DRY-RUN] Efí sem client_id/client_secret/certificado/chave Pix configurados — ${method} ${path}`);
-      return { txid: `dry_${Date.now()}`, status: 'ATIVA', pixCopiaECola: `00020126360014br.gov.bcb.pix0114dry_${Date.now()}`, loc: { location: 'dry-run' } } as unknown as T;
+      exigirCredencialOuDryRun(this.logger, 'Efí', `${method} ${path} (client_id/client_secret/certificado/chave Pix)`);
+      return { txid: `dry_${Date.now()}`, status: 'ATIVA', pixCopiaECola: `00020126360014br.gov.bcb.pix0114dry_${Date.now()}`, loc: { location: 'dry-run' }, dryRun: true } as unknown as T;
     }
-    const token = await this.obterTokenPix(credentials);
-    return this.httpsComCertificado<T>(this.hostPix(credentials), method, path, body, { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, certificado);
+    // RN-047 — 4xx = recusa definitiva (nada cobrado); 5xx/timeout/rede = incerto.
+    try {
+      const token = await this.obterTokenPix(credentials);
+      return await this.httpsComCertificado<T>(this.hostPix(credentials), method, path, body, { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, certificado);
+    } catch (err) {
+      const status = (err as { statusCode?: number }).statusCode;
+      throw erroDoStatus('Efí', method, path, status ?? 503, (err as Error).message);
+    }
   }
 
   private async obterTokenCobrancas(credentials: PaymentProviderCredentials): Promise<string> {
     const auth = Buffer.from(`${credentials.publicKey}:${credentials.secretKey}`).toString('base64');
-    const res = await fetch(`${this.baseCobrancas(credentials)}/v1/authorize`, {
+    const res = await fetchGateway('Efí', `${this.baseCobrancas(credentials)}/v1/authorize`, {
       method: 'POST', headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json' },
     });
-    if (!res.ok) throw new Error(`Efí /v1/authorize → ${res.status}: ${await res.text()}`);
+    if (!res.ok) throw await erroDaResposta('Efí', 'POST', '/v1/authorize', res);
     const json: any = await res.json();
     return json.data?.access_token ?? json.access_token;
   }
@@ -97,14 +115,14 @@ export class EfiAdapter implements IPaymentProvider {
     const clientId = credentials.publicKey?.trim();
     const clientSecret = credentials.secretKey?.trim();
     if (!clientId || !clientSecret) {
-      this.logger.warn(`[DRY-RUN] Efí sem client_id/client_secret configurados — ${method} ${path}`);
+      exigirCredencialOuDryRun(this.logger, 'Efí', `${method} ${path} (client_id/client_secret)`);
       return { data: { charge_id: `dry_${Date.now()}`, status: 'waiting', barcode: '00000.00000 00000.000000 00000.000000 0 00000000000000', link: 'https://efipay.com.br/dry-run' } } as unknown as T;
     }
     const token = await this.obterTokenCobrancas(credentials);
-    const res = await fetch(`${this.baseCobrancas(credentials)}${path}`, {
+    const res = await fetchGateway('Efí', `${this.baseCobrancas(credentials)}${path}`, {
       method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
     });
-    if (!res.ok) throw new Error(`Efí ${method} ${path} → ${res.status}: ${await res.text()}`);
+    if (!res.ok) throw await erroDaResposta('Efí', method, path, res);
     return res.json() as Promise<T>;
   }
 
@@ -119,24 +137,26 @@ export class EfiAdapter implements IPaymentProvider {
     const txid = this.paraTxid(params.externalReference);
     const documento = params.customerDocument?.replace(/\D/g, '');
     const cob = await this.requestPix<any>(credentials, 'PUT', `/v2/cob/${txid}`, {
-      calendario: { expiracao: 3600 },
+      // CAP-14 — validade em segundos (padrão 60 min).
+      calendario: { expiracao: Math.max(60, Math.round((params.expiraEmMinutos ?? 60) * 60)) },
       ...(documento ? { devedor: documento.length > 11 ? { cnpj: documento, nome: params.customerName } : { cpf: documento, nome: params.customerName } } : {}),
       valor: { original: params.value.toFixed(2) },
       chave: credentials.chavePix,
       solicitacaoPagador: params.description ?? 'Corrida TechDriver',
     });
-    const location = cob.loc?.location ? (cob.loc.location.startsWith('http') ? cob.loc.location : `https://${cob.loc.location}`) : 'dry_run_qr_base64';
+    const location = cob.loc?.location && cob.loc.location !== 'dry-run'
+      ? (cob.loc.location.startsWith('http') ? cob.loc.location : `https://${cob.loc.location}`)
+      : (cob.dryRun ? 'dry_run_qr_base64' : undefined);
     return { externalId: cob.txid, status: cob.status, pixQrCode: location, pixPayload: cob.pixCopiaECola };
   }
 
-  // Cartão exige tokenização client-side (SDK Efí) — mesma limitação honesta
-  // já usada nos outros adapters.
+  // GAP-02 — cartão exige tokenização client-side (SDK Efí).
   async createCreditCard(): Promise<ChargeResult> {
-    throw new Error('Efí: cobrança de cartão requer tokenização client-side (SDK Efí), não coletada por este painel administrativo.');
+    throw new GatewayConfiguracaoError('Efí: cobrança de cartão requer tokenização client-side (SDK Efí) — GAP-02.');
   }
 
   async createDebitCard(): Promise<ChargeResult> {
-    throw new Error('Efí: cobrança de cartão requer tokenização client-side (SDK Efí), não coletada por este painel administrativo.');
+    throw new GatewayConfiguracaoError('Efí: cobrança de cartão requer tokenização client-side (SDK Efí) — GAP-02.');
   }
 
   // API de Cobranças (v1) — produto separado da API Pix, sem mTLS. O endpoint
@@ -165,8 +185,8 @@ export class EfiAdapter implements IPaymentProvider {
     return {
       externalId: String(data.charge_id),
       status: data.status,
-      boletoUrl: data.link ?? data.billet_link ?? `https://efipay.com.br/dry-run/${data.charge_id}`,
-      boletoLinhaDigitavel: data.barcode ?? '00000.00000 00000.000000 00000.000000 0 00000000000000',
+      boletoUrl: data.link ?? data.billet_link ?? undefined,
+      boletoLinhaDigitavel: data.barcode ?? undefined,
     };
   }
 
@@ -178,19 +198,31 @@ export class EfiAdapter implements IPaymentProvider {
     throw new Error('Efí: assinatura recorrente (Pix Automático) exige um fluxo de adesão contratual separado, não modelado neste sistema ainda.');
   }
 
-  async getStatus(credentials: PaymentProviderCredentials, externalId: string) {
+  private static readonly SITUACAO: Record<string, SituacaoGateway> = {
+    ATIVA: 'PENDENTE', CONCLUIDA: 'APROVADO',
+    REMOVIDA_PELO_USUARIO_RECEBEDOR: 'CANCELADO', REMOVIDA_PELO_PSP: 'CANCELADO',
+  };
+
+  // CAP-12 — o webhook Efí não é assinado: a confirmação vem desta consulta
+  // (cobrança CONCLUIDA com pix recebido).
+  async getStatus(credentials: PaymentProviderCredentials, externalId: string): Promise<StatusGateway> {
     const cob = await this.requestPix<any>(credentials, 'GET', `/v2/cob/${externalId}`);
-    return { status: cob.status, value: Number(cob.valor?.original ?? 0) };
+    let situacao = EfiAdapter.SITUACAO[cob.status];
+    if (situacao === 'APROVADO' && !(cob.pix?.length > 0)) situacao = 'PENDENTE';
+    return { status: cob.status, value: Number(cob.valor?.original ?? 0), situacao };
   }
 
   // Estorno de Pix exige o endToEndId da transação paga (não o txid) — busca
   // a cobrança primeiro pra resolver esse identificador, só disponível depois
-  // que o pagamento foi de fato recebido.
-  async refund(credentials: PaymentProviderCredentials, externalId: string) {
+  // que o pagamento foi de fato recebido. GAP-02: só devolução total.
+  async refund(credentials: PaymentProviderCredentials, externalId: string, opcoes?: EstornoOpcoes) {
     const cob = await this.requestPix<any>(credentials, 'GET', `/v2/cob/${externalId}`);
     const e2eId = cob.pix?.[0]?.endToEndId;
-    if (!e2eId) throw new Error('Efí: cobrança ainda sem pagamento confirmado (sem endToEndId) — não é possível estornar.');
+    if (!e2eId) throw new GatewayConfiguracaoError('Efí: cobrança ainda sem pagamento confirmado (sem endToEndId) — não é possível estornar.');
     const valor = cob.pix[0].valor ?? cob.valor?.original;
+    if (opcoes?.valor != null && Math.abs(Number(opcoes.valor) - Number(valor)) > 0.009) {
+      throw new CapacidadeAusenteError(this.code, 'estornoParcial');
+    }
     const refundId = randomUUID().replace(/-/g, '').slice(0, 26);
     const devolucao = await this.requestPix<any>(credentials, 'PUT', `/v2/pix/${e2eId}/devolucao/${refundId}`, { valor: String(valor) });
     return { status: devolucao.status ?? 'EM_PROCESSAMENTO' };
@@ -280,6 +312,6 @@ export class EfiAdapter implements IPaymentProvider {
   processWebhook(payload: any): WebhookResult | null {
     const pix = payload?.pix?.[0];
     if (!pix?.txid) return null;
-    return { externalId: pix.txid, status: 'APROVADO' };
+    return { externalId: pix.txid, status: 'APROVADO', eventId: pix.endToEndId ? String(pix.endToEndId) : undefined };
   }
 }

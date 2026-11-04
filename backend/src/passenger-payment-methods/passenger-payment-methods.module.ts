@@ -3,7 +3,6 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { PassengerPixKey } from '../security/entities/passenger-pix-key.entity';
 import { PassengerCardToken } from '../security/entities/passenger-card-token.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
-import { TenantPaymentProvider } from '../payment-providers/entities/tenant-payment-provider.entity';
 import { PaymentProvidersModule } from '../payment-providers/payment-providers.module';
 import { AuditLogsModule } from '../audit-logs/audit-logs.module';
 import { SiemModule } from '../siem/siem.module';
@@ -13,7 +12,7 @@ import { PassengerPaymentMethodsController } from './passenger-payment-methods.c
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([PassengerPixKey, PassengerCardToken, Passageiro, TenantPaymentProvider]),
+    TypeOrmModule.forFeature([PassengerPixKey, PassengerCardToken, Passageiro]),
     PaymentProvidersModule,
     AuditLogsModule,
     SiemModule,

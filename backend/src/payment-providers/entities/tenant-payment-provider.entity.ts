@@ -54,6 +54,11 @@ export class TenantPaymentProvider {
   @Column({ name: 'chave_pix', nullable: true, transformer: encryptedColumn })
   chavePix: string | null;
 
+  // P0-07 / CAP-14 — validade (minutos) do Pix gerado por este gateway, definida
+  // pelo operador no painel. Null = padrão do servidor (PIX_EXPIRACAO_PADRAO_MIN).
+  @Column({ name: 'pix_expiracao_minutos', type: 'int', nullable: true })
+  pixExpiracaoMinutos: number | null;
+
   @Column({ name: 'url_callback', nullable: true })
   urlCallback: string | null;
 

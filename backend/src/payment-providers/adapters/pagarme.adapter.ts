@@ -2,7 +2,9 @@ import { Injectable, Logger } from '@nestjs/common';
 import { timingSafeEqual } from 'crypto';
 import {
   IPaymentProvider, PaymentProviderCredentials, CreateChargeParams, CreateSubscriptionParams, ChargeResult, WebhookResult,
+  CapacidadesGateway, StatusGateway, EstornoOpcoes, SituacaoGateway, GatewayConfiguracaoError, CapacidadeAusenteError,
 } from '../interfaces/payment-provider.interface';
+import { erroDaResposta, exigirCredencialOuDryRun, fetchGateway } from '../utils/gateway-http.util';
 
 // Adapter real da Pagar.me (Orders API v5) — autentica com Basic auth usando a
 // secretKey como usuário e senha vazia (padrão da API v5, igual usado em
@@ -15,22 +17,29 @@ export class PagarmeAdapter implements IPaymentProvider {
   private readonly logger = new Logger(PagarmeAdapter.name);
   private readonly baseUrl = 'https://api.pagar.me/core/v5';
 
+  // GAP-04 — cartão (tokenização com chave pública `tokenizecard.js`) e
+  // pré-autorização (`auth_only`) ainda não implementados; webhook só com
+  // Basic Auth da URL (não assinado → confirmação por consulta, CAP-12).
+  capacidades(): CapacidadesGateway {
+    return {
+      pix: true, boleto: true, tokenizacaoCliente: false, cartaoSalvo: false, preAutorizacao: false,
+      capturaParcial: false, estornoParcial: false, webhookAssinado: false, idempotencia: false, expiracaoPixMinutos: true,
+    };
+  }
+
   private async request<T>(credentials: PaymentProviderCredentials, method: string, path: string, body?: unknown): Promise<T> {
     const key = credentials.secretKey?.trim();
     if (!key) {
-      this.logger.warn(`[DRY-RUN] Pagar.me sem secretKey configurada — ${method} ${path}`);
-      return { id: `dry_${Date.now()}`, status: 'pending' } as unknown as T;
+      exigirCredencialOuDryRun(this.logger, 'Pagar.me', `${method} ${path}`);
+      return { id: `dry_${Date.now()}`, status: 'pending', dryRun: true } as unknown as T;
     }
     const auth = Buffer.from(`${key}:`).toString('base64');
-    const res = await fetch(`${this.baseUrl}${path}`, {
+    const res = await fetchGateway('Pagar.me', `${this.baseUrl}${path}`, {
       method,
       headers: { 'Content-Type': 'application/json', Authorization: `Basic ${auth}` },
       body: body ? JSON.stringify(body) : undefined,
     });
-    if (!res.ok) {
-      const err = await res.text();
-      throw new Error(`Pagar.me ${method} ${path} → ${res.status}: ${err}`);
-    }
+    if (!res.ok) throw await erroDaResposta('Pagar.me', method, path, res);
     return res.json() as Promise<T>;
   }
 
@@ -47,7 +56,7 @@ export class PagarmeAdapter implements IPaymentProvider {
   private async createOrder(credentials: PaymentProviderCredentials, params: CreateChargeParams, paymentMethod: 'pix' | 'boleto' | 'credit_card' | 'debit_card'): Promise<ChargeResult> {
     const paymentConfig: Record<string, unknown> =
       paymentMethod === 'pix'
-        ? { pix: { expires_in: 3600 } }
+        ? { pix: { expires_in: Math.max(60, Math.round((params.expiraEmMinutos ?? 60) * 60)) } }
         : { boleto: { due_at: `${params.dueDate}T23:59:59Z`, instructions: params.description } };
 
     const order = await this.request<any>(credentials, 'POST', '/orders', {
@@ -60,13 +69,14 @@ export class PagarmeAdapter implements IPaymentProvider {
     const charge = order.charges?.[0];
     const result: ChargeResult = { externalId: charge?.id ?? order.id, status: charge?.status ?? order.status };
     const transaction = charge?.last_transaction;
+    const dry = order.dryRun === true;
     if (paymentMethod === 'pix') {
-      result.pixQrCode = transaction?.qr_code_url ?? 'dry_run_qr_base64';
-      result.pixPayload = transaction?.qr_code ?? `00020126360014br.gov.bcb.pix0114dry_${result.externalId}`;
+      result.pixQrCode = transaction?.qr_code_url ?? (dry ? 'dry_run_qr_base64' : undefined);
+      result.pixPayload = transaction?.qr_code ?? (dry ? `00020126360014br.gov.bcb.pix0114dry_${result.externalId}` : undefined);
     }
     if (paymentMethod === 'boleto') {
-      result.boletoUrl = transaction?.url ?? `https://api.pagar.me/dry-run/${result.externalId}`;
-      result.boletoLinhaDigitavel = transaction?.line ?? '00000.00000 00000.000000 00000.000000 0 00000000000000';
+      result.boletoUrl = transaction?.url ?? (dry ? `https://api.pagar.me/dry-run/${result.externalId}` : undefined);
+      result.boletoLinhaDigitavel = transaction?.line ?? (dry ? '00000.00000 00000.000000 00000.000000 0 00000000000000' : undefined);
     }
     return result;
   }
@@ -79,11 +89,11 @@ export class PagarmeAdapter implements IPaymentProvider {
   // — não coletado por este painel administrativo, mesma limitação honesta já
   // usada em MercadoPagoAdapter pra cartão.
   async createCreditCard(): Promise<ChargeResult> {
-    throw new Error('Pagar.me: cobrança de cartão requer token gerado pelo SDK client-side (pagarme.js), não coletado por este painel administrativo.');
+    throw new GatewayConfiguracaoError('Pagar.me: cobrança de cartão requer token gerado pelo SDK client-side (pagarme.js) — GAP-04.');
   }
 
   async createDebitCard(): Promise<ChargeResult> {
-    throw new Error('Pagar.me: cobrança de cartão requer token gerado pelo SDK client-side (pagarme.js), não coletado por este painel administrativo.');
+    throw new GatewayConfiguracaoError('Pagar.me: cobrança de cartão requer token gerado pelo SDK client-side (pagarme.js) — GAP-04.');
   }
 
   createBoleto(credentials: PaymentProviderCredentials, params: CreateChargeParams) {
@@ -103,12 +113,18 @@ export class PagarmeAdapter implements IPaymentProvider {
     return { externalId: subscription.id, status: subscription.status };
   }
 
-  async getStatus(credentials: PaymentProviderCredentials, externalId: string) {
+  private static readonly SITUACAO: Record<string, SituacaoGateway> = {
+    paid: 'APROVADO', overpaid: 'APROVADO', pending: 'PENDENTE', processing: 'PENDENTE',
+    failed: 'RECUSADO', canceled: 'CANCELADO', chargedback: 'ESTORNADO',
+  };
+
+  async getStatus(credentials: PaymentProviderCredentials, externalId: string): Promise<StatusGateway> {
     const charge = await this.request<any>(credentials, 'GET', `/charges/${externalId}`);
-    return { status: charge.status, value: Number(charge.amount) / 100 };
+    return { status: charge.status, value: Number(charge.amount) / 100, situacao: PagarmeAdapter.SITUACAO[charge.status] };
   }
 
-  async refund(credentials: PaymentProviderCredentials, externalId: string) {
+  async refund(credentials: PaymentProviderCredentials, externalId: string, opcoes?: EstornoOpcoes) {
+    if (opcoes?.valor != null) throw new CapacidadeAusenteError(this.code, 'estornoParcial');
     const result = await this.request<{ status: string }>(credentials, 'DELETE', `/charges/${externalId}`);
     return { status: result?.status ?? 'canceled' };
   }
@@ -165,6 +181,9 @@ export class PagarmeAdapter implements IPaymentProvider {
     const eventStatus: string | undefined = charge.status ?? (payload.type as string | undefined)?.split('.')[1];
     const status = statusMap[eventStatus ?? ''];
     if (!status) return null;
-    return { externalId: charge.id, externalReference: charge.order?.code ?? charge.code, status };
+    return {
+      externalId: charge.id, externalReference: charge.order?.code ?? charge.code, status,
+      eventId: typeof payload?.id === 'string' ? payload.id : undefined,
+    };
   }
 }
