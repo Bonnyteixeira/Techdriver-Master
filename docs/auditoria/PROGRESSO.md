@@ -104,9 +104,9 @@ Leitura pela Etapa 6: `WHERE ride_id = :corridaId AND tenant_id = :tenantId ORDE
 | P0-14 | C | Contrato de paradas (`address` × `endereco`) + máximo de 3 paradas validado no backend + paradas na polyline | 1 | P0 | 3 | ⬜ | F1-01, DOC-23 | | |
 | P0-15 | C | Tratar `mfaRequired`, `mfaSetupRequired` e `passwordChangeRequired` no login do app (hoje grava `undefined` como token) | 0 | P0 | 1 | ✅ | F0-01, TELA-01, TELA-02 | f32e7b9 | mobile/src/core/auth/auth.service.test.ts › P0-15 — etapas do login (8) |
 | P0-16 | C | Bloqueio do app por status do motorista + estado online vindo do servidor (`app.store.ts:50`, `HomeScreen.tsx:590-595`) | 0/4 | P0 | 1 | ✅ | RN-037, F0-05, F4-07, TELA-05 | f33531f | backend/src/motoristas/motoristas.service.spec.ts › P0-16 (saída forçada do ar, getAccountStatus); mobile/src/modules/driver/account-status/driverAccountStatus.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › motorista não ATIVO não fica online |
-| P0-17 | C | GPS e alerta de oferta em segundo plano (TaskManager, foreground service, `ACCESS_BACKGROUND_LOCATION`, full-screen intent, som em loop) | 0/4 | P0 | 5 | ⬜ | RN-072, F0-09, F4-08, T-10, TELA-07 | | |
+| P0-17 | C | GPS e alerta de oferta em segundo plano (TaskManager, foreground service, `ACCESS_BACKGROUND_LOCATION`, full-screen intent, som em loop) | 0/4 | P0 | 5 | ✅ | RN-072, F0-09, F4-08, T-10, TELA-07 | c610d7b | `b/tracking/tracking.service.spec.ts` › P0-17 (2 casos: ping sem rideId vai para a corrida ao vivo do JWT, sem corrida fica sem); `m/modules/driver/services/gpsSegundoPlano.test.ts` › 6 casos (tarefa registrada, pings, envio sem rideId, alerta de oferta, permissão "sempre" + foreground service, offline para). Full-screen intent nativo não existe no expo-notifications: alerta MAX repetido (AN-51) |
 | P0-18 | C | Rastreamento ao vivo do motorista para o passageiro (WS `driver.location.update` → `driver.location`) + mapa real | 5 | P0 | 5 | ✅ | F5-12, F5-14, TELA-22 | e6f7db0 | `b/tracking/tracking.service.spec.ts` › P0-18 (2 casos); `b/corridas/corrida-ao-vivo.service.spec.ts` › 4 casos; `m/modules/passenger/rides/posicaoAoVivo.test.ts` › 5 casos |
-| P0-19 | C | Retomada da corrida ativa ao abrir o app (passageiro e motorista) + reconexão do socket com volta às salas | 5 | P0 | 5 | ⬜ | RN-073, F5-11, F5-21, F5-22, TELA-30, EST-06 | | |
+| P0-19 | C | Retomada da corrida ativa ao abrir o app (passageiro e motorista) + reconexão do socket com volta às salas | 5 | P0 | 5 | ✅ | RN-073, F5-11, F5-21, F5-22, TELA-30, EST-06 | ecb0c48 | `b/corridas/corrida-ao-vivo.service.spec.ts` › P0-19 (4 casos: motorista/passageiro pelo JWT, busca abandonada, sem cadastro); `m/modules/shared/ride-resume/retomada.test.ts` › 6 casos (rota por status, decisão da retomada, salas após reconexão) |
 | P0-20 | C | PIN de embarque: mostrar ao passageiro, digitar no app do motorista, esconder do DTO do motorista (`svc:440-449`) | 5 | P0 | 5 | ✅ | RN-060, F5-06, F5-15, TELA-26, TELA-27 | aa9401e | `b/corridas/embarque-pin.spec.ts` › 10 casos (interceptor DRIVER, findOneComoMotorista sem PIN, regeneração no limite); `m/modules/driver/rides/embarque.test.ts` › 4 casos |
 | P0-21 | C | Notificações do passageiro gravadas com `userId` em vez de `passageiro.id` (`svc:1625,1632,1638,1645`) | 8 | P0 | 7 | ⬜ | F8-01, RN-070 | | |
 | P0-22 | C | Push ao passageiro em cancelamento e "sem motorista" + tela `PASSENGER_NO_DRIVER_FOUND` | 4/8 | P0 | 4 | ⬜ | F4-05, PUSH-02, PUSH-03, TELA-21, EST-03 | | |
@@ -191,8 +191,8 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | RN-069 | D | Recibo por e-mail ao passageiro gerado pelo servidor | 7 | P1 | 7 | ⬜ | ↪ P1-08 | | |
 | RN-070 | A | Push obrigatório em todas as transições + notificações gravadas com `userId` | 8 | P1 | 7 | ⬜ | P0-21, PUSH-01..07 | | |
 | RN-071 | C | Vencimento de documentos: avisos 30/7/1 dia, mudança automática de status, reenvio reabre análise | 8 | P1 | 7 | ⬜ | P1-14, F8-02 | | |
-| RN-072 | D | Localização em segundo plano obrigatória para motorista online; para ao ficar offline | 0 | P0 | 5 | ⬜ | ↪ P0-17 | | |
-| RN-073 | D | Retomada da corrida ativa + reconexão do socket | 5 | P0 | 5 | ⬜ | ↪ P0-19 | | |
+| RN-072 | D | Localização em segundo plano obrigatória para motorista online; para ao ficar offline | 0 | P0 | 5 | ✅ (↪ P0-17) | ↪ P0-17 | c610d7b | |
+| RN-073 | D | Retomada da corrida ativa + reconexão do socket | 5 | P0 | 5 | ✅ (↪ P0-19) | ↪ P0-19 | ecb0c48 | |
 | RN-074 | C | Taxa de aceitação do motorista: fórmula definida, endpoint e card no app | 8 | P2 | 7 | ⬜ | P2-07, F8-05, TELA-39 | | |
 | RN-075 | C | Alternância de perfil: mesma conta com dois papéis (D8) + troca de contexto | 0 | P2 | 1 | ✅ | D8, P2-06, F0-03, TELA-11 | 0999ebd | backend/src/auth/perfis.service.spec.ts (6); backend/src/driver-registration/driver-registration.service.spec.ts › RN-075 (3); mobile/src/modules/shared/profiles/profiles.service.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › RN-075 troca de perfil |
 | RN-076 | C | Avaliação pendente: pulável com lembrete na próxima abertura (D7); motorista pode avaliar depois | 7 | P1 | 7 | ⬜ | D7, F7-06, TELA-37 | | |
@@ -209,7 +209,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | TELA-04 | D | `DRIVER_REG_PHONE_OTP` | Auth | P1 | 1 | ✅ (↪ RN-038) | ↪ RN-038 | 17a40fc | ↪ |
 | TELA-05 | C | `DRIVER_ACCOUNT_STATUS` (em análise, doc. pendente, reprovado, suspenso, bloqueado — motivo e próximos passos) | Motorista | P1 | 1 | ✅ | P0-16, F8-03 | f33531f | mobile/src/modules/driver/account-status/driverAccountStatus.test.ts › TELA-05 |
 | TELA-06 | C | `PERMISSIONS_PRIMER` (explicar antes de pedir localização e notificações) | Ambos | P1 | 1 | ✅ | COMP-F0-03 | 7d9ede8 | mobile/src/modules/shared/permissions/permissionsPrimer.test.ts (4) |
-| TELA-07 | D | `DRIVER_BACKGROUND_LOCATION` | Motorista | P0 | 5 | ⬜ | ↪ P0-17 | | |
+| TELA-07 | D | `DRIVER_BACKGROUND_LOCATION` | Motorista | P0 | 5 | ✅ (↪ P0-17) | ↪ P0-17 | c610d7b | |
 | TELA-08 | D | `TERMS_RECONSENT` | Ambos | P1 | 1 | ✅ (↪ RN-040) | ↪ RN-040 | 7fdca06 | ↪ |
 | TELA-09 | C | `SERVICE_UNAVAILABLE` (franquia indisponível) | Passageiro | P1 | 1 | ✅ | P1-13, F0-08 | c849a02 | mobile/src/modules/shared/service-unavailable/serviceAvailability.test.ts |
 | TELA-10 | C | `CHANGE_CITY` | Passageiro | P1 | 1 | ✅ | P1-13, F0-08 | c849a02 | mobile/src/modules/shared/service-unavailable/serviceAvailability.test.ts; mobile/src/modules/onboarding/location/cityByGps.test.ts |
@@ -232,7 +232,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | TELA-27 | D | `DRIVER_BOARDING_PIN_INPUT` | Motorista | P0 | 5 | ✅ (↪ P0-20) | ↪ P0-20 | aa9401e | |
 | TELA-28 | D | `PASSENGER_CHANGE_DESTINATION` | Passageiro | P2 | 5 | ⬜ | ↪ RN-062 | | |
 | TELA-29 | D | `PASSENGER_SHARE_TRIP` | Passageiro | P2 | 5 | ⬜ | ↪ P2-03 | | |
-| TELA-30 | D | `ActiveRideResumeGate` (boot) | Ambos | P0 | 5 | ⬜ | ↪ P0-19 | | |
+| TELA-30 | D | `ActiveRideResumeGate` (boot) | Ambos | P0 | 5 | ✅ (↪ P0-19) | ↪ P0-19 | ecb0c48 | |
 | TELA-31 | D | `DRIVER_CASH_COLLECTION` | Motorista | P1 | 6 | ⬜ | ↪ RN-064 | | |
 | TELA-32 | C | `DRIVER_RIDE_SUMMARY` (resumo reabrível, linhas que somam o total, cupom e % do modelo) | Motorista | P1 | 6 | ⬜ | F6-07 | | |
 | TELA-33 | D | `PASSENGER_RIDE_RECEIPT` | Passageiro | P1 | 7 | ⬜ | ↪ P1-08 | | |
@@ -253,7 +253,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | EST-03 | D | App distinguir `MOTORISTA_NAO_ENCONTRADO` dos demais cancelamentos | P0 | 4 | ⬜ | ↪ P0-22 | | |
 | EST-04 | D | Cancelamento do motorista → redespacho (`MOTORISTA_ACEITO/A_CAMINHO → BUSCANDO_MOTORISTA`) | P1 | 5 | ⬜ | ↪ RN-056 | | |
 | EST-05 | C | `recusar()` sem guarda de status (`svc:3306-3318`) — atômico e com guarda | P1 | 4 | ⬜ | P1-01, F4-04 | | |
-| EST-06 | D | Passageiro preso em `RideTrackingScreen` com `MOTORISTA_CHEGOU`/`EM_ANDAMENTO`/`FINALIZADA` | P0 | 5 | ⬜ | ↪ P0-19 | | |
+| EST-06 | D | Passageiro preso em `RideTrackingScreen` com `MOTORISTA_CHEGOU`/`EM_ANDAMENTO`/`FINALIZADA` | P0 | 5 | ✅ (↪ P0-19) | ↪ P0-19 | ecb0c48 | |
 | EST-07 | C | Estado explícito `AGUARDANDO_PAGAMENTO` (pré-autorização do cartão; com D3 o Pix é pós-pago e vai direto ao despacho) antes de `BUSCANDO_MOTORISTA`; janela começa na aprovação (migration de enum) | P0 | 4 | ⬜ | P0-08, D3 | | |
 | EST-08 | C | Estado `INTERROMPIDA` (SOS/emergência em `EM_ANDAMENTO`) com fechamento proporcional | P2 | 5 | ⬜ | COMP-F5-01 | | |
 
@@ -358,7 +358,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F0-06 | C | Fallback de tenant no cadastro (🟡): remover "tenant ATIVO mais antigo" (pode ser a Holding) (`useTenantId.ts:33`, `driver-registration.service.ts:83`) | P1 | 1 | ✅ | P1-12 | a921f62 | backend/src/driver-registration/driver-registration.controller.spec.ts › F0-06 (3); backend/src/driver-registration/driver-registration.service.spec.ts › F0-06; mobile/src/modules/driver-registration/hooks/useTenantId.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › F0-06 |
 | F0-07 | D | Bloqueio de tenant sem prontidão (🟡): checklist raso, create imediato não checa `tenant.status`, sem 409 | P1 | 1 | ✅ (↪ RN-036) | ↪ RN-036 | 41abc4f | ↪ |
 | F0-08 | D | App trata franquia indisponível (🟡): mensagem crua | P1 | 1 | ✅ (↪ TELA-09/10) | ↪ TELA-09, TELA-10 | c849a02 | ↪ |
-| F0-09 | D | Localização em segundo plano (❌) | P0 | 5 | ⬜ | ↪ P0-17 | | |
+| F0-09 | D | Localização em segundo plano (❌) | P0 | 5 | ✅ (↪ P0-17) | ↪ P0-17 | c610d7b | |
 | F0-10 | C | Termos do passageiro (🟡): texto fixo no app, versão `'1.0'` fixa, sem reaceite | P1 | 1 | ✅ | RN-040 | 7fdca06 | backend/src/passenger-registration/passenger-registration.service.spec.ts › RN-040 (3) |
 | F0-11 | D | Termos do motorista (🟡): LGPD não gravado no autocadastro | P0 | 1 | ✅ (↪ P0-23) | ↪ P0-23 | d3054f3 | ↪ |
 
@@ -421,7 +421,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F4-05 | D | Sem motorista: aviso ao passageiro (🟡) | P0 | 4 | ⬜ | ↪ P0-22 | | |
 | F4-06 | D | Pix/aprovação operacional dentro da janela (❌ bug) | P0 | 4 | ⬜ | ↪ P0-08 | | |
 | F4-07 | D | Online e offline (🟡): estado do servidor; despacho ignorar OFFLINE | P0 | 1 | ✅ lado app/servidor (↪ P0-16); filtro OFFLINE no despacho = COMP-F4-01 (Etapa 4) | ↪ P0-16 (+ COMP-F4-01 no despacho) | f33531f | ↪ |
-| F4-08 | D | Oferta em segundo plano (🟡) | P0 | 5 | ⬜ | ↪ P0-17 | | |
+| F4-08 | D | Oferta em segundo plano (🟡) | P0 | 5 | ✅ (↪ P0-17) | ↪ P0-17 | c610d7b | |
 | F4-09 | D | Recusa/timeout passa ao próximo (🟡) | P1 | 4 | ⬜ | ↪ P1-02 | | |
 | F4-10 | D | Motorista ocupado não aceita outra (❌) | P1 | 4 | ⬜ | ↪ RN-054 | | |
 | F4-11 | C | Card da oferta: mostrar o nome da categoria (🟡) | P1 | 4 | ⬜ | — | | |
@@ -439,8 +439,8 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F5-07 | D | Ligação mascarada (🟡) | P2 | 5 | ⏸ (B-04) | ↪ RN-061 | | |
 | F5-08 | C | Navegação até embarque (🟡): navegação até paradas e destino; rota no mapa | P1 | 5 | ⬜ | — | | |
 | F5-09 | C | Mapa em tela cheia, motorista (🟡): cards ocupam o rodapé (PRD §14.3) | P2 | 5 | ⬜ | — | | |
-| F5-10 | C | Rastreamento durante a viagem (🟡): só com app aberto; trajeto real persistido para o preço | P0 | 5 | ⬜ | P0-17, P0-10 | | |
-| F5-11 | D | Retomada ao reabrir, motorista (🟡) | P0 | 5 | ⬜ | ↪ P0-19 | | |
+| F5-10 | C | Rastreamento durante a viagem (🟡): só com app aberto; trajeto real persistido para o preço | P0 | 5 | ✅ | P0-17, P0-10 | c610d7b | `b/tracking/tracking.service.spec.ts` › P0-17 (ping de segundo plano entra na trilha da corrida ao vivo); o uso da trilha no preço é o P0-10 (Etapa 6) |
+| F5-11 | D | Retomada ao reabrir, motorista (🟡) | P0 | 5 | ✅ (↪ P0-19) | ↪ P0-19 | ecb0c48 | |
 | F5-12 | D | Rastreamento em tempo real WS (❌) | P0 | 5 | ✅ (↪ P0-18) | ↪ P0-18 | e6f7db0 | |
 | F5-13 | D | Alterar destino com recálculo (❌) | P2 | 5 | ⬜ | ↪ RN-062 | | |
 | F5-14 | D | Mapa em tela cheia, passageiro (❌) | P0 | 5 | ✅ (↪ P0-18) | ↪ P0-18 | e6f7db0 | |
@@ -450,8 +450,8 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F5-18 | D | Taxa de cancelamento por categoria (❌) | P1 | 5 | ⬜ | ↪ RN-055 | | |
 | F5-19 | D | Cancelamento pelo motorista (❌) | P1 | 5 | ⬜ | ↪ RN-056, TELA-24 | | |
 | F5-20 | D | No-show (🟡) | P1 | 5 | ⬜ | ↪ RN-057 | | |
-| F5-21 | D | Retomada ao reabrir, passageiro (❌) | P0 | 5 | ⬜ | ↪ P0-19 | | |
-| F5-22 | D | Perda de conexão do socket (❌) | P0 | 5 | ⬜ | ↪ P0-19 | | |
+| F5-21 | D | Retomada ao reabrir, passageiro (❌) | P0 | 5 | ✅ (↪ P0-19) | ↪ P0-19 | ecb0c48 | |
+| F5-22 | D | Perda de conexão do socket (❌) | P0 | 5 | ✅ (↪ P0-19) | ↪ P0-19 | ecb0c48 | |
 
 ### Fase 6 — Finalização (5 🟡 + 2 ❌)
 
@@ -503,7 +503,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | T-06 | D | Certificate pinning (🟡) | P0 | 1 | ⏸ (↪ P0-24, pins reais B-05) | ↪ P0-24 | b7c2619 | ↪ |
 | T-07 | C | Chaves expostas (🟡): restringir `EXPO_PUBLIC_MAPS_API_KEY` por pacote+SHA-1 (console Google — documentar passo, credencial do dono); `allowBackup="true"` revisar | P2 | 1 | ✅ código (allowBackup=false) / ⏸ restrição da chave no console Google (credencial do dono) | P2-09 | b7c2619 | mobile/src/core/security/nativeSecurityConfig.test.ts › T-07 |
 | T-08 | D | Webhooks duplicados (🟡): tabela `webhook_events`; despacho condicional | P1 | 2 | ⬜ | ↪ RN-051 | | |
-| T-10 | D | GPS do motorista em segundo plano (❌) | P0 | 5 | ⬜ | ↪ P0-17 | | |
+| T-10 | D | GPS do motorista em segundo plano (❌) | P0 | 5 | ✅ (↪ P0-17) | ↪ P0-17 | c610d7b | |
 
 ## Complementos — linhas ✅ com "o que falta" preenchido
 
@@ -573,6 +573,7 @@ Problemas encontrados durante o programa e fora do escopo do item em curso. Form
 | AN-06 | 2026-11-01 | Etapa 1 | Documentos do motorista (`driver_documents.arquivo_base64`) continuam em base64 na coluna; a selfie e as fotos do veículo do autocadastro já passam pelo `StorageService` (F0-04). Migrar documentos exige colunas url/storage_key e ajustar a análise no painel (motoristas) | `b/motoristas/entities/driver-document.entity.ts:30` | 7 (ou 9) | ⬜ |
 | AN-07 | 2026-11-01 | Etapa 1 | Painel sem tela para a Matriz publicar nova versão dos termos (RN-040): a API existe (`GET/POST /legal-terms`, MASTER_ROLES), a publicação hoje é por API | `b/legal-terms/legal-terms.controller.ts` | 8 | ⬜ |
 | AN-08 | 2026-11-01 | Etapa 1 | Ambiente local (Docker, NODE_ENV=production) não envia SMS: sem provedor o OTP responde 503 e com `SMS_PROVIDER=log` o código não vai ao log em produção — cadastro pelo app no stack local exige provedor real (B-03) ou rodar o backend fora do Docker (NODE_ENV=development, código no log) | `b/phone-verification/sms/sms-provider.ts` | 1 (B-03) | ⬜ |
+| AN-51 | 2026-11-03 | Etapa 5 | Full-screen intent da oferta (P0-17/RN-072) não tem API no `expo-notifications`: hoje a oferta em segundo plano toca como notificação MAX repetida (heads-up + tela bloqueada). Tela cheia sobre o bloqueio exige módulo nativo (`USE_FULL_SCREEN_INTENT` + `setFullScreenIntent`) — numeração AN-5x para não colidir com outras etapas em paralelo | `m/modules/driver/services/gpsSegundoPlano.ts` | 9 (nativo) | ⬜ |
 
 ---
 
