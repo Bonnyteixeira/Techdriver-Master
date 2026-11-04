@@ -3007,7 +3007,13 @@ export class CorridasService {
     await this.geofenceRulesService.assertPermitido(params.tenantId, categoriaIdValida, geoPonto(params.destinoLat, params.destinoLng), 'permitirDesembarque');
 
     const { categoria, servicosSolicitados, tarifaBase, totalServicos, taxasAdicionais, total, acrescimoPercentual, acrescimoFixo } =
-      await this.calcularTarifaPorDistancia(params.tenantId, distanciaKm, tempoMin, categoriaIdValida, params.serviceOptionIds);
+      // F2-05 — origem/destino entram no motor: sem eles a regra dinâmica
+      // GEOGRÁFICA (escopo por raio/cerca) nunca casava na estimativa e o
+      // passageiro via um preço menor que o do fechamento.
+      await this.calcularTarifaPorDistancia(params.tenantId, distanciaKm, tempoMin, categoriaIdValida, params.serviceOptionIds, new Date(), {
+        origem: { lat: params.origemLat, lng: params.origemLng },
+        destino: { lat: params.destinoLat, lng: params.destinoLng },
+      });
 
     // Cupom — o desconto incide sobre a tarifa (tarifaBase+dinâmica+
     // serviços), nunca sobre taxasAdicionais (pedágio/espera são repasses,

@@ -2764,6 +2764,17 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     });
   });
 
+  describe('estimarCorrida — dinâmica geográfica (F2-05)', () => {
+    it('manda origem e destino ao motor (regra dinâmica por área casa já na estimativa)', async () => {
+      mockPricingService.calculateFare.mockResolvedValue(40);
+      mockDynamicFaresService.calcularAcrescimoTotal.mockResolvedValue(0);
+      await service.estimarCorrida({ tenantId: 'tenant-A', origemLat: -21.1, origemLng: -48.9, destinoLat: -21.2, destinoLng: -49.0 });
+      expect(mockPricingEngine.computeFare).toHaveBeenCalledWith(expect.objectContaining({
+        origem: { lat: -21.1, lng: -48.9 }, destino: { lat: -21.2, lng: -49.0 },
+      }));
+    });
+  });
+
   describe('estimarCorrida — C-07 (não vaza a entidade ServiceCategory)', () => {
     it('devolve categoria enxuta { id, name, iconUrl }, sem baseFare/pricePerKm/deletedAt', async () => {
       const catCompleta = {

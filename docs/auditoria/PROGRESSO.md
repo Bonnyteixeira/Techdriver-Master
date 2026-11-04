@@ -362,7 +362,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F2-02 | D | Bandeirada/km/min/mínimo (🟡): `includedDistanceKm`/`includedTimeMinutes` ignorados | P2 | 3 | ⬜ | ↪ F2-12 | | |
 | F2-03 | D | Tarifa por categoria (🟡): uma `PricingRule` ativa iguala todas as categorias | P1 | 3 | ⬜ | ↪ RN-044 | | |
 | F2-04 | D | Tarifa dinâmica (🟡) — parte multiplicador da cerca | P1 | 3 | ⬜ | ↪ RN-044 | | |
-| F2-05 | C | Tarifa dinâmica (🟡): regra geográfica fora da estimativa (`svc:2959`) | P1 | 3 | ⬜ | P1-16 | | |
+| F2-05 | C | Tarifa dinâmica (🟡): regra geográfica fora da estimativa (`svc:2959`) | P1 | 3 | ✅ | P1-16 | (este commit) | backend/src/corridas/corridas.service.spec.ts › estimarCorrida — dinâmica geográfica (F2-05) (1) |
 | F2-06 | C | Tela de categorias (🟡): não filtra `serviceType` (DELIVERY/SCHEDULED aparecem) | P1 | 3 | ⬜ | P1-16, RN-077, P2-08 | | |
 | F2-07 | C | ETA por categoria (🟡): mostra duração da viagem, não chegada do motorista | P1 | 3 | ⬜ | P1-15, B-07 | | |
 | F2-08 | C | Nenhuma categoria disponível (🟡): erro de estimativa ignorado (`RideRequestScreen.tsx:277,320`) | P1 | 3 | ⬜ | P1-16 | | |
