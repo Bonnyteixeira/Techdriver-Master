@@ -333,6 +333,11 @@ export const MAPA_DADOS_PESSOAIS: RegraPii[] = [
     acao: 'RETER', baseLegal: BL_FISCAL,
   },
   {
+    tabela: 'gorjetas_corrida', chaves: [{ coluna: 'passageiro_id', conjunto: 'P' }, { coluna: 'motorista_id', conjunto: 'M' }],
+    categoria: 'Gorjetas', exportar: ['corrida_id', 'valor', 'metodo', 'status', 'paga_at', 'created_at'],
+    acao: 'RETER', baseLegal: BL_FISCAL,
+  },
+  {
     tabela: 'security_occurrences', chaves: [{ coluna: 'motorista_id', conjunto: 'M' }, { coluna: 'passageiro_id', conjunto: 'P' }],
     categoria: 'Ocorrências de segurança', exportar: ['numero', 'tipo', 'data', 'status', 'resumo'], acao: 'RETER', baseLegal: BL_SEGURANCA,
   },

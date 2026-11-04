@@ -78,6 +78,7 @@ export const Routes = {
   // P1-09 / TELA-34, TELA-35 — contestação de valor (abrir e acompanhar).
   PASSENGER_FARE_DISPUTE: 'PassengerFareDispute',
   PASSENGER_FARE_DISPUTE_DETAIL: 'PassengerFareDisputeDetail',
+  PASSENGER_TIP: 'PassengerTip', // RN-067 / TELA-36
   PASSENGER_WALLET: 'PassengerWallet',
   PASSENGER_PAYMENTS: 'PassengerPayments',
   PASSENGER_REFERRALS: 'PassengerReferrals',

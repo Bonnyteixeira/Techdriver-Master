@@ -485,6 +485,56 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
     });
   });
 
+  describe('RN-067 — transferirGorjeta', () => {
+    const params = { tenantId: 'tenant-A', passageiroId: 'pass-1', motoristaId: 'mot-1', valor: 10, gorjetaId: 'gorj-1', descricao: 'Gorjeta' };
+    const carteiraPass = { id: 'w-pass', ownerId: 'pass-1', ownerType: WalletOwnerType.PASSENGER, tenantId: 'tenant-A', balance: 25, balanceBlocked: 5 };
+    const carteiraMot = { id: 'w-mot', ownerId: 'mot-1', ownerType: WalletOwnerType.DRIVER, tenantId: 'tenant-A', balance: 100, balanceBlocked: 0 };
+
+    beforeEach(() => {
+      mockWalletRepo.findOne.mockImplementation(({ where }: any) => Promise.resolve(where.ownerId === 'pass-1' ? { ...carteiraPass } : { ...carteiraMot }));
+      mockTxRepo.findOne.mockResolvedValue(null);
+      mockTxRepo.create.mockImplementation((v: any) => v);
+      mockTxRepo.save.mockImplementation((v: any) => Promise.resolve(v));
+    });
+
+    it('debita o passageiro e credita 100% ao motorista na mesma transação, com a gorjeta como referência', async () => {
+      await service.transferirGorjeta(params);
+      expect(mockWalletRepo.manager.transaction).toHaveBeenCalledTimes(1);
+      expect(mockWalletRepo.decrement).toHaveBeenCalledWith({ id: 'w-pass' }, 'balance', 10);
+      expect(mockWalletRepo.increment).toHaveBeenCalledWith({ id: 'w-mot' }, 'balance', 10);
+      expect(mockTxRepo.save).toHaveBeenCalledWith(expect.objectContaining({ walletId: 'w-pass', type: TransactionType.DEBITO, amount: 10, balanceAfter: 15, referenceId: 'gorj-1', referenceType: 'GORJETA_CORRIDA' }));
+      expect(mockTxRepo.save).toHaveBeenCalledWith(expect.objectContaining({ walletId: 'w-mot', type: TransactionType.CREDITO, amount: 10, balanceAfter: 110, referenceId: 'gorj-1', referenceType: 'GORJETA_CORRIDA' }));
+      // Nada de comissão/royalty: só os dois lançamentos.
+      expect(mockTxRepo.save).toHaveBeenCalledTimes(2);
+    });
+
+    it('saldo disponível (saldo − bloqueado) insuficiente → 400 e nada é movimentado', async () => {
+      await expect(service.transferirGorjeta({ ...params, valor: 21 })).rejects.toThrow('Saldo insuficiente');
+      expect(mockWalletRepo.decrement).not.toHaveBeenCalled();
+      expect(mockWalletRepo.increment).not.toHaveBeenCalled();
+    });
+
+    it('reaplicar é idempotente (lançamentos já existentes não se repetem)', async () => {
+      mockTxRepo.findOne.mockResolvedValue({ id: 'tx-existente' });
+      await service.transferirGorjeta(params);
+      expect(mockWalletRepo.decrement).not.toHaveBeenCalled();
+      expect(mockWalletRepo.increment).not.toHaveBeenCalled();
+    });
+
+    it('carteira de outro tenant é recusada', async () => {
+      mockWalletRepo.findOne.mockImplementation(({ where }: any) => Promise.resolve(where.ownerId === 'pass-1' ? { ...carteiraPass } : { ...carteiraMot, tenantId: 'tenant-B' }));
+      await expect(service.transferirGorjeta(params)).rejects.toThrow('Carteira não pertence a esta operação');
+      expect(mockWalletRepo.decrement).not.toHaveBeenCalled();
+    });
+
+    it('usa o manager do chamador quando informado (gorjeta PAGA na mesma transação)', async () => {
+      const manager: any = { getRepository: (e: any) => (e === Wallet ? mockWalletRepo : mockTxRepo), query: jest.fn() };
+      await service.transferirGorjeta(params, manager);
+      expect(mockWalletRepo.manager.transaction).not.toHaveBeenCalled();
+      expect(mockWalletRepo.increment).toHaveBeenCalledWith({ id: 'w-mot' }, 'balance', 10);
+    });
+  });
+
   describe('creditSettlement / reverseSettlement (P1 — Financial Settlement Engine)', () => {
     const params = {
       ownerId: 'driver-1', ownerType: WalletOwnerType.DRIVER, tenantId: 'tenant-A',

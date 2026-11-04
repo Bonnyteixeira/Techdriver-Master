@@ -40,6 +40,7 @@ export default function PassengerNavigator() {
       <Stack.Screen name={Routes.PASSENGER_RIDE_RECEIPT} getComponent={() => require('@modules/passenger/history/RideReceiptScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_FARE_DISPUTE} getComponent={() => require('@modules/passenger/disputes/FareDisputeScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_FARE_DISPUTE_DETAIL} getComponent={() => require('@modules/passenger/disputes/FareDisputeDetailScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_TIP} getComponent={() => require('@modules/passenger/tips/TipScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_WALLET} getComponent={() => require('@modules/passenger/wallet/WalletScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_PAYMENTS} getComponent={() => require('@modules/passenger/payments/PaymentsScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_REFERRALS} getComponent={() => require('@modules/shared/referrals/ReferralsScreen').default} />

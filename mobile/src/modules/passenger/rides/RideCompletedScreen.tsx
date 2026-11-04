@@ -19,9 +19,8 @@ import { alternarTag, filtrarTagsDaNota, tagsParaNota } from '@modules/shared/ra
 // `corridaId` (historyService.getDetalhe, mesmo GET /corridas/:id já usado
 // no Histórico) e avalia de verdade via ratingsService.avaliarMotorista
 // (POST /ratings, já existia no projeto — só não estava conectado aqui).
-// "Gorjeta" foi removida: não existe nenhum conceito de tip no backend
-// (grep vazio em corridas/payments) — mantê-la seria fingir uma
-// funcionalidade que não existe.
+// RN-067 / TELA-36: a gorjeta voltou com modelo e repasse reais
+// (backend/src/gorjetas) — link "Dar gorjeta" abaixo do recibo.
 
 const PAYMENT_LABELS: Record<string, string> = {
   CARTEIRA_DIGITAL: 'Carteira TechDriver',
@@ -183,6 +182,11 @@ export default function RideCompletedScreen() {
           {!!corridaId && (
             <TouchableOpacity onPress={() => navigation.navigate(Routes.PASSENGER_RIDE_RECEIPT, { id: corridaId })} activeOpacity={0.7}>
               <Text style={s.receiptLink}>Ver recibo detalhado</Text>
+            </TouchableOpacity>
+          )}
+          {!!corridaId && (
+            <TouchableOpacity onPress={() => navigation.navigate(Routes.PASSENGER_TIP, { corridaId })} activeOpacity={0.7}>
+              <Text style={s.receiptLink}>Dar gorjeta ao motorista</Text>
             </TouchableOpacity>
           )}
         </View>

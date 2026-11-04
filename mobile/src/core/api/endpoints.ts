@@ -230,6 +230,8 @@ export const Endpoints = {
   CORRIDA_RECIBO_EMAIL: (id: string) => `/corridas/${id}/recibo/email`,
   // P1-09 / RN-068 — contestação de valor (GET = a da corrida ou null; POST = abrir).
   CONTESTACAO_CORRIDA: (corridaId: string) => `/contestacoes/corrida/${corridaId}`,
+  // RN-067 / TELA-36 — gorjeta ao motorista.
+  GORJETA_CORRIDA: (corridaId: string) => `/gorjetas/corrida/${corridaId}`,
   // Missão Enterprise Gold Final (achado M) — Regra Operacional
   // `exigirConfirmacaoPassageiro`: sem isto, `iniciar()` (Estado 04) fica
   // bloqueado pra sempre (ver corridas.service.ts).

@@ -36,6 +36,8 @@ export const ROYALTY_MONTHLY = 'ROYALTY_MONTHLY';
 export const COMISSAO_CORRIDA_DINHEIRO = 'COMISSAO_CORRIDA_DINHEIRO';
 // P1-09 / RN-068 — efeito financeiro de contestação de valor procedente.
 export const CONTESTACAO_CORRIDA = 'CONTESTACAO_CORRIDA';
+// RN-067 — gorjeta (débito no passageiro, crédito de 100% no motorista).
+export const GORJETA_CORRIDA = 'GORJETA_CORRIDA';
 
 // Filtros do extrato da Carteira (BR-WALLET-011) — mesmo padrão de
 // MinhasFiltros em corridas.service.ts.
@@ -533,6 +535,67 @@ export class WalletsService {
         () => txRepo.findOne({ where: { walletId: wallet.id, referenceId: params.contestacaoId, type } }),
       );
     });
+  }
+
+  // RN-067 — gorjeta paga com saldo da carteira do passageiro: débito no
+  // passageiro e crédito de 100% no motorista NA MESMA transação (nunca um
+  // sem o outro), sem comissão e sem nada para a Matriz (D1). Locks nas duas
+  // carteiras em ordem fixa de ownerId (duas gorjetas cruzadas não travam).
+  // Saldo disponível = balance − balanceBlocked; insuficiente = 400.
+  // Idempotente por (carteira, gorjetaId, tipo). `manager` opcional para o
+  // chamador gravar a gorjeta como PAGA na mesma transação.
+  async transferirGorjeta(params: {
+    tenantId: string;
+    passageiroId: string;
+    motoristaId: string;
+    valor: number;
+    gorjetaId: string;
+    descricao: string;
+  }, manager?: EntityManager): Promise<void> {
+    const amount = +Number(params.valor).toFixed(2);
+    if (!(amount > 0)) throw new BadRequestException('Valor de gorjeta inválido');
+
+    const executar = async (m: EntityManager) => {
+      const walletRepo = m.getRepository(Wallet);
+      const txRepo = m.getRepository(WalletTransaction);
+      const pares: Array<[string, WalletOwnerType]> = [
+        [params.passageiroId, WalletOwnerType.PASSENGER],
+        [params.motoristaId, WalletOwnerType.DRIVER],
+      ];
+      const travadas = new Map<string, Wallet>();
+      for (const [ownerId, ownerType] of [...pares].sort((a, b) => a[0].localeCompare(b[0]))) {
+        travadas.set(ownerId, await this.findOrCreateWalletLocked(m, walletRepo, ownerId, ownerType, params.tenantId));
+      }
+      const origem = travadas.get(params.passageiroId)!;
+      const destino = travadas.get(params.motoristaId)!;
+      if (origem.tenantId !== params.tenantId || destino.tenantId !== params.tenantId) {
+        throw new ForbiddenException('Carteira não pertence a esta operação');
+      }
+
+      const jaDebitada = await txRepo.findOne({ where: { walletId: origem.id, referenceId: params.gorjetaId, type: TransactionType.DEBITO } });
+      if (!jaDebitada) {
+        const disponivel = Number(origem.balance) - Number(origem.balanceBlocked ?? 0);
+        if (disponivel < amount) throw new BadRequestException('Saldo insuficiente na carteira para esta gorjeta');
+        await walletRepo.decrement({ id: origem.id }, 'balance', amount);
+        await txRepo.save(txRepo.create({
+          walletId: origem.id, tenantId: params.tenantId, type: TransactionType.DEBITO, amount,
+          balanceAfter: +(Number(origem.balance) - amount).toFixed(2), status: TransactionStatus.CONCLUIDO,
+          referenceId: params.gorjetaId, referenceType: GORJETA_CORRIDA, description: params.descricao,
+        }));
+      }
+      const jaCreditada = await txRepo.findOne({ where: { walletId: destino.id, referenceId: params.gorjetaId, type: TransactionType.CREDITO } });
+      if (!jaCreditada) {
+        await walletRepo.increment({ id: destino.id }, 'balance', amount);
+        await txRepo.save(txRepo.create({
+          walletId: destino.id, tenantId: params.tenantId, type: TransactionType.CREDITO, amount,
+          balanceAfter: +(Number(destino.balance) + amount).toFixed(2), status: TransactionStatus.CONCLUIDO,
+          referenceId: params.gorjetaId, referenceType: GORJETA_CORRIDA, description: params.descricao,
+        }));
+      }
+    };
+
+    if (manager) return executar(manager);
+    return this.walletRepo.manager.transaction(executar);
   }
 
   // Reverte um crédito de liquidação (estorno de pagamento). Só gera o débito

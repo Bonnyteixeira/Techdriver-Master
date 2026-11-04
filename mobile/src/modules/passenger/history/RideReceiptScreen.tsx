@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
-import { FileDown, Mail, Scale } from 'lucide-react-native';
+import { FileDown, Mail, Scale, HandCoins } from 'lucide-react-native';
 import { Routes } from '@navigation/routes';
 import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
@@ -136,6 +136,11 @@ export default function RideReceiptScreen() {
               <TouchableOpacity style={[s.actionCard, { marginTop: 10 }]} onPress={() => navigation.navigate(Routes.PASSENGER_FARE_DISPUTE, { corridaId: rideId })} activeOpacity={0.8}>
                 <Scale size={18} color={colors.turquoise} />
                 <Text style={s.actionText}>Contestar valor</Text>
+              </TouchableOpacity>
+              {/* RN-067 / TELA-36: gorjeta (100% ao motorista; regras no servidor). */}
+              <TouchableOpacity style={[s.actionCard, { marginTop: 10 }]} onPress={() => navigation.navigate(Routes.PASSENGER_TIP, { corridaId: rideId })} activeOpacity={0.8}>
+                <HandCoins size={18} color={colors.turquoise} />
+                <Text style={s.actionText}>Dar gorjeta</Text>
               </TouchableOpacity>
             </>
           )}
