@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { SupportService } from './support.service';
+import { SupportService, taxaDevolucaoDaConfiguracao, SETTING_TAXA_DEVOLUCAO } from './support.service';
 import { SupportTicket, TicketStatus, TicketTipo, IncidentStage, LostItemStage, LostItemDriverResponse, LostItemDeliveryMethod } from './entities/support-ticket.entity';
 import { TicketMessage } from './entities/ticket-message.entity';
 import { ComplaintCategory } from './entities/complaint-category.entity';
@@ -10,6 +10,7 @@ import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { Corrida } from '../corridas/entities/corrida.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { SettingsService } from '../settings/settings.service';
 import { Role } from '../roles/roles.enum';
 import { ScopedRequester } from '../common/utils/tenant-scope.util';
 
@@ -56,6 +57,7 @@ const mockCorridaRepo = { findOne: jest.fn(), find: jest.fn() };
 
 const mockAuditLogsService = { log: jest.fn() };
 const mockNotificationsService = { create: jest.fn(), sendPush: jest.fn() };
+const mockSettingsService = { findAll: jest.fn().mockResolvedValue({}) };
 
 describe('SupportService — auditoria (Fase 2 item 6)', () => {
   let service: SupportService;
@@ -73,6 +75,7 @@ describe('SupportService — auditoria (Fase 2 item 6)', () => {
         { provide: getRepositoryToken(Corrida), useValue: mockCorridaRepo },
         { provide: AuditLogsService, useValue: mockAuditLogsService },
         { provide: NotificationsService, useValue: mockNotificationsService },
+        { provide: SettingsService, useValue: mockSettingsService },
       ],
     }).compile();
 
@@ -82,6 +85,7 @@ describe('SupportService — auditoria (Fase 2 item 6)', () => {
     mockTicketRepo.update.mockResolvedValue({ affected: 1 });
     mockTicketRepo.manager.query.mockResolvedValue([{ seq: 1 }]);
     mockMotoristaRepo.findOne.mockResolvedValue(null);
+    mockSettingsService.findAll.mockResolvedValue({});
     const msgQb: any = { where: jest.fn(), andWhere: jest.fn(), orderBy: jest.fn(), getMany: jest.fn().mockResolvedValue([]) };
     Object.values(msgQb).forEach((fn: any) => fn.mockReturnValue(msgQb));
     msgQb.getMany.mockResolvedValue([]);
@@ -600,6 +604,71 @@ describe('SupportService — auditoria (Fase 2 item 6)', () => {
       expect(mockTicketRepo.update).toHaveBeenCalledWith('t-1', {
         lostItemDeliveryMethod: LostItemDeliveryMethod.ENTREGA,
         lostItemStage: LostItemStage.EM_DEVOLUCAO,
+        lostItemDeliveryFeeCents: null,
+      });
+    });
+
+    describe('F7-09 — taxa de devolução e consulta paginada', () => {
+      it('ENTREGA grava no ticket a taxa da configuração do tenant (nunca do app) e avisa o passageiro', async () => {
+        mockSettingsService.findAll.mockResolvedValue({ [SETTING_TAXA_DEVOLUCAO]: '1500' });
+        mockTicketRepo.findOne
+          .mockResolvedValueOnce({ id: 't-1', tenantId: 'tenant-A', openedBy: 'user-1', tipo: TicketTipo.OBJETO_PERDIDO, lostItemStage: LostItemStage.OBJETO_ENCONTRADO })
+          .mockResolvedValueOnce({ id: 't-1', tenantId: 'tenant-A', openedBy: 'user-1', tipo: TicketTipo.OBJETO_PERDIDO, protocolo: 'OP-2026-00001' });
+
+        await service.chooseLostItemDelivery('user-1', 't-1', LostItemDeliveryMethod.ENTREGA);
+
+        expect(mockSettingsService.findAll).toHaveBeenCalledWith('tenant-A');
+        expect(mockTicketRepo.update).toHaveBeenCalledWith('t-1', expect.objectContaining({ lostItemDeliveryFeeCents: 1500 }));
+        expect(mockNotificationsService.create).toHaveBeenCalledWith(
+          'user-1', 'tenant-A', 'Devolução agendada', expect.stringContaining('R$ 15,00'), undefined, 't-1', 'support_ticket',
+        );
+      });
+
+      it('RETIRADA não tem taxa, mesmo com taxa configurada', async () => {
+        mockSettingsService.findAll.mockResolvedValue({ [SETTING_TAXA_DEVOLUCAO]: '1500' });
+        mockTicketRepo.findOne
+          .mockResolvedValueOnce({ id: 't-1', tenantId: 'tenant-A', openedBy: 'user-1', tipo: TicketTipo.OBJETO_PERDIDO, lostItemStage: LostItemStage.OBJETO_ENCONTRADO })
+          .mockResolvedValueOnce({ id: 't-1', tenantId: 'tenant-A', openedBy: 'user-1', tipo: TicketTipo.OBJETO_PERDIDO, protocolo: 'OP-2026-00001' });
+
+        await service.chooseLostItemDelivery('user-1', 't-1', LostItemDeliveryMethod.RETIRADA);
+
+        expect(mockTicketRepo.update).toHaveBeenCalledWith('t-1', expect.objectContaining({ lostItemDeliveryFeeCents: null }));
+      });
+
+      it('getMyLostItem() devolve a cotação da taxa antes da escolha', async () => {
+        mockSettingsService.findAll.mockResolvedValue({ [SETTING_TAXA_DEVOLUCAO]: '990' });
+        mockTicketRepo.findOne.mockResolvedValue({ id: 't-1', tenantId: 'tenant-A', openedBy: 'user-1', tipo: TicketTipo.OBJETO_PERDIDO });
+
+        const r = await service.getMyLostItem('user-1', 't-1');
+
+        expect(r.taxaEntregaCents).toBe(990);
+      });
+
+      it('configuração inválida (texto, negativa, decimal ou acima do teto) vale como sem taxa', () => {
+        expect(taxaDevolucaoDaConfiguracao(undefined)).toBe(0);
+        expect(taxaDevolucaoDaConfiguracao('abc')).toBe(0);
+        expect(taxaDevolucaoDaConfiguracao('-100')).toBe(0);
+        expect(taxaDevolucaoDaConfiguracao('10.5')).toBe(0);
+        expect(taxaDevolucaoDaConfiguracao('50001')).toBe(0);
+        expect(taxaDevolucaoDaConfiguracao(' 2500 ')).toBe(2500);
+      });
+
+      it('listMyLostItems() pagina no banco (skip/take) e devolve o total', async () => {
+        (mockTicketRepo as any).findAndCount = jest.fn().mockResolvedValue([[{ id: 't-3' }], 41]);
+
+        const r = await service.listMyLostItems('user-1', 3, 20);
+
+        expect((mockTicketRepo as any).findAndCount).toHaveBeenCalledWith(expect.objectContaining({
+          where: { openedBy: 'user-1', tipo: TicketTipo.OBJETO_PERDIDO }, skip: 40, take: 20,
+        }));
+        expect(r).toEqual({ items: [{ id: 't-3' }], total: 41, page: 3, limit: 20 });
+      });
+
+      it('listMyLostItems() aplica o teto de 50 itens por página', async () => {
+        (mockTicketRepo as any).findAndCount = jest.fn().mockResolvedValue([[], 0]);
+        const r = await service.listMyLostItems('user-1', 1, 10_000);
+        expect(r.limit).toBe(50);
+        expect((mockTicketRepo as any).findAndCount).toHaveBeenCalledWith(expect.objectContaining({ take: 50, skip: 0 }));
       });
     });
   });
@@ -607,13 +676,21 @@ describe('SupportService — auditoria (Fase 2 item 6)', () => {
   describe('Objetos Perdidos — App Motorista (self-service)', () => {
     const motorista = { id: 'mot-1', userId: 'driver-user-1', tenantId: 'tenant-A', name: 'João Motorista' };
 
-    it('listLostItemsForDriver() retorna vazio quando o motorista não tem nenhuma corrida', async () => {
+    it('F7-09: listLostItemsForDriver() pagina com EXISTS escopado ao tenant, sem carregar as corridas do motorista', async () => {
       mockMotoristaRepo.findOne.mockResolvedValue(motorista);
-      mockCorridaRepo.find.mockResolvedValue([]);
+      const qb: any = {};
+      ['where', 'andWhere', 'orderBy', 'skip', 'take'].forEach((m) => { qb[m] = jest.fn().mockReturnValue(qb); });
+      qb.getManyAndCount = jest.fn().mockResolvedValue([[{ id: 't-1' }], 1]);
+      (mockTicketRepo as any).createQueryBuilder = jest.fn().mockReturnValue(qb);
 
-      const result = await service.listLostItemsForDriver('driver-user-1');
+      const result = await service.listLostItemsForDriver('driver-user-1', 2, 10);
 
-      expect(result).toEqual([]);
+      expect(mockCorridaRepo.find).not.toHaveBeenCalled();
+      expect(qb.andWhere).toHaveBeenCalledWith('t.tenant_id = :tenantId', { tenantId: 'tenant-A' });
+      expect(qb.andWhere).toHaveBeenCalledWith(expect.stringContaining('EXISTS'), { motoristaId: 'mot-1' });
+      expect(qb.skip).toHaveBeenCalledWith(10);
+      expect(qb.take).toHaveBeenCalledWith(10);
+      expect(result).toEqual({ items: [{ id: 't-1' }], total: 1, page: 2, limit: 10 });
     });
 
     it('respondLostItem() nega acesso a protocolo de corrida de outro motorista', async () => {

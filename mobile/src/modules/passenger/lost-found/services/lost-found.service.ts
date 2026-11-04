@@ -77,7 +77,9 @@ export const lostFoundService = {
     return data.data;
   },
 
-  async getDetail(id: string): Promise<{ ticket: LostItem; messages: LostItemMessage[] }> {
+  // `taxaEntregaCents` — taxa de devolução vigente da franquia (F7-09), só
+  // para exibir antes da escolha; quem grava no protocolo é o servidor.
+  async getDetail(id: string): Promise<{ ticket: LostItem; messages: LostItemMessage[]; taxaEntregaCents?: number }> {
     const { data } = await api.get(Endpoints.PASSENGER_LOST_ITEM_BY_ID(id));
     return data.data;
   },

@@ -9,6 +9,7 @@ import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { useAuth } from '@core/auth/AuthContext';
 import { lostFoundService, LostItem, LostItemMessage, STAGE_LABEL } from './services/lost-found.service';
+import { formatarTaxaDevolucao } from '@modules/shared/lost-found/lostFound.utils';
 
 async function toDataUri(uri: string): Promise<string> {
   const base64 = await new File(uri).base64();
@@ -175,9 +176,13 @@ export default function DriverLostItemDetailScreen() {
             ) : (
               <View style={s.responseDoneCard}>
                 <Text style={s.responseDoneText}>
-                  {ticket.lostItemDriverResponse === 'OBJETO_ENCONTRADO'
-                    ? 'Você confirmou que localizou este objeto. Aguarde o passageiro combinar a devolução.'
-                    : 'Você já respondeu este protocolo — objeto não localizado nesta corrida.'}
+                  {ticket.lostItemDriverResponse !== 'OBJETO_ENCONTRADO'
+                    ? 'Você já respondeu este protocolo — objeto não localizado nesta corrida.'
+                    : ticket.lostItemDeliveryMethod === 'ENTREGA'
+                      ? `O passageiro pediu entrega.${formatarTaxaDevolucao(ticket.lostItemDeliveryFeeCents) ? ` Taxa de devolução de ${formatarTaxaDevolucao(ticket.lostItemDeliveryFeeCents)}, paga a você na entrega.` : ''}`
+                      : ticket.lostItemDeliveryMethod === 'RETIRADA'
+                        ? 'O passageiro vai retirar o objeto pessoalmente. Combine pela conversa abaixo.'
+                        : 'Você confirmou que localizou este objeto. Aguarde o passageiro combinar a devolução.'}
                 </Text>
               </View>
             )}

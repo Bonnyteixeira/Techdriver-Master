@@ -1,6 +1,7 @@
-import { Controller, Get, Post, Patch, Body, Param, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { SupportService } from './support.service';
+import { ListLostItemsQueryDto } from './dto/list-lost-items-query.dto';
 import { CreateComplaintDto, AddComplaintMessageDto } from './dto/create-complaint.dto';
 import { CreateLostItemDto } from './dto/create-lost-item.dto';
 import { ChooseLostItemDeliveryDto } from './dto/choose-lost-item-delivery.dto';
@@ -67,9 +68,10 @@ export class SupportPassengerController {
 
   @Get('lost-items')
   @ApiOperation({ summary: 'Meus protocolos de objeto perdido' })
-  async myLostItems(@CurrentUser('sub') userId: string) {
-    const data = await this.svc.listMyLostItems(userId);
-    return { success: true, data };
+  async myLostItems(@CurrentUser('sub') userId: string, @Query() q: ListLostItemsQueryDto) {
+    // F7-09 — paginado; `data` continua sendo a lista (compatível com o app), página em `meta`.
+    const { items, ...meta } = await this.svc.listMyLostItems(userId, q.page, q.limit);
+    return { success: true, data: items, meta };
   }
 
   @Post('lost-items')

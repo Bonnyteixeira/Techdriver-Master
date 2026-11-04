@@ -11,6 +11,7 @@ import { useAuth } from '@core/auth/AuthContext';
 import {
   lostFoundService, LostItem, LostItemMessage, LostItemStage, STAGE_LABEL, STAGE_ORDER,
 } from './services/lost-found.service';
+import { formatarTaxaDevolucao } from '@modules/shared/lost-found/lostFound.utils';
 import { historyService } from '../history/history.service';
 
 async function toDataUri(uri: string): Promise<string> {
@@ -36,12 +37,14 @@ export default function LostItemDetailScreen() {
   const [anexo, setAnexo] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [escolhendoEntrega, setEscolhendoEntrega] = useState(false);
+  const [taxaEntregaCents, setTaxaEntregaCents] = useState(0);
 
   const load = useCallback(async () => {
     try {
       const detalhe = await lostFoundService.getDetail(id);
       setTicket(detalhe.ticket);
       setMessages(detalhe.messages);
+      setTaxaEntregaCents(detalhe.taxaEntregaCents ?? 0);
       if (detalhe.ticket.relacionadoTipo === 'CORRIDA' && detalhe.ticket.relacionadoId) {
         historyService.getDetalhe(detalhe.ticket.relacionadoId)
           .then((c) => setCorridaResumo({ origemEndereco: c.origemEndereco, destinoEndereco: c.destinoEndereco }))
@@ -202,6 +205,11 @@ export default function LostItemDetailScreen() {
                     <Text style={s.deliveryBtnText}>Solicitar entrega</Text>
                   </TouchableOpacity>
                 </View>
+                {formatarTaxaDevolucao(taxaEntregaCents) && (
+                  <Text style={s.deliveryFeeText}>
+                    A entrega tem taxa de devolução de {formatarTaxaDevolucao(taxaEntregaCents)}, paga ao motorista na entrega. A retirada pessoal não tem taxa.
+                  </Text>
+                )}
                 {escolhendoEntrega && <ActivityIndicator color={colors.turquoise} style={{ marginTop: 10 }} />}
               </View>
             )}
@@ -209,6 +217,7 @@ export default function LostItemDetailScreen() {
               <View style={s.deliveryDoneCard}>
                 <Text style={s.deliveryDoneText}>
                   Devolução escolhida: {ticket.lostItemDeliveryMethod === 'RETIRADA' ? 'retirada pessoal' : 'entrega'}.
+                  {formatarTaxaDevolucao(ticket.lostItemDeliveryFeeCents) ? ` Taxa de devolução: ${formatarTaxaDevolucao(ticket.lostItemDeliveryFeeCents)}, paga ao motorista na entrega.` : ''}
                 </Text>
               </View>
             )}
@@ -327,6 +336,7 @@ function createStyles(c: ThemeColors, theme: ThemeMode) {
       borderRadius: 12, paddingVertical: 13,
     },
     deliveryBtnText: { fontSize: 12.5, fontWeight: '700', color: textColor },
+    deliveryFeeText: { fontSize: 12, color: c.authTextSecondary, marginTop: 10, lineHeight: 17 },
 
     deliveryDoneCard: {
       backgroundColor: c.authSurface + 'A8', borderWidth: 1, borderColor: c.authBorder,
