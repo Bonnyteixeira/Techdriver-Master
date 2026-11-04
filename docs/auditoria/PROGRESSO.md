@@ -237,7 +237,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | EST-04 | D | Cancelamento do motorista → redespacho (`MOTORISTA_ACEITO/A_CAMINHO → BUSCANDO_MOTORISTA`) | P1 | 5 | ⬜ | ↪ RN-056 | | |
 | EST-05 | C | `recusar()` sem guarda de status (`svc:3306-3318`) — atômico e com guarda | P1 | 4 | ✅ | P1-01, F4-04 | aa4f278 | backend/src/corridas/corridas.service.spec.ts › recusar / recusarComoMotorista — Split 2 + P1-02/EST-05 (6); processarDispatchFollowUp › RN-053: exclui SEMPRE quem já recusou |
 | EST-06 | D | Passageiro preso em `RideTrackingScreen` com `MOTORISTA_CHEGOU`/`EM_ANDAMENTO`/`FINALIZADA` | P0 | 5 | ⬜ | ↪ P0-19 | | |
-| EST-07 | C | Estado explícito `AGUARDANDO_PAGAMENTO` (pré-autorização do cartão; com D3 o Pix é pós-pago e vai direto ao despacho) antes de `BUSCANDO_MOTORISTA`; janela começa na aprovação (migration de enum) | P0 | 4 | ⬜ | P0-08, D3 | | |
+| EST-07 | C | Estado explícito `AGUARDANDO_PAGAMENTO` (pré-autorização do cartão; com D3 o Pix é pós-pago e vai direto ao despacho) antes de `BUSCANDO_MOTORISTA`; janela começa na aprovação (migration de enum) | P0 | 4 | ✅ | P0-08, D3 | 6f4d1dd | backend/src/corridas/corridas.service.spec.ts › create › EST-07 — AGUARDANDO_PAGAMENTO na pré-autorização do cartão (4); migration 1700000242000 run/revert/run |
 | EST-08 | C | Estado `INTERROMPIDA` (SOS/emergência em `EM_ANDAMENTO`) com fechamento proporcional | P2 | 5 | ⬜ | COMP-F5-01 | | |
 
 ## Push (matriz FCM — linhas ❌)
@@ -397,7 +397,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 
 | ID | Tipo | Etapa (status auditoria) — o que falta | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
-| F4-01 | C | Cancelar durante a busca (🟡): confirmação, motivo, tratamento de erro | P1 | 4 | ⬜ | RN-056 | | |
+| F4-01 | C | Cancelar durante a busca (🟡): confirmação, motivo, tratamento de erro | P1 | 4 | ✅ | RN-056 | d00b444 | mobile/src/modules/passenger/rides/cancelamentoBusca.test.ts › F4-01 (3) |
 | F4-02 | D | Expansão de raio (🟡): cabe no máximo uma expansão | P0 | 4 | ✅ | ↪ P0-08 | 699a07e | ↪ |
 | F4-03 | C | Modos VIP, Favorito e Específico inexistentes; sem oferta sequencial — implementar ou retirar da doc (decisão registrada) | P2 | 4 | ⬜ | DOC-03 | | |
 | F4-04 | C | Idempotência do aceite (🟡): retry vira 400 → mesmo motorista recebe sucesso | P1 | 4 | ✅ | P1-01 | a56adb9 | backend/src/corridas/corridas.service.spec.ts › aceitar › F4-04 (3 casos) |
@@ -407,7 +407,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F4-08 | D | Oferta em segundo plano (🟡) | P0 | 5 | ⬜ | ↪ P0-17 | | |
 | F4-09 | D | Recusa/timeout passa ao próximo (🟡) | P1 | 4 | ✅ | ↪ P1-02 | aa4f278 | ↪ |
 | F4-10 | D | Motorista ocupado não aceita outra (❌) | P1 | 4 | ✅ | ↪ RN-054 | a56adb9 | ↪ |
-| F4-11 | C | Card da oferta: mostrar o nome da categoria (🟡) | P1 | 4 | ⬜ | — | | |
+| F4-11 | C | Card da oferta: mostrar o nome da categoria (🟡) | P1 | 4 | ✅ | — | 8a4075c | mobile/src/modules/driver/components/offerCategoria.test.ts › F4-11 (2) |
 
 ### Fase 5 — Corrida em andamento (11 🟡 + 11 ❌)
 
