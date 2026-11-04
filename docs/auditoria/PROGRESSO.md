@@ -56,7 +56,7 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 
 | ID | Bloqueio | Itens afetados | O que destrava | Status |
 |---|---|---|---|---|
-| B-01 | **Chaves de teste dos gateways ausentes** (único bloqueio externo de pagamentos). Stripe: `pk_test_…`, `sk_test_…` e `whsec_…`; Pix: credencial de teste do adapter escolhido pela regra do tenant (recomendado Mercado Pago — access token de teste + secret do webhook). Hoje `tenant_payment_providers` só tem um ASAAS Sandbox **INATIVO** sem `secret_key`. **Nunca inventar credencial**: o usuário cadastra as chaves pelo painel (Plataforma & Integrações → gateways) e cria a regra de roteamento CORRIDA/CARTAO_CREDITO → Stripe e CORRIDA/PIX → gateway Pix. Até lá, tudo é implementado e testado com unitários/mocks do adapter; os e2e reais ficam ⏸ | P0-01..07, P0-11, RN-047, RN-051, CAP-xx (validação e2e real) | Usuário cadastrar as chaves de teste no painel | ⏸ |
+| B-01 | **Chaves de teste dos gateways ausentes** (único bloqueio externo de pagamentos). Stripe: `pk_test_…`, `sk_test_…` e `whsec_…`; Pix: credencial de teste do adapter escolhido pela regra do tenant (recomendado Mercado Pago — access token de teste + secret do webhook). Hoje `tenant_payment_providers` só tem um ASAAS Sandbox **INATIVO** sem `secret_key`. **Nunca inventar credencial**: o usuário cadastra as chaves pelo painel (Plataforma & Integrações → gateways) e cria a regra de roteamento CORRIDA/CARTAO_CREDITO → Stripe e CORRIDA/PIX → gateway Pix. Até lá, tudo é implementado e testado com unitários/mocks do adapter; os e2e reais ficam ⏸ | P0-01..07, P0-11, RN-047, RN-051, CAP-xx (validação e2e real), RN-067 (gorjeta por Pix/cartão; também depende de CAP-01/03/04/08) | Usuário cadastrar as chaves de teste no painel | ⏸ |
 | B-02 | Substituído pela revisão de D2 (motor de roteamento + Stripe primeiro). Registro histórico: Asaas não oferece tokenização client-side com chave pública (`POST /v3/creditCard/tokenizeCreditCard` exige `access_token` secreto e `remoteIp` do comprador; produção depende de habilitação comercial); a única via PCI-segura com Asaas seria o checkout hospedado (`POST /v3/checkouts`). Fica como GAP-01 | GAP-01 | — | ✅ resolvido pela decisão |
 | B-03 | **D4 — provedor SMS real** inexistente (sem credencial) | RN-038 (adapter real) | Dono escolher provedor e fornecer credencial | ⏸ |
 | B-04 | **D5 — proxy de voz real** inexistente | RN-061 (adapter real) | Dono escolher provedor | ⏸ |
@@ -125,7 +125,7 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P2-01 | A | Chat da corrida nos dois sentidos e ligação mascarada | 5 | P2 | 5 | ⬜ | F5-05, RN-061 | | |
 | P2-02 | D | Alteração de destino com novo preço | 5 | P2 | 5 | ⬜ | ↪ RN-062 | | |
 | P2-03 | C | Compartilhar viagem (link público com token, sem PII além do necessário, expira no fim da corrida) | 5 | P2 | 5 | ⬜ | F5-16, TELA-29 | | |
-| P2-04 | A | Gorjeta e tags de avaliação; fonte única da nota do passageiro | 7 | P2 | 7 | ⬜ | RN-067, F7-03, F7-05 | | |
+| P2-04 | A | Gorjeta e tags de avaliação; fonte única da nota do passageiro | 7 | P2 | 7 | ⏸ | RN-067, F7-03, F7-05 | 108f971, 5dd6b64, 4bd824a | filhos F7-03 ✅, F7-05 ✅, RN-067 ⏸ (Pix/cartão da gorjeta) |
 | P2-05 | A | Capacidade, pet e bagagem na categoria; `includedDistanceKm`/`includedTimeMinutes`; dinâmica por demanda | 2 | P2 | 3 | ⬜ | RN-077, F2-03, F2-12 | | |
 | P2-06 | D | Alternância de perfil passageiro ↔ motorista | 0 | P2 | 1 | ✅ (↪ RN-075) | ↪ RN-075 | 0999ebd | ↪ |
 | P2-07 | A | Taxa de aceitação e desempenho no app; fotos do veículo; detecção de cidade por GPS | 8/0 | P2 | 7/1 | ✅ | RN-074, TELA-40, COMP-F0-01 | ff2e236, daa0466, 868ca85 | filhos RN-074, TELA-40, COMP-F0-01 ✅ |
@@ -168,8 +168,8 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | RN-063 | D | Fechamento atômico | 6 | P0 | 6 | ⬜ | ↪ P0-09 | | |
 | RN-064 | C | Corrida em dinheiro: confirmação de recebimento, troco, "não pagou", limite de dívida do motorista e bloqueio | 6 | P1 | 6 | ⬜ | P1-05, F6-05, TELA-31 | | |
 | RN-065 | C | Diária e Assinatura: 100% ao motorista só com pagamento em dia; `registrarDiaria` usa o plano do motorista; documentar/remover fallback de 20% | 6 | P1 | 6 | ⬜ | P1-06, F6-06, D1 | | |
-| RN-066 | A | Avaliação: só após FINALIZADA, prazo 7 dias, unicidade, fonte única de nota, tags | 7 | P1 | 7 | ⬜ | P1-07, P2-04 | | |
-| RN-067 | C | Gorjeta: 100% ao motorista, fora da comissão (modelo, cobrança, repasse) | 7 | P2 | 7 | ⬜ | P2-04, F7-04, TELA-36 | | |
+| RN-066 | A | Avaliação: só após FINALIZADA, prazo 7 dias, unicidade, fonte única de nota, tags | 7 | P1 | 7 | ⏸ | P1-07, P2-04 | bd32fa9, 108f971, 5dd6b64 | filhos P1-07 ✅; P2-04 ⏸ (só pela gorjeta Pix/cartão) |
+| RN-067 | C | Gorjeta: 100% ao motorista, fora da comissão (modelo, cobrança, repasse) | 7 | P2 | 7 | ⏸ BLOQUEADO (parcial) | P2-04, F7-04, TELA-36 | 4bd824a (migration 1700000275000) | backend/src/gorjetas/gorjetas.service.spec.ts › RN-067 — gorjeta (8); backend/src/wallets/wallets.service.spec.ts › RN-067 — transferirGorjeta (5); mobile/src/modules/passenger/tips/tip.service.test.ts (3). Feito: modelo, regras, carteira (débito+crédito 100% numa transação), push, TELA-36. Pendente: cobrança Pix/cartão pelo roteador — depende de CAP-01/03/04/08 (Etapa 2) e B-01; hoje 409 explícito |
 | RN-068 | D | Contestação de valor | 7 | P1 | 7 | ✅ (↪ P1-09) | ↪ P1-09 | cecddc8 | ver P1-09 |
 | RN-069 | D | Recibo por e-mail ao passageiro gerado pelo servidor | 7 | P1 | 7 | ✅ (↪ P1-08) | ↪ P1-08 | 9f0a033 | ver P1-08 |
 | RN-070 | A | Push obrigatório em todas as transições + notificações gravadas com `userId` | 8 | P1 | 7 | ⬜ | P0-21, PUSH-01..07 | | |
@@ -221,7 +221,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | TELA-33 | D | `PASSENGER_RIDE_RECEIPT` | Passageiro | P1 | 7 | ✅ (↪ P1-08) | ↪ P1-08 | 9f0a033 | ver P1-08 (tela `RideReceiptScreen`) |
 | TELA-34 | D | `PASSENGER_FARE_DISPUTE` | Passageiro | P1 | 7 | ✅ (↪ P1-09) | ↪ P1-09 | cecddc8 | ver P1-09 (tela `FareDisputeScreen`) |
 | TELA-35 | D | `PASSENGER_FARE_DISPUTE_DETAIL` | Passageiro | P1 | 7 | ✅ (↪ P1-09) | ↪ P1-09 | cecddc8 | ver P1-09 (tela `FareDisputeDetailScreen`) |
-| TELA-36 | D | `PASSENGER_TIP` | Passageiro | P2 | 7 | ⬜ | ↪ RN-067 | | |
+| TELA-36 | D | `PASSENGER_TIP` | Passageiro | P2 | 7 | ⏸ (↪ RN-067) | ↪ RN-067 | 4bd824a | ver RN-067 (tela `TipScreen`) |
 | TELA-37 | D | `DRIVER_RATE_PASSENGER_LATER` | Motorista | P1 | 7 | ✅ (↪ RN-076) | ↪ RN-076 | 343e566 | ver RN-076 (tela `RatePassengerLaterScreen`) |
 | TELA-38 | C | `DRIVER_COMPLAINTS` vinculado à corrida | Motorista | P1 | 7 | ✅ | F7-08 | 0320da9 | ver F7-08 (botão no histórico do motorista + prefillCorridaId em ComplaintsScreen) |
 | TELA-39 | D | `DRIVER_PERFORMANCE` (nota, aceitação, cancelamento) | Motorista | P2 | 7 | ✅ (↪ RN-074) | ↪ RN-074 | daa0466 | ver RN-074 (tela `PerformanceScreen`) |
@@ -455,7 +455,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F7-01 | D | Recibo no app (🟡) | P1 | 7 | ✅ (↪ P1-08) | ↪ P1-08 | 9f0a033 | ver P1-08 |
 | F7-02 | C | Avaliação do motorista pelo passageiro (🟡): `rating_motorista` nunca gravado | P1 | 7 | ✅ | P1-07 | bd32fa9 | backend/src/ratings/ratings.service.spec.ts › P1-07 › grava corridas.rating_motorista quando o passageiro avalia o motorista |
 | F7-03 | C | Tags na avaliação (❌) | P2 | 7 | ✅ | P2-04 | 108f971 (migration 1700000272000) | backend/src/ratings/ratings.service.spec.ts › F7-03 — tags da avaliação (4); mobile/src/modules/shared/ratings/ratingTags.test.ts (4); mobile/src/modules/passenger/services/ratings.service.test.ts › F7-03 |
-| F7-04 | D | Gorjeta (❌) | P2 | 7 | ⬜ | ↪ RN-067 | | |
+| F7-04 | D | Gorjeta (❌) | P2 | 7 | ⏸ (↪ RN-067) | ↪ RN-067 | 4bd824a | ver RN-067 |
 | F7-05 | C | Avaliação do passageiro pelo motorista (🟡): duas fontes de nota que se sobrescrevem → fonte única | P2 | 7 | ✅ | P2-04 | 5dd6b64, 2b919f7 (migration 1700000271000) | backend/src/ratings/ratings.service.spec.ts › F7-05 — fonte única da nota do passageiro (3); backend/src/corridas/corridas.controller.spec.ts › F7-05 |
 | F7-06 | D | Avaliação obrigatória ou pulável (🟡) | P1 | 7 | ✅ (↪ RN-076) | ↪ RN-076 | 343e566 | ver RN-076 |
 | F7-07 | D | Recibo por e-mail (❌) | P1 | 7 | ✅ (↪ P1-08) | ↪ P1-08 | 9f0a033 | ver P1-08 |
