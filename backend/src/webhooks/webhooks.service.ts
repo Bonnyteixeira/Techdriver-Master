@@ -4,16 +4,19 @@ import { IsNull, Repository } from 'typeorm';
 import { Payment, PaymentStatus } from '../payments/entities/payment.entity';
 import { Setting } from '../settings/entities/setting.entity';
 import { PaymentProviderRegistry } from '../payment-providers/payment-provider.registry';
-import { PaymentRouterService } from '../payment-providers/payment-router.service';
-import { PaymentsService } from '../payments/payments.service';
+import { PaymentRouterService, credenciaisDoProvider } from '../payment-providers/payment-router.service';
+import { SituacaoGateway } from '../payment-providers/interfaces/payment-provider.interface';
+import { EfeitoPagamento, PaymentsService } from '../payments/payments.service';
 import { WalletsService } from '../wallets/wallets.service';
 import { CorridasService } from '../corridas/corridas.service';
 import { SaqueAutomaticoService } from '../withdrawals/saque-automatico.service';
 import { AsaasAdapter } from '../payment-providers/adapters/asaas.adapter';
+import { WebhookEvent } from './entities/webhook-event.entity';
 
 export const GATEWAY_LAST_WEBHOOK_KEY = 'GATEWAY_LAST_WEBHOOK_ASAAS';
 
 export interface AsaasWebhookPayload {
+  id?: string;
   event: string;
   transfer?: { id: string; status: string; externalReference?: string; failReason?: string; transactionReceiptUrl?: string };
   payment?: {
@@ -29,34 +32,18 @@ export interface AsaasWebhookPayload {
 export class WebhooksService {
   private readonly logger = new Logger(WebhooksService.name);
 
-  // Certificação de produção (Financeiro — fechamento Go-Live, FASE 19,
-  // achado real): tanto handleAsaas() quanto handleProvider() só checavam
-  // "o status do webhook é diferente do atual?" — sem validar se a transição
-  // é uma progressão pra FRENTE. Gateways reentregam webhooks fora de ordem
-  // (retry de rede, fila do próprio provedor) — um evento antigo (ex.:
-  // OVERDUE/PENDING) chegando DEPOIS de um evento mais recente já processado
-  // (ex.: REFUNDED) regredia o pagamento de volta pra PENDENTE/APROVADO.
-  // Consequência real: `iniciarDespachoSeAprovado()` disparava de novo pra
-  // uma corrida já cancelada/estornada, e o pagamento aparecia como
-  // "aprovado" em relatórios depois de já ter sido estornado. Estado
-  // terminal (ESTORNADO/CANCELADO/RECUSADO) nunca regride; APROVADO só avança
-  // pra ESTORNADO (a única transição legítima depois da aprovação).
-  private static readonly TERMINAL_STATUSES = new Set<PaymentStatus>([
-    PaymentStatus.ESTORNADO, PaymentStatus.CANCELADO, PaymentStatus.RECUSADO,
-  ]);
-
-  private isTransicaoValida(atual: PaymentStatus, novo: PaymentStatus): boolean {
-    if (atual === novo) return false;
-    if (WebhooksService.TERMINAL_STATUSES.has(atual)) return false;
-    if (atual === PaymentStatus.APROVADO) return novo === PaymentStatus.ESTORNADO;
-    return true;
-  }
+  // Transição de status (gateway reentrega fora de ordem — achado real da
+  // Fase 19: estado terminal nunca regride, APROVADO só avança para estorno)
+  // fica em PaymentsService.aplicarSituacaoGateway, a mesma usada pela
+  // consulta ao gateway e pelo worker de pendências.
 
   constructor(
     @InjectRepository(Payment)
     private readonly paymentRepo: Repository<Payment>,
     @InjectRepository(Setting)
     private readonly settingsRepo: Repository<Setting>,
+    @InjectRepository(WebhookEvent)
+    private readonly webhookEventsRepo: Repository<WebhookEvent>,
     private readonly providerRegistry: PaymentProviderRegistry,
     private readonly paymentRouterService: PaymentRouterService,
     private readonly paymentsService: PaymentsService,
@@ -81,6 +68,10 @@ export class WebhooksService {
     }
   }
 
+  // Webhook global do Asaas (token estático `ASAAS_WEBHOOK_TOKEN`). Token não
+  // é assinatura sobre o corpo: o status do payload NUNCA é aplicado direto
+  // (CAP-12) — o pagamento é conferido no gateway que o processou
+  // (`getStatus`) e só a resposta da consulta muda o status.
   async handleAsaas(payload: AsaasWebhookPayload): Promise<void> {
     this.logger.log(`Asaas webhook recebido: ${payload.event}`);
     void this.registrarUltimoWebhook();
@@ -96,10 +87,12 @@ export class WebhooksService {
     if (!payload.payment) return;
 
     const { id: asaasId, status, externalReference } = payload.payment;
+    const eventId = typeof payload.id === 'string' ? payload.id : undefined;
+    if (await this.eventoJaProcessado('ASAAS', eventId)) return;
 
     const payment = externalReference
       ? await this.paymentRepo.findOne({ where: { id: externalReference } })
-      : await this.paymentRepo.findOne({ where: { asaasPaymentId: asaasId } });
+      : await this.paymentRepo.findOne({ where: { externalId: asaasId } });
 
     if (!payment) {
       const conciliou = await this.tentarConciliarWalletTopup(externalReference, asaasId, status);
@@ -107,43 +100,9 @@ export class WebhooksService {
       return;
     }
 
-    const statusMap: Record<string, PaymentStatus> = {
-      CONFIRMED: PaymentStatus.APROVADO,
-      RECEIVED: PaymentStatus.APROVADO,
-      PAYMENT_APPROVED: PaymentStatus.APROVADO,
-      OVERDUE: PaymentStatus.PENDENTE,
-      REFUNDED: PaymentStatus.ESTORNADO,
-      REFUND_REQUESTED: PaymentStatus.ESTORNADO,
-      CANCELLED: PaymentStatus.CANCELADO,
-      PAYMENT_DELETED: PaymentStatus.CANCELADO,
-    };
-
-    const newStatus = statusMap[status];
-    if (newStatus && this.isTransicaoValida(payment.status, newStatus)) {
-      await this.paymentRepo.update(payment.id, { status: newStatus });
-      this.logger.log(`Pagamento ${payment.id} → ${newStatus}`);
-      // Financial Settlement Engine: webhook é o único jeito de um PIX/boleto
-      // pendente virar APROVADO de forma assíncrona — sem este gatilho, o
-      // pagamento fica marcado como aprovado no banco mas a carteira do
-      // motorista/franquia nunca é creditada.
-      if (newStatus === PaymentStatus.APROVADO) {
-        await this.paymentsService.settleIfApproved(payment.id);
-        // Fluxo Confirmação e Pagamento — Pix de corrida confirmado: dispara
-        // o Dispatch Engine agora (a corrida ficou parada em SOLICITADA sem
-        // buscar motorista até este momento, ver CorridasService.create()).
-        // No-op se não for uma corrida aguardando pagamento (idempotente).
-        await this.corridasService.iniciarDespachoSeAprovado(payment.rideId);
-      }
-      // TD-M01: estorno/chargeback vindo do gateway também precisa reverter a
-      // liquidação (repasse motorista/franquia + cashback do passageiro) — antes
-      // o webhook só trocava o status e o dinheiro ficava creditado.
-      if (newStatus === PaymentStatus.ESTORNADO) {
-        await this.paymentsService.reverterLiquidacaoPorWebhook(payment.id, 'Estorno/chargeback (webhook Asaas)')
-          .catch((err) => this.logger.error(`Falha ao reverter liquidação do pagamento ${payment.id} (webhook de estorno): ${err.message}`));
-      }
-    } else if (newStatus && newStatus !== payment.status) {
-      this.logger.warn(`Webhook Asaas fora de ordem ignorado: pagamento ${payment.id} está em ${payment.status}, evento pedia ${newStatus} — regressão de estado terminal/aprovado rejeitada.`);
-    }
+    const efeito = await this.paymentsService.conciliarPorConsulta(payment, 'webhook Asaas + consulta');
+    if (efeito) await this.aplicarEfeitos([efeito]);
+    await this.registrarEvento('ASAAS', eventId, payment.tenantPaymentProviderId ?? null, efeito?.status ?? 'SEM_MUDANCA');
   }
 
   // Reconciliação de recarga de carteira do passageiro (WalletTopup) — só
@@ -198,11 +157,7 @@ export class WebhooksService {
     const adapter = this.providerRegistry.get(provider.fornecedor);
     if (!adapter) throw new NotFoundException(`Provedor "${provider.fornecedor}" sem adapter registrado`);
 
-    const credentials = {
-      ambiente: provider.ambiente, publicKey: provider.publicKey, secretKey: provider.secretKey,
-      accessToken: provider.accessToken, webhookSecret: provider.webhookSecret,
-      certificado: provider.certificado, chavePix: provider.chavePix,
-    };
+    const credentials = credenciaisDoProvider(provider);
 
     if (!adapter.validateWebhook(credentials, signatureHeader)) {
       throw new UnauthorizedException('Assinatura de webhook inválida');
@@ -220,15 +175,30 @@ export class WebhooksService {
     let payload = rawPayload as any;
     if (provider.fornecedor === 'MERCADO_PAGO' && payload?.type === 'payment' && payload?.data?.id) {
       const remote = await adapter.getStatus(credentials, String(payload.data.id));
-      payload = { ...payload, status: remote.status, external_reference: payload.external_reference };
+      payload = { ...payload, status: remote.status, situacao: remote.situacao, external_reference: payload.external_reference };
     }
 
     const result = adapter.processWebhook(payload);
     if (!result || result.status === 'IGNORAR') return;
 
-    const payment = result.externalReference
+    // RN-051 / T-08 — reentrega do MESMO evento (retry de rede, fila do
+    // gateway) não reaplica efeito. Sem id de evento, a trava é a transição
+    // atômica de status em aplicarSituacaoGateway.
+    if (await this.eventoJaProcessado(provider.fornecedor, result.eventId)) {
+      this.logger.log(`Webhook ${provider.fornecedor} ${result.eventId} já processado — reentrega ignorada.`);
+      return;
+    }
+
+    let payment = result.externalReference
       ? await this.paymentRepo.findOne({ where: { id: result.externalReference } })
       : await this.paymentRepo.findOne({ where: { externalId: result.externalId } });
+    // P0-07 — Pix reemitido (CAP-11): o pagamento da cobrança ANTERIOR ainda
+    // chega pelo id externo antigo.
+    if (!payment && !result.externalReference) {
+      payment = await this.paymentRepo.createQueryBuilder('p')
+        .where('p.external_ids_anteriores @> CAST(:ids AS jsonb)', { ids: JSON.stringify([result.externalId]) })
+        .getOne();
+    }
 
     if (!payment) {
       const conciliou = result.status === 'APROVADO'
@@ -252,21 +222,58 @@ export class WebhooksService {
       throw new UnauthorizedException('Pagamento não pertence a este gateway/tenant');
     }
 
-    const novoStatus = result.status as PaymentStatus;
-    if (this.isTransicaoValida(payment.status, novoStatus)) {
-      await this.paymentRepo.update(payment.id, { status: novoStatus });
-      this.logger.log(`Pagamento ${payment.id} → ${novoStatus} (via ${provider.fornecedor})`);
-      if (novoStatus === PaymentStatus.APROVADO) {
-        await this.paymentsService.settleIfApproved(payment.id);
-        await this.corridasService.iniciarDespachoSeAprovado(payment.rideId);
+    // CAP-12 — webhook sem assinatura sobre o corpo (Asaas: token estático;
+    // Efí: hmac fixo na URL) não muda status sozinho: a situação só vale
+    // depois de confirmada por consulta ao gateway.
+    let situacao: SituacaoGateway = result.status;
+    if (!adapter.capacidades().webhookAssinado && situacao !== 'PENDENTE') {
+      const remoto = await adapter.getStatus(credentials, result.externalId);
+      if (!remoto.situacao || remoto.situacao === 'PENDENTE' || remoto.situacao === 'IGNORAR') {
+        this.logger.warn(`Webhook ${provider.fornecedor} pedia ${situacao} para o pagamento ${payment.id}, mas a consulta ao gateway não confirma (${remoto.status}) — ignorado.`);
+        return;
       }
-      // TD-M01: estorno/chargeback do gateway reverte a liquidação da corrida.
-      if (novoStatus === PaymentStatus.ESTORNADO) {
-        await this.paymentsService.reverterLiquidacaoPorWebhook(payment.id, `Estorno/chargeback (webhook ${provider.fornecedor})`)
-          .catch((err) => this.logger.error(`Falha ao reverter liquidação do pagamento ${payment.id} (webhook de estorno): ${err.message}`));
-      }
-    } else if (novoStatus !== payment.status) {
-      this.logger.warn(`Webhook do gateway ${provider.fornecedor} fora de ordem ignorado: pagamento ${payment.id} está em ${payment.status}, evento pedia ${novoStatus} — regressão de estado terminal/aprovado rejeitada.`);
+      situacao = remoto.situacao;
     }
+
+    // P0-07 — dinheiro entrou sem dívida correspondente: Pix pago depois do
+    // cancelamento (pagamento CANCELADO) ou cobrança anterior de uma
+    // reemissão paga quando a dívida já estava quitada → devolução
+    // automática no gateway que recebeu.
+    const cobrancaAnterior = result.externalId !== payment.externalId && (payment.externalIdsAnteriores ?? []).includes(result.externalId);
+    if (situacao === 'APROVADO' && (payment.status === PaymentStatus.CANCELADO || (cobrancaAnterior && payment.status === PaymentStatus.APROVADO))) {
+      await this.paymentsService.devolverPagamentoIndevido(
+        provider.id, result.externalId, payment.id,
+        payment.status === PaymentStatus.CANCELADO ? 'Pix pago após o cancelamento' : 'Pix pago em duplicidade',
+      );
+      await this.registrarEvento(provider.fornecedor, result.eventId, provider.id, 'DEVOLVIDO');
+      return;
+    }
+
+    const efeito = await this.paymentsService.aplicarSituacaoGateway(
+      payment.id, situacao, `webhook ${provider.fornecedor}`, { valorEstornado: result.valorEstornado },
+    );
+    if (efeito) await this.aplicarEfeitos([efeito]);
+    await this.registrarEvento(provider.fornecedor, result.eventId, provider.id, efeito?.status ?? 'SEM_MUDANCA');
+  }
+
+  /** Efeitos no domínio dono da referência (corrida: despacho, status, push). */
+  private async aplicarEfeitos(efeitos: EfeitoPagamento[]): Promise<void> {
+    await this.corridasService.aplicarEfeitosPagamento(efeitos);
+  }
+
+  private async eventoJaProcessado(provider: string, eventId: string | undefined): Promise<boolean> {
+    if (!eventId) return false;
+    return (await this.webhookEventsRepo.count({ where: { provider, eventId: eventId.slice(0, 200) } })) > 0;
+  }
+
+  // Gravado DEPOIS do efeito: se o processamento cair no meio, a reentrega
+  // do gateway refaz (o efeito em si é idempotente pela transição atômica).
+  private async registrarEvento(provider: string, eventId: string | undefined, tenantPaymentProviderId: string | null, resultado: string): Promise<void> {
+    if (!eventId) return;
+    await this.webhookEventsRepo.createQueryBuilder().insert().into(WebhookEvent)
+      .values({ provider, eventId: eventId.slice(0, 200), tenantPaymentProviderId, resultado })
+      .orIgnore()
+      .execute()
+      .catch((err) => this.logger.warn(`webhook_events: falha ao registrar ${provider}/${eventId}: ${(err as Error).message}`));
   }
 }
