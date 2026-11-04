@@ -365,7 +365,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F2-05 | C | Tarifa dinâmica (🟡): regra geográfica fora da estimativa (`svc:2959`) | P1 | 3 | ✅ | P1-16 | 06d4aec | backend/src/corridas/corridas.service.spec.ts › estimarCorrida — dinâmica geográfica (F2-05) (1) |
 | F2-06 | C | Tela de categorias (🟡): não filtra `serviceType` (DELIVERY/SCHEDULED aparecem) | P1 | 3 | ✅ | P1-16, RN-077, P2-08 | a1bdcf2 | backend/src/service-categories/service-categories.controller.spec.ts › F2-06 — filtro serviceType do fluxo de corrida (2) |
 | F2-07 | C | ETA por categoria (🟡): mostra duração da viagem, não chegada do motorista | P1 | 3 | ⬜ | P1-15, B-07 | | |
-| F2-08 | C | Nenhuma categoria disponível (🟡): erro de estimativa ignorado (`RideRequestScreen.tsx:277,320`) | P1 | 3 | ✅ | P1-16 | (este commit) | mobile/src/modules/passenger/rides/categoryEstimates.test.ts › F2-08 — erro de estimativa por categoria visível (1); estimateError.test.ts › P0-13 (4) (parte :277) |
+| F2-08 | C | Nenhuma categoria disponível (🟡): erro de estimativa ignorado (`RideRequestScreen.tsx:277,320`) | P1 | 3 | ✅ | P1-16 | efa1bfd | mobile/src/modules/passenger/rides/categoryEstimates.test.ts › F2-08 — erro de estimativa por categoria visível (1); estimateError.test.ts › P0-13 (4) (parte :277) |
 | F2-09 | D | Cotação com ID e validade (❌) | P0 | 3 | ✅ | ↪ P0-12 | ↪ | ↪ |
 | F2-10 | D | Fora da cobertura, backend (🟡) | P0 | 3 | ✅ | ↪ P0-13 | ↪ | ↪ |
 | F2-11 | D | Fora da cobertura, app (❌) | P0 | 3 | ✅ | ↪ P0-13 | ↪ | ↪ |
@@ -498,7 +498,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | COMP-F1-01 | C | `showsUserLocation={false}` (`HomeMap.tsx:300`) | P2 | 3 | ⬜ | — | | |
 | COMP-F1-02 | C | Atalhos Casa/Trabalho na Home | P2 | 3 | ⬜ | — | | |
 | COMP-F1-03 | C | Places Autocomplete restrito à área da franquia | P2 | 3 | ⬜ | P0-13 | | |
-| COMP-F2-01 | C | Distância exibida e polyline de fontes diferentes | P1 | 3 | ⬜ | P0-12 | | |
+| COMP-F2-01 | C | Distância exibida e polyline de fontes diferentes | P1 | 3 | ✅ | P0-12 | (este commit) | mobile/src/modules/passenger/rides/rideRoute.test.ts › COMP-F2-01 — linha do mapa e distância da mesma fonte (2) |
 | COMP-F2-02 | C | `requiresManualApproval`/`allowsIntercity` não aplicados na validação da categoria | P2 | 3 | ⬜ | — | | |
 | COMP-F3-01 | D | Pix em dry-run gera QR quebrado | P0 | 2 | ⬜ | ↪ P0-02 | | |
 | COMP-F3-02 | D | Dinheiro não valida `aceitaDinheiro` | P1 | 2 | ⬜ | ↪ RN-045 | | |

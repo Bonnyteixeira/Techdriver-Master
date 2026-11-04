@@ -44,3 +44,17 @@ export function decodePolyline(encoded: string): MapCoord[] {
   }
   return points;
 }
+
+/**
+ * COMP-F2-01 — a linha do mapa vem da MESMA rota que deu a distância/preço
+ * exibidos: a polyline da estimativa do servidor (rota real, já passando pelas
+ * paradas). Antes a tela pedia outra rota ao /tracking/route só para desenhar,
+ * e a distância mostrada (estimativa) e a linha (Directions) podiam divergir.
+ * Estimativa no fallback em linha reta (`polyline` null) → null, e
+ * pontosDaPolyline liga os pontos em linha reta, coerente com o cálculo.
+ */
+export function rotaDaEstimativa(estimate: { polyline?: string | null } | null | undefined): { pontos: MapCoord[]; incluiParadas: boolean } | null {
+  if (!estimate?.polyline) return null;
+  const pontos = decodePolyline(estimate.polyline);
+  return pontos.length > 1 ? { pontos, incluiParadas: true } : null;
+}

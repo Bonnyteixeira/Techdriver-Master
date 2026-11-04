@@ -23,7 +23,7 @@ import {
   RideServiceCategoryDto, CustomServiceOptionDto, PlaceSuggestionDto,
   FavoritePlaceDto, RecentDestinationDto, RideEstimateDto, RidePaymentMethod, CouponValidationDto,
 } from '../types/rideRequest.types';
-import { MAX_PARADAS, decodePolyline, pontosDaPolyline } from './rideRoute';
+import { MAX_PARADAS, pontosDaPolyline, rotaDaEstimativa } from './rideRoute';
 import { ErroEstimativa, classificarErroEstimativa, bloqueiaSolicitacao } from './estimateError';
 import { estimativasPorCategoria, indisponiveisPorCategoria, MENSAGEM_FALHA_CATEGORIAS } from './categoryEstimates';
 
@@ -142,7 +142,6 @@ export default function RideRequestScreen() {
   const [estimating, setEstimating] = useState(false);
   // P0-13 / F2-08 — falha da estimativa visível (fora da área, cerca, rede).
   const [estimateError, setEstimateError] = useState<ErroEstimativa | null>(null);
-  const [routePolylinePoints, setRoutePolylinePoints] = useState<{ latitude: number; longitude: number }[] | null>(null);
 
   const [paymentMethods, setPaymentMethods] = useState<{
     aceitaDinheiro: boolean; metodoPagamentoPadrao: RidePaymentMethod | null;
@@ -341,22 +340,6 @@ export default function RideRequestScreen() {
     }, ESTIMATE_DEBOUNCE_MS);
     return () => clearTimeout(id);
   }, [phase, origin, destination, stops, tenantId, categories]);
-
-  // ── Rota real (Directions) só pro desenho do mapa — o preço usa sempre a
-  // mesma estimativa em linha reta do backend (calcularTarifaPorDistancia),
-  // pra nunca cotar um valor e cobrar outro por causa de duas fontes de
-  // distância diferentes. ──
-  useEffect(() => {
-    if (phase !== 'confirm' || !origin || !destination) { setRoutePolylinePoints(null); return; }
-    let cancelled = false;
-    rideRequestService.calculateRoute(origin.lat, origin.lng, destination.lat, destination.lng)
-      .then((route) => {
-        if (cancelled || !route.polyline) return;
-        setRoutePolylinePoints(decodePolyline(route.polyline));
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [phase, origin, destination]);
 
   const applyPoint = useCallback((p: LocalPoint) => {
     setEditingField((field) => {
@@ -701,10 +684,8 @@ export default function RideRequestScreen() {
                   />
                 ))}
                 <Polyline
-                  coordinates={pontosDaPolyline(
-                    origin, stops, destination,
-                    routePolylinePoints ? { pontos: routePolylinePoints, incluiParadas: false } : null,
-                  )}
+                  // COMP-F2-01 — a mesma rota da distância/preço exibidos.
+                  coordinates={pontosDaPolyline(origin, stops, destination, rotaDaEstimativa(estimate))}
                   strokeColor={colors.turquoise}
                   strokeWidth={3}
                 />
