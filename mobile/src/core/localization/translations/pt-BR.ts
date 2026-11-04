@@ -23,6 +23,7 @@ export default {
   'menu.complaint': 'Fazer uma reclamação',
   'menu.lostFound': 'Objetos perdidos',
   'menu.pendingRatings': 'Avaliações pendentes',
+  'menu.performance': 'Meu desempenho',
   'menu.about': 'Sobre',
   'menu.deleteAccount': 'Excluir conta',
   'menu.logout': 'Sair',

@@ -130,6 +130,7 @@ export const Routes = {
   DRIVER_LOST_ITEM_DETAIL: 'DriverLostItemDetail',
   // RN-076 / TELA-37 — avaliar o passageiro depois (corridas dos últimos 7 dias).
   DRIVER_RATE_PASSENGER_LATER: 'DriverRatePassengerLater',
+  DRIVER_PERFORMANCE: 'DriverPerformance', // RN-074 / TELA-39
   DRIVER_ABOUT: 'DriverAbout',
   // Leitura de um termo/política vigente aberto a partir da tela Sobre.
   DRIVER_ABOUT_POLICY: 'DriverAboutPolicy',

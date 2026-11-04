@@ -23,6 +23,7 @@ const dict: Partial<Record<TranslationKey, string>> = {
   'menu.complaint': 'File a complaint',
   'menu.lostFound': 'Lost & found',
   'menu.pendingRatings': 'Pending ratings',
+  'menu.performance': 'My performance',
   'menu.about': 'About',
   'menu.deleteAccount': 'Delete account',
   'menu.logout': 'Log out',

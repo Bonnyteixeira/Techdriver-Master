@@ -425,6 +425,7 @@ function DriverMenu({ visible, onClose, onNavigate }: DriverMenuProps) {
             <MenuItem icon="add-user" label={t('menu.referrals')} onPress={() => nav(Routes.DRIVER_REFERRALS)} />
             <MenuItem icon="car" label={t('menu.vehicleInfo')} onPress={() => nav(Routes.DRIVER_VEHICLE)} />
             <MenuItem icon="chart" label={t('menu.earnings')} onPress={() => nav(Routes.DRIVER_EARNINGS)} />
+            <MenuItem icon="chart" label={t('menu.performance')} onPress={() => nav(Routes.DRIVER_PERFORMANCE)} />
             <MenuItem icon="doc" label={t('menu.documents')} onPress={() => nav(Routes.DRIVER_DOCUMENTS)} />
             <MenuItem icon="question" label={t('menu.faq')} onPress={() => nav(Routes.DRIVER_FAQ)} />
             <MenuItem icon="shield" label={t('menu.sos')} onPress={() => nav(Routes.DRIVER_SOS)} />

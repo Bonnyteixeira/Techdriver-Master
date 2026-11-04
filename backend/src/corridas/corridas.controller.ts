@@ -402,6 +402,15 @@ export class CorridasController {
     return { success: true, data };
   }
 
+  // RN-074 — Meu desempenho (taxa de aceitação, cancelamento e nota, 30 dias).
+  @Get('minhas/desempenho')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Desempenho do motorista logado nos últimos 30 dias (aceitação, cancelamento, nota)' })
+  async getMeuDesempenho(@CurrentUser('sub') userId: string) {
+    const data = await this.corrService.getDesempenhoComoMotorista(userId);
+    return { success: true, data };
+  }
+
   // Menu do Motorista — Ganhos.
   @Get('minhas/ganhos')
   @Roles(Role.DRIVER)

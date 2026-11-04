@@ -71,6 +71,7 @@ export default function DriverNavigator() {
       <Stack.Screen name={Routes.DRIVER_LANGUAGE} getComponent={() => require('@modules/shared/language/LanguageScreen').default} />
       <Stack.Screen name={Routes.DRIVER_COMPLAINTS} getComponent={() => require('@modules/driver/complaints/ComplaintsScreen').default} />
       <Stack.Screen name={Routes.DRIVER_RATE_PASSENGER_LATER} getComponent={() => require('@modules/driver/ratings/RatePassengerLaterScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_PERFORMANCE} getComponent={() => require('@modules/driver/performance/PerformanceScreen').default} />
       <Stack.Screen name={Routes.DRIVER_COMPLAINT_DETAIL} getComponent={() => require('@modules/driver/complaints/ComplaintDetailScreen').default} />
       <Stack.Screen name={Routes.DRIVER_LOST_ITEMS} getComponent={() => require('@modules/driver/lost-found/DriverLostItemsScreen').default} />
       <Stack.Screen name={Routes.DRIVER_LOST_ITEM_DETAIL} getComponent={() => require('@modules/driver/lost-found/DriverLostItemDetailScreen').default} />

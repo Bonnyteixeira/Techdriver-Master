@@ -189,6 +189,7 @@ export const Endpoints = {
   // os MESMOS filtros de CORRIDA_MINHAS (ver history.service.ts).
   CORRIDA_MINHAS_RESUMO: '/corridas/minhas/resumo-periodo',
   CORRIDA_MINHAS_GANHOS: '/corridas/minhas/ganhos',
+  CORRIDA_MINHAS_DESEMPENHO: '/corridas/minhas/desempenho', // RN-074
   CORRIDA_DETALHE: (id: string) => `/corridas/${id}`,
   CORRIDA_MOTORISTA: (id: string) => `/corridas/${id}/motorista`,
 

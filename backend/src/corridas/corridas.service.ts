@@ -965,6 +965,56 @@ export class CorridasService {
     return this.getResumoGanhos(motorista.id, period);
   }
 
+  // RN-074 — "Meu desempenho" no app do motorista (DRIVER_PERFORMANCE).
+  // Janela móvel de 30 dias. Fórmulas (as mesmas exibidas no app):
+  //   taxa de aceitação    = aceitas ÷ (aceitas + recusadas)
+  //   taxa de cancelamento = canceladas pelo motorista ÷ aceitas
+  // aceitas = corridas atribuídas a ele (aceito_at na janela), qualquer
+  // desfecho; recusadas = corridas em que ele recusou explicitamente a oferta
+  // (`motoristas_recusaram`). Oferta que expirou sem resposta ou foi pega por
+  // outro motorista (OFERTA_ABERTA) não conta — não há registro por motorista
+  // que separe as duas. Sem nenhuma oferta respondida a taxa é null ("sem
+  // dados"), nunca 0% nem 100%. A nota vem da fonte única (ratings → espelho
+  // motoristas.rating, F7-05).
+  async getDesempenhoComoMotorista(userId: string) {
+    const motorista = await this.motoristasRepository.findOne({ where: { userId } });
+    if (!motorista) throw new ForbiddenException('Usuário autenticado não corresponde a um motorista');
+    const dias = 30;
+    const desde = new Date(Date.now() - dias * 86_400_000);
+    const [row] = await this.corridasRepository.manager.query(
+      `SELECT
+         COUNT(*) FILTER (WHERE c.motorista_id = $1 AND c.aceito_at >= $2)::int AS aceitas,
+         COUNT(*) FILTER (WHERE c.motorista_id = $1 AND c.status = 'FINALIZADA' AND c.finalizado_at >= $2)::int AS finalizadas,
+         COUNT(*) FILTER (WHERE c.motorista_id = $1 AND c.status = 'CANCELADA' AND c.cancelamento_motivo = 'MOTORISTA_CANCELOU' AND c.aceito_at >= $2)::int AS canceladas,
+         COUNT(*) FILTER (WHERE COALESCE(c.motoristas_recusaram, '[]'::jsonb) ? $1::text AND (c.motorista_id IS DISTINCT FROM $1) AND c.created_at >= $2)::int AS recusadas
+       FROM corridas c
+      WHERE c.tenant_id = $3
+        AND c.created_at >= $2 - interval '1 day'
+        AND (c.motorista_id = $1 OR COALESCE(c.motoristas_recusaram, '[]'::jsonb) ? $1::text)`,
+      [motorista.id, desde, motorista.tenantId],
+    );
+    const [avaliacoes] = await this.corridasRepository.manager.query(
+      `SELECT COUNT(*)::int AS total FROM ratings WHERE to_user_id = $1 AND target = 'DRIVER'`,
+      [userId],
+    );
+    const aceitas = Number(row?.aceitas ?? 0);
+    const recusadas = Number(row?.recusadas ?? 0);
+    const canceladas = Number(row?.canceladas ?? 0);
+    const pct = (n: number, d: number) => (d > 0 ? +((n / d) * 100).toFixed(1) : null);
+    return {
+      periodoDias: dias,
+      ofertasRespondidas: aceitas + recusadas,
+      aceitas,
+      recusadas,
+      finalizadas: Number(row?.finalizadas ?? 0),
+      canceladasPeloMotorista: canceladas,
+      taxaAceitacao: pct(aceitas, aceitas + recusadas),
+      taxaCancelamento: pct(canceladas, aceitas),
+      notaMedia: motorista.rating != null && Number(avaliacoes?.total ?? 0) > 0 ? Number(motorista.rating) : null,
+      totalAvaliacoes: Number(avaliacoes?.total ?? 0),
+    };
+  }
+
   async getResumoGanhosMotorista(motoristaId: string, requester: RequestingUser, period?: PeriodoGanhos, intervalo?: { desde?: Date; ate?: Date }) {
     const motorista = await this.motoristasRepository.findOne({ where: { id: motoristaId } });
     if (!motorista) throw new NotFoundException('Motorista não encontrado');

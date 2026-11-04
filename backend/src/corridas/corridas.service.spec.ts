@@ -2491,6 +2491,44 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     });
   });
 
+  describe('RN-074 — desempenho do motorista (getDesempenhoComoMotorista)', () => {
+    it('taxa de aceitação = aceitas ÷ (aceitas + recusadas); cancelamento = canceladas ÷ aceitas; escopo pelo JWT e tenant', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1', tenantId: 'tenant-1', rating: 4.8 });
+      mockCorridasRepo.manager.query
+        .mockResolvedValueOnce([{ aceitas: 8, finalizadas: 7, canceladas: 1, recusadas: 2 }])
+        .mockResolvedValueOnce([{ total: 5 }]);
+
+      const r = await service.getDesempenhoComoMotorista('user-1');
+
+      expect(mockMotoristasRepo.findOne).toHaveBeenCalledWith({ where: { userId: 'user-1' } });
+      const [sql, params] = mockCorridasRepo.manager.query.mock.calls[0];
+      expect(sql).toContain('c.tenant_id = $3');
+      expect(sql).toContain('motoristas_recusaram');
+      expect(params[0]).toBe('motorista-1');
+      expect(params[2]).toBe('tenant-1');
+      expect(r).toEqual(expect.objectContaining({
+        periodoDias: 30, aceitas: 8, recusadas: 2, ofertasRespondidas: 10, finalizadas: 7, canceladasPeloMotorista: 1,
+        taxaAceitacao: 80, taxaCancelamento: 12.5, notaMedia: 4.8, totalAvaliacoes: 5,
+      }));
+    });
+
+    it('sem oferta respondida nem avaliação: taxas e nota null (nunca 0% / 100% / 5.0 inventado)', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1', tenantId: 'tenant-1', rating: 5 });
+      mockCorridasRepo.manager.query
+        .mockResolvedValueOnce([{ aceitas: 0, finalizadas: 0, canceladas: 0, recusadas: 0 }])
+        .mockResolvedValueOnce([{ total: 0 }]);
+      const r = await service.getDesempenhoComoMotorista('user-1');
+      expect(r.taxaAceitacao).toBeNull();
+      expect(r.taxaCancelamento).toBeNull();
+      expect(r.notaMedia).toBeNull();
+    });
+
+    it('usuário que não é motorista: 403', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue(null);
+      await expect(service.getDesempenhoComoMotorista('user-x')).rejects.toThrow(ForbiddenException);
+    });
+  });
+
   describe('Menu do Motorista — Ganhos (getResumoGanhos)', () => {
     it('getResumoGanhosComoMotorista resolve o motorista pelo JWT e devolve o dashboard completo', async () => {
       mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1' });
