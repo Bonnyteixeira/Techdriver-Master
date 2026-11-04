@@ -4,12 +4,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { MapPin, Check } from 'lucide-react-native';
 import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
-import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
+import { ScreenBackground, LOGO_SAFE_TOP, Modal } from '@shared/components';
 import { Routes } from '@navigation/routes';
 import { getSocket, connectSocket } from '@core/api/socket';
 import { rideRequestService, RideStatusDto } from '../services/ride-request.service';
 import { passengerService } from '../services/passenger.service';
 import { destinoAposCancelamento } from './rideCancelOutcome';
+import { MOTIVOS_CANCELAMENTO_BUSCA, interpretarErroCancelamento } from './cancelamentoBusca';
 
 const POLL_INTERVAL_MS = 4000;
 
@@ -43,6 +44,10 @@ export default function RideTrackingScreen() {
   const [nearbyCount, setNearbyCount] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [cancelling, setCancelling] = useState(false);
+  // F4-01 — confirmação com motivo antes de cancelar.
+  const [confirmarCancelamento, setConfirmarCancelamento] = useState(false);
+  const [motivoCancelamento, setMotivoCancelamento] = useState<string | null>(null);
+  const pollAgoraRef = useRef<(() => void) | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const navigatedRef = useRef(false);
 
@@ -115,6 +120,7 @@ export default function RideTrackingScreen() {
       }
     };
     poll();
+    pollAgoraRef.current = () => { void poll(); };
     pollRef.current = setInterval(poll, POLL_INTERVAL_MS);
 
     return () => {
@@ -136,16 +142,30 @@ export default function RideTrackingScreen() {
       .catch(() => {});
   }, [corrida?.origemLat, corrida?.origemLng]);
 
-  const handleCancelar = async () => {
+  // F4-01 — antes cancelava no primeiro toque e engolia o erro (Home com a
+  // corrida ainda viva no servidor). Agora: confirmação com motivo; só sai
+  // da tela quando o servidor confirmou; 409/400 (motorista aceitou ou já
+  // encerrada) deixa o polling levar à tela certa.
+  const abrirConfirmacaoCancelamento = () => {
     if (!corridaId || cancelling) return;
+    setMotivoCancelamento(null);
+    setConfirmarCancelamento(true);
+  };
+
+  const handleCancelar = async () => {
+    if (!corridaId || cancelling || !motivoCancelamento) return;
+    setConfirmarCancelamento(false);
     setCancelling(true);
     try {
-      await rideRequestService.cancelarCorrida(corridaId, 'PASSAGEIRO_CANCELOU');
-    } catch {
-      // segue pra Home mesmo se a chamada falhar — não trava o passageiro
-    } finally {
+      await rideRequestService.cancelarCorrida(corridaId, 'PASSAGEIRO_CANCELOU', motivoCancelamento);
       navigatedRef.current = true;
+      if (pollRef.current) clearInterval(pollRef.current);
       navigation.replace(Routes.PASSENGER_HOME);
+    } catch (err) {
+      const erro = interpretarErroCancelamento(err);
+      setCancelling(false);
+      Alert.alert(erro.tipo === 'ESTADO_MUDOU' ? 'Corrida atualizada' : 'Não foi possível cancelar', erro.mensagem);
+      if (erro.tipo === 'ESTADO_MUDOU') pollAgoraRef.current?.();
     }
   };
 
@@ -212,10 +232,33 @@ export default function RideTrackingScreen() {
         )}
 
         <View style={s.footer}>
-          <TouchableOpacity style={s.cancelBtn} onPress={handleCancelar} disabled={cancelling} activeOpacity={0.8}>
+          <TouchableOpacity style={s.cancelBtn} onPress={abrirConfirmacaoCancelamento} disabled={cancelling} activeOpacity={0.8}>
             <Text style={s.cancelBtnText}>{cancelling ? 'Cancelando…' : 'Cancelar solicitação'}</Text>
           </TouchableOpacity>
         </View>
+
+        <Modal
+          visible={confirmarCancelamento}
+          title="Cancelar a solicitação?"
+          message="A busca por motorista será encerrada. Conte pra gente o motivo:"
+          onClose={() => setConfirmarCancelamento(false)}
+          onConfirm={motivoCancelamento ? handleCancelar : undefined}
+          confirmLabel="Cancelar corrida"
+          cancelLabel="Continuar buscando"
+        >
+          {MOTIVOS_CANCELAMENTO_BUSCA.map((motivo) => (
+            <TouchableOpacity
+              key={motivo}
+              style={[s.motivoOpcao, motivoCancelamento === motivo && s.motivoOpcaoSel]}
+              onPress={() => setMotivoCancelamento(motivo)}
+              activeOpacity={0.8}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: motivoCancelamento === motivo }}
+            >
+              <Text style={[s.motivoTexto, motivoCancelamento === motivo && s.motivoTextoSel]}>{motivo}</Text>
+            </TouchableOpacity>
+          ))}
+        </Modal>
       </SafeAreaView>
     </ScreenBackground>
   );
@@ -274,5 +317,10 @@ function createStyles(c: ThemeColors, theme: ThemeMode) {
       borderWidth: 1, borderColor: c.error,
     },
     cancelBtnText: { fontSize: 14, fontWeight: '700', color: c.error },
+
+    motivoOpcao: { borderWidth: 1, borderColor: c.authBorder, borderRadius: 12, paddingVertical: 11, paddingHorizontal: 14, marginBottom: 8 },
+    motivoOpcaoSel: { borderColor: c.turquoise, backgroundColor: c.turquoise + '1A' },
+    motivoTexto: { fontSize: 13.5, color: c.authTextSecondary },
+    motivoTextoSel: { color: textColor, fontWeight: '700' },
   });
 }
