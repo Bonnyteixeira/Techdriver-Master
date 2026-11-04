@@ -61,7 +61,7 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | B-03 | **D4 — provedor SMS real** inexistente (sem credencial) | RN-038 (adapter real) | Dono escolher provedor e fornecer credencial | ⏸ |
 | B-04 | **D5 — proxy de voz real** inexistente | RN-061 (adapter real) | Dono escolher provedor | ⏸ |
 | B-05 | **D6 — pins reais** de certificate pinning (cadeia real de `api.techdriver.com.br` em produção) | P0-24 (parte pins) | Domínio de produção servindo TLS + `npm run pins:aplicar` | ⏸ |
-| B-06 | **D9 — PostGIS indisponível.** Imagem `postgres:16-alpine` em `docker-compose.yml:16`, `docker-compose.gate6.yml:42,118`, `docker-compose.replica.yml:36`, `docker-compose.backup-observability.yml:85`. Precisa: trocar para `postgis/postgis:16-3.5-alpine` (mesmo major 16 e mesma libc musl → o volume de dados existente continua compatível; validar antes com backup), conferir o provedor gerenciado de produção (`infra/`) quanto à extensão `postgis`, e migration `CREATE EXTENSION IF NOT EXISTS postgis` rodando com o papel migrator (exige privilégio de criar extensão). **Fallback sem trocar imagem:** `cube` + `earthdistance` (já disponíveis) com índice GIST em `ll_to_earth(lat,lng)` e `earth_box` + `earth_distance` — mesma semântica de `ST_DWithin` para raio em metros | P0-08 (parte PostGIS), item D9 | Troca de imagem aprovada pelo orquestrador (mudança de infra) — o agente-dispatch implementa atrás de interface e escolhe o fallback se a troca não for aprovada | ⏸ parcial |
+| B-06 | **D9 — PostGIS indisponível.** Imagem `postgres:16-alpine` em `docker-compose.yml:16`, `docker-compose.gate6.yml:42,118`, `docker-compose.replica.yml:36`, `docker-compose.backup-observability.yml:85`. Precisa: trocar para `postgis/postgis:16-3.5-alpine` (mesmo major 16 e mesma libc musl → o volume de dados existente continua compatível; validar antes com backup), conferir o provedor gerenciado de produção (`infra/`) quanto à extensão `postgis`, e migration `CREATE EXTENSION IF NOT EXISTS postgis` rodando com o papel migrator (exige privilégio de criar extensão). **Fallback sem trocar imagem:** `cube` + `earthdistance` (já disponíveis) com índice GIST em `ll_to_earth(lat,lng)` e `earth_box` + `earth_distance` — mesma semântica de `ST_DWithin` para raio em metros | P0-08 (parte PostGIS), item D9 | Troca de imagem aprovada pelo orquestrador (mudança de infra) — o agente-dispatch implementa atrás de interface e escolhe o fallback se a troca não for aprovada | ⏸ parcial — Etapa 4 (ffbd5e3): interface `BuscaProximidade` com PostGIS (`ST_DWithin` + GIST) e fallback `cube`+`earthdistance` (padrão, migration 1700000241000 com GIST em `ll_to_earth`); `DESPACHO_BUSCA_PROXIMIDADE=postgis` só depois da troca de imagem (não feita) |
 | B-07 | **Google Directions/Routes:** existe `GOOGLE_MAPS_API_KEY` (global e por tenant) em `settings` e `EXPO_PUBLIC_MAPS_API_KEY` no `mobile/.env`, mas não foi verificado se a API Directions/Routes está habilitada nessa chave (testar exige chamada paga) | P0-12, RN-042, P0-10, F5-02 (ETA) | Agente-precificacao testa uma rota; se a API não estiver habilitada, implementa com fallback documentado e marca ⏸ | ⬜ a verificar |
 | B-08 | **Sem usuários PASSENGER/DRIVER no banco de dev** (só 2 MASTER_ADMIN e 1 TENANT_ADMIN). Os e2e de corrida precisam criar fixtures (tenant ATIVO, categoria, motorista ATIVO com veículo, passageiro) via API/banco | Etapas 2–7 e 9 (e2e) | Primeiro agente que precisar cria um helper de fixtures em `backend/test/e2e/helpers/` | ⬜ |
 
@@ -78,7 +78,7 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P0-05 | C | Estorno que falhou não vira ESTORNADO; fica pendente com retry (`pay:412-418`) | 3 | P0 | 2 | ⬜ | RN-052, COMP-F4-02 | | |
 | P0-06 | C | Gate de pagamento em `aceitar()` (`svc:1719-1723`) e em `PATCH /:id/status` (`svc:180`) | 3/4 | P0 | 2 | ⬜ | RN-050, F3-10 | | |
 | P0-07 | C | **Reescopado por D3 (Pix pós-pago):** Pix gerado no fim da corrida pelo valor final validado no servidor, via roteador; expiração no servidor (`pix_expira_em` + job); confirmação só por webhook assinado (ou consulta ao gateway quando o webhook não é assinado); idempotência; devolução de Pix pago em duplicidade/após cancelamento (`webhooks.service.ts:48-52`); remover o fluxo Pix pré-pago e o bug do timer `ConfirmPaymentScreen.tsx:122` | 3 | P0 | 2 | ⬜ (e2e ⏸ B-01) | D3, RN-046, CAP-11, CAP-12, F3-08, TELA-18, TELA-19 | | |
-| P0-08 | C | Janela de busca a partir do início do despacho, inclusive Pix e aprovação operacional (`svc:1394-1405,1660-1667,1753,3021`); PostGIS `ST_DWithin` + GIST (D9) | 4 | P0 | 4 | ✅ janela/timer (PostGIS ⏸ B-06) | RN-053, F4-02, F4-06, EST-07, D9 | 699a07e | backend/src/corridas/despacho-janela.spec.ts › despacho-janela (6); corridas.service.spec.ts › P0-08 / RN-053 — janela desde o início do despacho e timer por oferta |
+| P0-08 | C | Janela de busca a partir do início do despacho, inclusive Pix e aprovação operacional (`svc:1394-1405,1660-1667,1753,3021`); PostGIS `ST_DWithin` + GIST (D9) | 4 | P0 | 4 | ✅ janela/timer + proximidade no Postgres com GIST (fallback cube+earthdistance; PostGIS atrás da interface, ⏸ B-06) | RN-053, F4-02, F4-06, EST-07, D9 | 699a07e, ffbd5e3 | backend/src/corridas/despacho-janela.spec.ts › despacho-janela (6); corridas.service.spec.ts › P0-08 / RN-053 — janela desde o início do despacho e timer por oferta; backend/src/dispatch/dispatch.service.spec.ts › D9 filtro de proximidade no Postgres (3) |
 | P0-09 | C | Fechamento atômico: trava FINALIZADA, valores e outbox na mesma transação (`svc:2004` × `svc:2221-2247`) | 6 | P0 | 6 | ⬜ | RN-063, F6-02 | | |
 | P0-10 | C | Valor final pelo trajeto real (tracking) em vez da estimativa (`RideLifecycleContainer.tsx:192-193`) | 6 | P0 | 6 | ⬜ | RN-042, F6-02, F6-03, T-05 | | |
 | P0-11 | C | Ajuste estimativa → final no gateway (pré-autorização/captura ou complemento/estorno parcial) (`pay:346-354`) | 3/6 | P0 | 6 | ⬜ (e2e ⏸ B-01) | RN-048, F3-07, F6-04 | | |
@@ -92,7 +92,7 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P0-19 | C | Retomada da corrida ativa ao abrir o app (passageiro e motorista) + reconexão do socket com volta às salas | 5 | P0 | 5 | ⬜ | RN-073, F5-11, F5-21, F5-22, TELA-30, EST-06 | | |
 | P0-20 | C | PIN de embarque: mostrar ao passageiro, digitar no app do motorista, esconder do DTO do motorista (`svc:440-449`) | 5 | P0 | 5 | ⬜ | RN-060, F5-06, F5-15, TELA-26, TELA-27 | | |
 | P0-21 | C | Notificações do passageiro gravadas com `userId` em vez de `passageiro.id` (`svc:1625,1632,1638,1645`) | 8 | P0 | 7 | ⬜ | F8-01, RN-070 | | |
-| P0-22 | C | Push ao passageiro em cancelamento e "sem motorista" + tela `PASSENGER_NO_DRIVER_FOUND` | 4/8 | P0 | 4 | ⬜ | F4-05, PUSH-02, PUSH-03, TELA-21, EST-03 | | |
+| P0-22 | C | Push ao passageiro em cancelamento e "sem motorista" + tela `PASSENGER_NO_DRIVER_FOUND` | 4/8 | P0 | 4 | ✅ | F4-05, PUSH-02, PUSH-03, TELA-21, EST-03 | cd40324 | backend/src/corridas/corridas.service.spec.ts › P0-22 / PUSH-02 — push ao passageiro em cancelamento (3); processarDispatchFollowUp › P0-22 / PUSH-03; mobile/src/modules/passenger/rides/rideCancelOutcome.test.ts (7) |
 | P0-23 | C | Gravar consentimento LGPD no autocadastro do motorista (`recordConsent` só no cadastro admin, `b/motoristas/motoristas.service.ts:341`) | 0 | P0 | 1 | ✅ | F0-11, RN-040 | d3054f3 | backend/src/driver-registration/driver-registration.service.spec.ts › P0-23 (3); mobile/src/modules/driver-registration/services/driverRegistration.service.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › consentimentos contrato + LGPD |
 | P0-24 | C | Certificate pinning com valores reais; cleartext só em debug (`network_security_config.xml`) | T | P0 | 1 | ⏸ parcial — cleartext só em debug ✅ (b7c2619); pins reais ⏸ B-05 | D6, T-06 | b7c2619 | mobile/src/core/security/nativeSecurityConfig.test.ts › P0-24 |
 
@@ -206,7 +206,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | TELA-18 | D | `PASSENGER_PIX_PAYMENT` (contagem do servidor e retomada) | Passageiro | P0 | 2 | ⬜ | ↪ P0-07 | | |
 | TELA-19 | C | `PASSENGER_PIX_EXPIRED` | Passageiro | P1 | 2 | ⬜ | P0-07, P1-10 | | |
 | TELA-20 | C | `PASSENGER_PAYMENT_FAILED` (trocar cartão, usar Pix, tentar de novo) | Passageiro | P1 | 2 | ⬜ | P0-04, P1-10, F3-11 | | |
-| TELA-21 | D | `PASSENGER_NO_DRIVER_FOUND` | Passageiro | P0 | 4 | ⬜ | ↪ P0-22 | | |
+| TELA-21 | D | `PASSENGER_NO_DRIVER_FOUND` | Passageiro | P0 | 4 | ✅ | ↪ P0-22 | cd40324 | ↪ |
 | TELA-22 | D | `PASSENGER_RIDE_MAP_LIVE` | Passageiro | P0 | 5 | ⬜ | ↪ P0-18 | | |
 | TELA-23 | C | `PASSENGER_CANCEL_RIDE_SHEET` (motivo, taxa da API, confirmação) | Passageiro | P1 | 5 | ⬜ | RN-055, RN-056, F5-17 | | |
 | TELA-24 | C | `DRIVER_CANCEL_RIDE_SHEET` | Motorista | P1 | 5 | ⬜ | RN-056, F5-19 | | |
@@ -233,7 +233,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 |---|---|---|---|---|---|---|---|---|
 | EST-01 | C | Cancelar em `EM_ANDAMENTO` (previsto em `BUSINESS_RULES.md:127` e PRD §14.1) — decidir política e implementar ou corrigir a doc | P1 | 5 | ⬜ | DOC-04 | | |
 | EST-02 | C | "Não pular estados": aceite direto de `SOLICITADA` e volta `BUSCANDO→SOLICITADA` (`recusar()`) | P1 | 4 | ✅ | DOC-05 | aa4f278, a56adb9 | backend/src/corridas/corridas.service.spec.ts › aceitar › EST-02; atualizarStatus › EST-02; recusar › P1-02/EST-05 |
-| EST-03 | D | App distinguir `MOTORISTA_NAO_ENCONTRADO` dos demais cancelamentos | P0 | 4 | ⬜ | ↪ P0-22 | | |
+| EST-03 | D | App distinguir `MOTORISTA_NAO_ENCONTRADO` dos demais cancelamentos | P0 | 4 | ✅ | ↪ P0-22 | cd40324 | ↪ |
 | EST-04 | D | Cancelamento do motorista → redespacho (`MOTORISTA_ACEITO/A_CAMINHO → BUSCANDO_MOTORISTA`) | P1 | 5 | ⬜ | ↪ RN-056 | | |
 | EST-05 | C | `recusar()` sem guarda de status (`svc:3306-3318`) — atômico e com guarda | P1 | 4 | ✅ | P1-01, F4-04 | aa4f278 | backend/src/corridas/corridas.service.spec.ts › recusar / recusarComoMotorista — Split 2 + P1-02/EST-05 (6); processarDispatchFollowUp › RN-053: exclui SEMPRE quem já recusou |
 | EST-06 | D | Passageiro preso em `RideTrackingScreen` com `MOTORISTA_CHEGOU`/`EM_ANDAMENTO`/`FINALIZADA` | P0 | 5 | ⬜ | ↪ P0-19 | | |
@@ -245,8 +245,8 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | ID | Tipo | Evento → destinatário | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
 | PUSH-01 | C | Motorista a caminho → passageiro | P1 | 5 | ⬜ | RN-070 | | |
-| PUSH-02 | D | Cancelada pelo motorista → passageiro | P0 | 4 | ⬜ | ↪ P0-22 | | |
-| PUSH-03 | D | Nenhum motorista encontrado → passageiro | P0 | 4 | ⬜ | ↪ P0-22 | | |
+| PUSH-02 | D | Cancelada pelo motorista → passageiro | P0 | 4 | ✅ | ↪ P0-22 | cd40324 | ↪ |
+| PUSH-03 | D | Nenhum motorista encontrado → passageiro | P0 | 4 | ✅ | ↪ P0-22 | cd40324 | ↪ |
 | PUSH-04 | C | Pagamento recusado ou estornado → passageiro | P1 | 2 | ⬜ | P0-04, P0-05, RN-070 | | |
 | PUSH-05 | C | Cadastro aprovado/reprovado/bloqueado → motorista (hoje só in-app) | P1 | 7 | ⬜ | P1-14 | | |
 | PUSH-06 | C | Documento aprovado/reprovado → motorista | P1 | 7 | ⬜ | P1-14 | | |
@@ -401,7 +401,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F4-02 | D | Expansão de raio (🟡): cabe no máximo uma expansão | P0 | 4 | ✅ | ↪ P0-08 | 699a07e | ↪ |
 | F4-03 | C | Modos VIP, Favorito e Específico inexistentes; sem oferta sequencial — implementar ou retirar da doc (decisão registrada) | P2 | 4 | ⬜ | DOC-03 | | |
 | F4-04 | C | Idempotência do aceite (🟡): retry vira 400 → mesmo motorista recebe sucesso | P1 | 4 | ✅ | P1-01 | a56adb9 | backend/src/corridas/corridas.service.spec.ts › aceitar › F4-04 (3 casos) |
-| F4-05 | D | Sem motorista: aviso ao passageiro (🟡) | P0 | 4 | ⬜ | ↪ P0-22 | | |
+| F4-05 | D | Sem motorista: aviso ao passageiro (🟡) | P0 | 4 | ✅ | ↪ P0-22 | cd40324 | ↪ |
 | F4-06 | D | Pix/aprovação operacional dentro da janela (❌ bug) | P0 | 4 | ✅ | ↪ P0-08 | 699a07e | ↪ |
 | F4-07 | D | Online e offline (🟡): estado do servidor; despacho ignorar OFFLINE | P0 | 1 | ✅ lado app/servidor (↪ P0-16); filtro OFFLINE no despacho = COMP-F4-01 (Etapa 4) | ↪ P0-16 (+ COMP-F4-01 no despacho) | f33531f | ↪ |
 | F4-08 | D | Oferta em segundo plano (🟡) | P0 | 5 | ⬜ | ↪ P0-17 | | |
