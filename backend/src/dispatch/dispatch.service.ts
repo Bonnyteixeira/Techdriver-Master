@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, Repository } from 'typeorm';
 import { DispatchSettings } from './entities/dispatch-settings.entity';
@@ -17,6 +17,7 @@ import { motoristaAtendeElegibilidade, servicoBloqueiaDespachoIncompativel } fro
 import { TrackingService } from '../tracking/tracking.service';
 import { haversineKm } from '../common/utils/haversine.util';
 import { MetricsService } from '../observability/metrics.service';
+import { BUSCA_PROXIMIDADE, BuscaProximidade } from './busca-proximidade';
 
 export interface RequestingUser {
   sub?: string;
@@ -35,6 +36,9 @@ const DEFAULT_METODOS = {
   favorito: { ativo: false, tempoPrioridadeSeg: 30, aposTempoEsgotado: 'OFERTA_ABERTA' },
   especifico: { permiteFranquia: true, permiteMatriz: true },
 };
+
+// Mesmo corte de "online por ping" de TrackingService.getDriverPositions.
+const ONLINE_POR_PING_MS = 5 * 60 * 1000;
 
 const DEFAULT_RAIO = {
   raioInicialKm: 3, raioMaximoKm: 10, incrementoKm: 1, tempoEntreExpansoesSeg: 10,
@@ -201,6 +205,7 @@ export class DispatchService {
     private readonly auditLogsService: AuditLogsService,
     private readonly trackingService: TrackingService,
     private readonly metricsService: MetricsService,
+    @Optional() @Inject(BUSCA_PROXIMIDADE) private readonly buscaProximidade?: BuscaProximidade,
   ) {}
 
   // ─── Cascata efetiva (Gate Enterprise — Critério 2/3) ──────────────────
@@ -476,7 +481,7 @@ export class DispatchService {
       }
     }
 
-    const elegiveis = (excecoes.permiteMultiplasCorridasSimultaneas ? candidatosRepo : candidatosRepo.filter((m) => !ocupados.has(m.id)))
+    const preElegiveis = (excecoes.permiteMultiplasCorridasSimultaneas ? candidatosRepo : candidatosRepo.filter((m) => !ocupados.has(m.id)))
       .filter((m) => disponivelPeloStatusOnline(m.onlineStatus, exigeOnline))
       .filter((m) => !excluidos.has(m.id))
       .filter((m) => !exigeCnhValida || !m.cnhExpiry || new Date(m.cnhExpiry) >= agora)
@@ -487,14 +492,32 @@ export class DispatchService {
       .filter((m) => matchDriverServices(servicosPorMotorista.get(m.id) ?? new Set(), params.serviceOptionIds))
       .filter((m) => servicosSolicitados.every((s) =>
         motoristaAtendeElegibilidade(s, m, veiculoPorMotorista.get(m.id) ?? null, comDocumentoVencido.has(m.id), agora),
-      ))
+      ));
+
+    // D9 — o raio é decidido no Postgres (ST_DWithin/earth_box + GIST, ver
+    // busca-proximidade.ts) para quem tem posição recente; sem o provider
+    // (testes unitários do motor) cai no haversine em memória de antes.
+    const origemConhecida = params.origemLat != null && params.origemLng != null;
+    const comPosicao = preElegiveis.filter((m) => posicaoPorMotorista.has(m.id)).map((m) => m.id);
+    // Falha da consulta (extensão removida, índice em manutenção) nunca derruba
+    // o despacho: cai no haversine em memória, com aviso no log.
+    const distanciasDb = this.buscaProximidade && origemConhecida && comPosicao.length > 0
+      ? await this.buscaProximidade.distanciasNoRaio({
+        tenantId: params.tenantId, lat: Number(params.origemLat), lng: Number(params.origemLng),
+        raioKm: raioAtual, motoristaIds: comPosicao, desde: new Date(Date.now() - ONLINE_POR_PING_MS),
+      }).catch((err: Error) => {
+        this.logger.warn(`Busca de proximidade no banco falhou (${this.buscaProximidade?.nome}) — usando haversine: ${err.message}`);
+        return null;
+      })
+      : null;
+    const elegiveis = preElegiveis
       .map((m) => {
         const pos = posicaoPorMotorista.get(m.id);
-        const distanciaKm = pos
-          ? (params.origemLat != null && params.origemLng != null
-            ? haversineKm(Number(params.origemLat), Number(params.origemLng), Number(pos.lat), Number(pos.lng))
-            : 0)
-          : null;
+        let distanciaKm: number | null;
+        if (!pos) distanciaKm = null;
+        else if (!origemConhecida) distanciaKm = 0;
+        else if (distanciasDb) distanciaKm = distanciasDb.has(m.id) ? distanciasDb.get(m.id)! : Number.POSITIVE_INFINITY;
+        else distanciaKm = haversineKm(Number(params.origemLat), Number(params.origemLng), Number(pos.lat), Number(pos.lng));
         return { motorista: m, distanciaKm };
       })
       .filter((c) => c.distanciaKm === null || c.distanciaKm <= raioAtual);

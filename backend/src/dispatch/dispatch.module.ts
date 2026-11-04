@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
+import { BUSCA_PROXIMIDADE, BuscaProximidadeSelecionada } from './busca-proximidade';
 import { DispatchService } from './dispatch.service';
 import { DispatchController } from './dispatch.controller';
 import { DispatchSettings } from './entities/dispatch-settings.entity';
@@ -21,7 +23,15 @@ import { TrackingModule } from '../tracking/tracking.module';
     TrackingModule,
   ],
   controllers: [DispatchController],
-  providers: [DispatchService],
+  providers: [
+    DispatchService,
+    // D9 — filtro de proximidade no Postgres (PostGIS ou fallback cube+earthdistance, B-06).
+    {
+      provide: BUSCA_PROXIMIDADE,
+      inject: [DataSource],
+      useFactory: (ds: DataSource) => new BuscaProximidadeSelecionada(ds, process.env.DESPACHO_BUSCA_PROXIMIDADE),
+    },
+  ],
   exports: [DispatchService],
 })
 export class DispatchModule {}

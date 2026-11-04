@@ -14,6 +14,7 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { TrackingService } from '../tracking/tracking.service';
 import { MetricsService } from '../observability/metrics.service';
 import { Role } from '../roles/roles.enum';
+import { BUSCA_PROXIMIDADE } from './busca-proximidade';
 
 // P3 (hardening) + Gate Enterprise Central de Despacho: antes desta
 // implementação, nada no backend consumia os métodos/raio/exceções
@@ -929,5 +930,86 @@ describe('DispatchService.resolve — Dispatch Engine (Gate Enterprise)', () => 
       expect(r.raioMaximoKm).toBe(12);
       expect(r.expandirAteEncontrar).toBe(false); // `pick` preserva `false` explícito
     });
+  });
+});
+
+// D9 — com o provider BUSCA_PROXIMIDADE, o raio é decidido no Postgres
+// (ST_DWithin/earth_box + GIST): resolve() não usa mais o haversine em memória.
+describe('DispatchService.resolve — D9 filtro de proximidade no Postgres', () => {
+  let service: DispatchService;
+  const mockBusca = { nome: 'earthdistance' as const, distanciasNoRaio: jest.fn() };
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        DispatchService,
+        { provide: getRepositoryToken(DispatchSettings), useValue: mockSettingsRepo },
+        { provide: getRepositoryToken(DispatchCategoryRule), useValue: mockRuleRepo },
+        { provide: getRepositoryToken(DispatchModel), useValue: mockModelRepo },
+        { provide: getRepositoryToken(Motorista), useValue: mockMotoristaRepo },
+        { provide: getRepositoryToken(Veiculo), useValue: mockVeiculoRepo },
+        { provide: getRepositoryToken(DriverServiceOption), useValue: mockDriverServiceOptionRepo },
+        { provide: getRepositoryToken(DriverDocumentType), useValue: mockDriverDocumentTypeRepo },
+        { provide: getRepositoryToken(DriverDocument), useValue: mockDriverDocumentRepo },
+        { provide: getRepositoryToken(CustomService), useValue: mockCustomServiceRepo },
+        { provide: AuditLogsService, useValue: mockAudit },
+        { provide: TrackingService, useValue: mockTracking },
+        { provide: MetricsService, useValue: mockMetrics },
+        { provide: BUSCA_PROXIMIDADE, useValue: mockBusca },
+      ],
+    }).compile();
+    service = module.get(DispatchService);
+    jest.clearAllMocks();
+    mockSettingsRepo.findOne.mockResolvedValue(null);
+    mockSettingsRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'settings-1', ...v }));
+    mockSettingsRepo.create.mockImplementation((v: any) => v);
+    mockRuleRepo.findOne.mockResolvedValue(null);
+    mockVeiculoRepo.find.mockResolvedValue(veiculosPadrao());
+    mockDriverServiceOptionRepo.find.mockResolvedValue([]);
+    mockDriverDocumentTypeRepo.find.mockResolvedValue([]);
+    mockDriverDocumentRepo.find.mockResolvedValue([]);
+    mockCustomServiceRepo.find.mockResolvedValue([]);
+  });
+
+  it('passa ao banco só os elegíveis com posição, o raio atual e o corte de ping; quem o banco não devolve fica de fora', async () => {
+    // posições "mentem" (as duas no mesmo ponto da origem): quem decide é o banco
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd1', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      { driverId: 'd2', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d1'), motorista('d2')]);
+    mockBusca.distanciasNoRaio.mockResolvedValue(new Map([['d2', 1.2]]));
+
+    const antes = Date.now();
+    const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6, raioAtualKm: 4 });
+
+    expect(result.convocados).toEqual(['d2']);
+    const [p] = mockBusca.distanciasNoRaio.mock.calls[0];
+    expect(p).toMatchObject({ tenantId: 'tenant-A', lat: -23.5, lng: -46.6, raioKm: 4 });
+    expect(p.motoristaIds.sort()).toEqual(['d1', 'd2']);
+    expect(antes - p.desde.getTime()).toBeGreaterThanOrEqual(5 * 60 * 1000 - 50);
+  });
+
+  it('consulta do banco falhando não derruba o despacho: cai no haversine em memória', async () => {
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd1', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      { driverId: 'd2', lat: -22.9, lng: -43.2, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d1'), motorista('d2')]);
+    mockBusca.distanciasNoRaio.mockRejectedValue(new Error('function ll_to_earth does not exist'));
+
+    const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6, raioAtualKm: 4 });
+
+    expect(result.convocados).toEqual(['d1']);
+  });
+
+  it('sem origem conhecida não consulta o banco (distância 0, comportamento anterior)', async () => {
+    mockTracking.getDriverPositions.mockResolvedValue([{ driverId: 'd1', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 }]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d1')]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A', origemLat: null as any, origemLng: null as any });
+
+    expect(mockBusca.distanciasNoRaio).not.toHaveBeenCalled();
+    expect(result.convocados).toEqual(['d1']);
   });
 });
