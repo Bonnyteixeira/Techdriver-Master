@@ -70,15 +70,21 @@ module.exports = {
           resizeMode: 'cover',
         },
       ],
-      // Card 02 — Corrida Aceita. Só foreground (app aberto) — nenhum modo
-      // "always"/background configurado, por escopo desta etapa (ver
-      // driverLocation.service.ts).
+      // P0-17 / RN-072 — GPS do motorista em segundo plano enquanto Online
+      // (TaskManager + foreground service no Android, ver
+      // src/modules/driver/services/gpsSegundoPlano.ts). No Android o manifest
+      // versionado foi ajustado à mão com o mesmo resultado deste plugin
+      // (permissões + service do expo-location) — android/ não passa por prebuild.
       [
         'expo-location',
         {
           locationWhenInUsePermission: 'O TechDriver usa sua localização pra te mostrar no mapa durante a corrida e detectar sua chegada ao local de embarque.',
+          locationAlwaysAndWhenInUsePermission: 'Enquanto você está online como motorista, o TechDriver usa sua localização mesmo com o app em segundo plano para te oferecer corridas próximas e mostrar ao passageiro onde você está.',
+          isAndroidBackgroundLocationEnabled: true,
+          isAndroidForegroundServiceEnabled: true,
         },
       ],
+      'expo-task-manager',
       // Reconstrução da Central de Notificações (app motorista) — cor usada
       // pela bandeja Android (heads-up + tela bloqueada); o canal/som real é
       // configurado em runtime (usePushNotifications.ts, setNotificationChannelAsync).
@@ -124,7 +130,8 @@ module.exports = {
       // Push em background/tela bloqueada (Cenários 2/3) exige esse
       // background mode — sem ele o iOS só entrega em foreground.
       infoPlist: {
-        UIBackgroundModes: ['remote-notification'],
+        // 'location' — P0-17: GPS do motorista online com o app em segundo plano.
+        UIBackgroundModes: ['remote-notification', 'location'],
         // Barra de status escondida já na tela de lançamento (antes do JS,
         // que a esconde de novo em App.tsx) — mesmo motivo do tema Android.
         UIStatusBarHidden: true,

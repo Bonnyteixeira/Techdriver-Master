@@ -18,6 +18,14 @@ import { EventsGateway } from '../events/events.gateway';
 const ARRIVAL_ZONE_KM = 0.1; // 100m
 const READY_FOR_ARRIVAL_KM = 0.05; // 50m
 
+// P0-17 / F5-10 — status em que o ping do motorista pertence à corrida dele
+// (trajeto até o embarque e a viagem). O envio em segundo plano não sabe qual
+// corrida está ativa; o servidor resolve pelo motorista do JWT.
+const STATUS_CORRIDA_COM_TRILHA = [
+  CorridaStatus.MOTORISTA_ACEITO, CorridaStatus.MOTORISTA_A_CAMINHO,
+  CorridaStatus.MOTORISTA_CHEGOU, CorridaStatus.EM_ANDAMENTO,
+];
+
 export interface RequestingUser {
   sub?: string;
   role: Role;
@@ -68,6 +76,16 @@ export class TrackingService {
       if (rideId) {
         const corrida = await this.corridasRepository.findOne({ where: { id: rideId } });
         if (!corrida || corrida.motoristaId !== driverId) rideId = undefined;
+      }
+      // P0-17 — sem rideId (tarefa de GPS em segundo plano): o ping vai para a
+      // corrida ao vivo deste motorista, se houver — a trilha não tem buracos
+      // quando o app sai da tela.
+      if (!rideId) {
+        const ativa = await this.corridasRepository.findOne({
+          where: { motoristaId: driverId, tenantId, status: In(STATUS_CORRIDA_COM_TRILHA) },
+          select: { id: true },
+        }).catch(() => null); // falha aqui nunca derruba o ping em si
+        rideId = ativa?.id;
       }
     } else {
       if (!dto.driverId) throw new BadRequestException('driverId é obrigatório para registrar localização em nome de um motorista');

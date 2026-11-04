@@ -152,6 +152,26 @@ describe('TrackingService — isolamento multi-tenant (RN-QA-009)', () => {
       await service.updateLocation(dto as any, driverReq as any);
       expect(mockEventsGateway.broadcastToRide).not.toHaveBeenCalledWith('ride-1', 'driver.location', expect.anything());
     });
+
+    // P0-17 / F5-10 — a tarefa de GPS em segundo plano não manda rideId.
+    it('ping sem rideId vai para a corrida ao vivo do motorista do JWT (trilha sem buracos)', async () => {
+      const { rideId: _ignorado, ...semRide } = dto;
+      mockCorridasRepo.findOne.mockResolvedValueOnce({ id: 'ride-viva' });
+      const salvo = await service.updateLocation(semRide as any, driverReq as any);
+      const where = mockCorridasRepo.findOne.mock.calls[0][0].where;
+      expect(where.motoristaId).toBe('motorista-1');
+      expect(where.tenantId).toBe('tenant-A');
+      expect(salvo.rideId).toBe('ride-viva');
+      expect(mockEventsGateway.broadcastToRide).toHaveBeenCalledWith('ride-viva', 'driver.location', expect.objectContaining({ lat: -21.13 }));
+    });
+
+    it('ping sem rideId e sem corrida ao vivo fica sem corrida (motorista só online)', async () => {
+      const { rideId: _ignorado, ...semRide } = dto;
+      mockCorridasRepo.findOne.mockResolvedValueOnce(null);
+      const salvo = await service.updateLocation(semRide as any, driverReq as any);
+      expect(salvo.rideId).toBeUndefined();
+      expect(mockEventsGateway.broadcastToRide).not.toHaveBeenCalledWith(expect.anything(), 'driver.location', expect.anything());
+    });
   });
 
   describe('updateLocation — Matriz sem driverId', () => {

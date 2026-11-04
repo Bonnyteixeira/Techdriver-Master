@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as Location from 'expo-location';
 import { driverLocationService, DriverCoords } from '../services/driverLocation.service';
+import { TAREFA_GPS_MOTORISTA } from '../services/gpsSegundoPlano';
 
 // Card 02 — Corrida Aceita. Liga o GPS real só enquanto existe uma corrida
 // aceita ativa (mesmo espírito de useIncomingRideOffer: falha isolada nunca
@@ -26,10 +27,15 @@ export function useDriverLocationTracking(params: {
     (async () => {
       const granted = await driverLocationService.requestPermission();
       if (!granted || cancelled) return;
+      // P0-17 — com a tarefa de segundo plano ligada, ELA envia os pings (o
+      // servidor resolve a corrida); aqui só a posição local da tela, sem
+      // duplicar a trilha.
+      const emSegundoPlano = await Location.hasStartedLocationUpdatesAsync(TAREFA_GPS_MOTORISTA).catch(() => false);
+      if (cancelled) return;
 
       subscription = await driverLocationService.watchPosition((coords) => {
         onPositionRef.current?.(coords);
-        void driverLocationService.reportarPosicao({ driverId, tenantId, rideId: rideId ?? undefined, coords }).catch(() => {});
+        if (!emSegundoPlano) void driverLocationService.reportarPosicao({ driverId, tenantId, rideId: rideId ?? undefined, coords }).catch(() => {});
       });
     })();
 
