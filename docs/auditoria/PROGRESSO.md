@@ -108,12 +108,12 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P1-06 | A | Captura da carteira com retry; Diária e Assinatura condicionadas a pagamento em dia | 6 | P1 | 6 | ⬜ | F6-04, RN-065 | | |
 | P1-07 | C | Avaliação só depois de FINALIZADA, prazo de 7 dias, índice único no banco, sem falso "enviada" (`ratings.service.ts:45-112`) | 7 | P1 | 7 | ✅ | RN-066, F7-02 | bd32fa9, 2b919f7 (migration 1700000270000) | backend/src/ratings/ratings.service.spec.ts › P1-07 (5); mobile/src/modules/passenger/services/ratings.service.test.ts › P1-07 — envio da avaliação (3) |
 | P1-08 | C | Recibo detalhado gerado pelo servidor + e-mail ao passageiro | 7 | P1 | 7 | ✅ | RN-069, F7-01, F7-07, TELA-33 | 9f0a033 | backend/src/corridas/recibo-corrida.service.spec.ts (P1-08 / RN-069); backend/src/email/email.templates.spec.ts › P1-08 — templateReciboCorrida (2); backend/src/corridas/corridas.service.spec.ts › P1-08 — dispara o recibo por e-mail; mobile/src/modules/passenger/history/receipt.service.test.ts (3) |
-| P1-09 | C | Contestação de valor (prazo, estados, efeito financeiro, reversão proporcional motorista/franquia — sem Matriz por corrida, D1) | 7 | P1 | 7 | ⬜ | RN-068, F7-10, TELA-34, TELA-35 | | |
+| P1-09 | C | Contestação de valor (prazo, estados, efeito financeiro, reversão proporcional motorista/franquia — sem Matriz por corrida, D1) | 7 | P1 | 7 | ✅ | RN-068, F7-10, TELA-34, TELA-35 | cecddc8 (migration 1700000273000) | backend/src/contestacoes/contestacoes.service.spec.ts › P1-09 / RN-068 (abrir, repartirReembolso, decidir/efeito); backend/src/wallets/wallets.service.spec.ts › P1-09 — lancarContestacao; mobile/src/modules/passenger/disputes/fareDispute.service.test.ts (3) |
 | P1-10 | A | Métodos por franquia e `aceitaDinheiro` no backend; escolha de cartão; telas de falha e Pix expirado | 3 | P1 | 2 | ⬜ | RN-045, F3-02, TELA-16, TELA-19, TELA-20 | | |
 | P1-11 | A | Idempotência: `Idempotency-Key`, deduplicação de webhook, timeout no gateway, failover seguro | 3/T | P1 | 2 | ⬜ | RN-051, RN-047, F3-12 | | |
 | P1-12 | A | CNH no autocadastro; OTP de telefone; termos versionados; remover tenant padrão no cadastro | 0 | P1 | 1 | ✅ (SMS real ⏸ B-03) | RN-038, RN-039, RN-040, F0-06 | — | filhos |
 | P1-13 | A | Prontidão do tenant (RN-036); corrida imediata verifica `tenant.status`; tela "serviço indisponível" | 0 | P1 | 1 | ✅ | RN-036, F0-08, TELA-09, TELA-10 | — | filhos |
-| P1-14 | A | Push de aprovação, documentos e saque; job de vencimento; reenvio reabre a análise | 8 | P1 | 7 | ⬜ | RN-071, PUSH-05, PUSH-06, PUSH-07 | | |
+| P1-14 | A | Push de aprovação, documentos e saque; job de vencimento; reenvio reabre a análise | 8 | P1 | 7 | ✅ | RN-071, PUSH-05, PUSH-06, PUSH-07 | 2aeb1c0, d3c0dc4, 8474266, aec2440 | filhos RN-071, PUSH-05, PUSH-06, PUSH-07 ✅ |
 | P1-15 | A | Pin de embarque arrastável; agendamento pelo passageiro; ETA real por categoria | 1/2 | P1 | 3 | ⬜ | TELA-12, RN-078, F2-07 | | |
 | P1-16 | A | Dinâmica geográfica na estimativa; filtro `serviceType`; erros de estimativa visíveis | 2 | P1 | 3 | ⬜ | F2-05, F2-06, F2-08 | | |
 | P1-17 | A | Modo offline (NetInfo, fila para chegar/iniciar/finalizar; 409 de finalizar tratado como sucesso) | T | P1 | 5 | ⬜ | T-03, F6-01 | | |
@@ -170,10 +170,10 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | RN-065 | C | Diária e Assinatura: 100% ao motorista só com pagamento em dia; `registrarDiaria` usa o plano do motorista; documentar/remover fallback de 20% | 6 | P1 | 6 | ⬜ | P1-06, F6-06, D1 | | |
 | RN-066 | A | Avaliação: só após FINALIZADA, prazo 7 dias, unicidade, fonte única de nota, tags | 7 | P1 | 7 | ⬜ | P1-07, P2-04 | | |
 | RN-067 | C | Gorjeta: 100% ao motorista, fora da comissão (modelo, cobrança, repasse) | 7 | P2 | 7 | ⬜ | P2-04, F7-04, TELA-36 | | |
-| RN-068 | D | Contestação de valor | 7 | P1 | 7 | ⬜ | ↪ P1-09 | | |
+| RN-068 | D | Contestação de valor | 7 | P1 | 7 | ✅ (↪ P1-09) | ↪ P1-09 | cecddc8 | ver P1-09 |
 | RN-069 | D | Recibo por e-mail ao passageiro gerado pelo servidor | 7 | P1 | 7 | ✅ (↪ P1-08) | ↪ P1-08 | 9f0a033 | ver P1-08 |
 | RN-070 | A | Push obrigatório em todas as transições + notificações gravadas com `userId` | 8 | P1 | 7 | ⬜ | P0-21, PUSH-01..07 | | |
-| RN-071 | C | Vencimento de documentos: avisos 30/7/1 dia, mudança automática de status, reenvio reabre análise | 8 | P1 | 7 | ⬜ | P1-14, F8-02 | | |
+| RN-071 | C | Vencimento de documentos: avisos 30/7/1 dia, mudança automática de status, reenvio reabre análise | 8 | P1 | 7 | ✅ | P1-14, F8-02 | aec2440 (migration 1700000274000) | backend/src/motoristas/driver-documents.service.spec.ts › RN-071 — vencimento de documentos (13); backend/src/motoristas/motoristas.service.spec.ts › RN-071 — suspenderPorDocumentoVencido (2) |
 | RN-072 | D | Localização em segundo plano obrigatória para motorista online; para ao ficar offline | 0 | P0 | 5 | ⬜ | ↪ P0-17 | | |
 | RN-073 | D | Retomada da corrida ativa + reconexão do socket | 5 | P0 | 5 | ⬜ | ↪ P0-19 | | |
 | RN-074 | C | Taxa de aceitação do motorista: fórmula definida, endpoint e card no app | 8 | P2 | 7 | ⬜ | P2-07, F8-05, TELA-39 | | |
@@ -219,8 +219,8 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | TELA-31 | D | `DRIVER_CASH_COLLECTION` | Motorista | P1 | 6 | ⬜ | ↪ RN-064 | | |
 | TELA-32 | C | `DRIVER_RIDE_SUMMARY` (resumo reabrível, linhas que somam o total, cupom e % do modelo) | Motorista | P1 | 6 | ⬜ | F6-07 | | |
 | TELA-33 | D | `PASSENGER_RIDE_RECEIPT` | Passageiro | P1 | 7 | ✅ (↪ P1-08) | ↪ P1-08 | 9f0a033 | ver P1-08 (tela `RideReceiptScreen`) |
-| TELA-34 | D | `PASSENGER_FARE_DISPUTE` | Passageiro | P1 | 7 | ⬜ | ↪ P1-09 | | |
-| TELA-35 | D | `PASSENGER_FARE_DISPUTE_DETAIL` | Passageiro | P1 | 7 | ⬜ | ↪ P1-09 | | |
+| TELA-34 | D | `PASSENGER_FARE_DISPUTE` | Passageiro | P1 | 7 | ✅ (↪ P1-09) | ↪ P1-09 | cecddc8 | ver P1-09 (tela `FareDisputeScreen`) |
+| TELA-35 | D | `PASSENGER_FARE_DISPUTE_DETAIL` | Passageiro | P1 | 7 | ✅ (↪ P1-09) | ↪ P1-09 | cecddc8 | ver P1-09 (tela `FareDisputeDetailScreen`) |
 | TELA-36 | D | `PASSENGER_TIP` | Passageiro | P2 | 7 | ⬜ | ↪ RN-067 | | |
 | TELA-37 | D | `DRIVER_RATE_PASSENGER_LATER` | Motorista | P1 | 7 | ✅ (↪ RN-076) | ↪ RN-076 | 343e566 | ver RN-076 (tela `RatePassengerLaterScreen`) |
 | TELA-38 | C | `DRIVER_COMPLAINTS` vinculado à corrida | Motorista | P1 | 7 | ✅ | F7-08 | 0320da9 | ver F7-08 (botão no histórico do motorista + prefillCorridaId em ComplaintsScreen) |
@@ -461,14 +461,14 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F7-07 | D | Recibo por e-mail (❌) | P1 | 7 | ✅ (↪ P1-08) | ↪ P1-08 | 9f0a033 | ver P1-08 |
 | F7-08 | C | Relatar problema (🟡): motorista vincula a corrida; categoria com escopo de tenant | P1 | 7 | ✅ | TELA-38, T-01 | 0320da9 (categoria por tenant: 609ed42/T-01) | backend/src/support/support.service.spec.ts › F7-08 — reclamação do motorista ligada à corrida (3) |
 | F7-09 | C | Objeto esquecido (🟡): taxa de devolução; consulta paginada | P2 | 7 | ⬜ | — | | |
-| F7-10 | D | Contestação de valor (❌) | P1 | 7 | ⬜ | ↪ P1-09 | | |
+| F7-10 | D | Contestação de valor (❌) | P1 | 7 | ✅ (↪ P1-09) | ↪ P1-09 | cecddc8 | ver P1-09 |
 
 ### Fase 8 — Telas de apoio (4 🟡 + 1 ❌)
 
 | ID | Tipo | Etapa (status auditoria) — o que falta | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
 | F8-01 | D | Notificações (🟡 bug ID) | P0 | 7 | ✅ (↪ P0-21) | ↪ P0-21 | 9a5d347 | ver P0-21 |
-| F8-02 | D | Documentos e vencimentos (🟡) | P1 | 7 | ⬜ | ↪ RN-071 | | |
+| F8-02 | D | Documentos e vencimentos (🟡) | P1 | 7 | ✅ (↪ RN-071) | ↪ RN-071 | aec2440 | ver RN-071 |
 | F8-03 | C | Status da conta (🟡): rótulo "Documentos: Aprovado" vem do status do veículo (`EditProfileScreen.tsx:344`) | P1 | 1 | ✅ | TELA-05 | 7117e84 | mobile/src/modules/driver/account-status/driverAccountStatus.test.ts › F8-03 (5) |
 | F8-04 | A | Push em todas as transições (🟡): 7 sem push | P1 | 7 | ⬜ | PUSH-01..07 | | |
 | F8-05 | D | Taxa de aceitação (❌) | P2 | 7 | ⬜ | ↪ RN-074 | | |
