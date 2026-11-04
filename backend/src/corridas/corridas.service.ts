@@ -1110,6 +1110,9 @@ export class CorridasService {
     // uma restrição de propósito. Checado ANTES de reservar pagamento.
     const origem = geoPonto(dto.origemLat, dto.origemLng);
     const destino = geoPonto(dto.destinoLat, dto.destinoLng);
+    // RN-043 / P0-13 — mesma checagem de cobertura da estimativa (a cotação
+    // já barrou; aqui cobre painel/atendimento/agendadas, que não cotam).
+    await this.geofenceRulesService.assertCobertura(tenantId as string, origem);
     await this.geofenceRulesService.assertPermitido(tenantId as string, dto.categoriaId ?? null, origem, 'permitirEmbarque');
     await this.geofenceRulesService.assertPermitido(tenantId as string, dto.categoriaId ?? null, destino, 'permitirDesembarque');
 
@@ -2993,6 +2996,16 @@ export class CorridasService {
       categoriaIdValida = cat.id;
     }
 
+    // RN-043 / P0-13 — cobertura obrigatória JÁ na estimativa: antes só o
+    // create checava as cercas, e o passageiro via preço (e escolhia
+    // pagamento) para um embarque que a franquia não atende. Mesmas regras
+    // de embarque/desembarque das cercas do create, para nunca cotar o que o
+    // create recusaria.
+    const origemPt = geoPonto(params.origemLat, params.origemLng);
+    const cobertura = await this.geofenceRulesService.assertCobertura(params.tenantId, origemPt);
+    await this.geofenceRulesService.assertPermitido(params.tenantId, categoriaIdValida, origemPt, 'permitirEmbarque');
+    await this.geofenceRulesService.assertPermitido(params.tenantId, categoriaIdValida, geoPonto(params.destinoLat, params.destinoLng), 'permitirDesembarque');
+
     const { categoria, servicosSolicitados, tarifaBase, totalServicos, taxasAdicionais, total, acrescimoPercentual, acrescimoFixo } =
       await this.calcularTarifaPorDistancia(params.tenantId, distanciaKm, tempoMin, categoriaIdValida, params.serviceOptionIds);
 
@@ -3032,6 +3045,8 @@ export class CorridasService {
       // RN-042 — de onde vieram distância/tempo; a polyline (rota real, já
       // com as paradas) é a MESMA rota usada no preço (COMP-F2-01).
       fonteRota, polyline,
+      // RN-043 — 'DENTRO' ou 'NAO_CONFIGURADA' (fora = 422 acima).
+      cobertura,
     };
   }
 

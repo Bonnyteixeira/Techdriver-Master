@@ -89,6 +89,8 @@ export interface RideEstimateDto {
   // RN-042 — 'ROTA_REAL' (Google Routes) ou 'ESTIMATIVA_LINHA_RETA' (fallback).
   fonteRota?: 'ROTA_REAL' | 'ESTIMATIVA_LINHA_RETA';
   polyline?: string | null;
+  // RN-043 — 'DENTRO' ou 'NAO_CONFIGURADA' (fora da área = 422 na estimativa).
+  cobertura?: 'DENTRO' | 'NAO_CONFIGURADA';
 }
 
 // P0-14 — mesmo nome do ParadaDto do backend (`endereco`, não `address`).

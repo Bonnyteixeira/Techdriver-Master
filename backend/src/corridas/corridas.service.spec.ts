@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { getQueueToken } from '@nestjs/bullmq';
-import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { CorridasService } from './corridas.service';
 import { TenantReadinessService } from '../tenants/tenant-readiness.service';
 import { CotacaoService } from './cotacao/cotacao.service';
@@ -211,6 +211,7 @@ const mockMarketingService = {
 };
 const mockGeofenceRulesService = {
   assertPermitido: jest.fn().mockResolvedValue(undefined),
+  assertCobertura: jest.fn().mockResolvedValue('NAO_CONFIGURADA'),
   cercaBloqueadora: jest.fn().mockResolvedValue(null),
   invalidar: jest.fn(),
 };
@@ -2726,6 +2727,40 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       mockPaymentsService.create.mockResolvedValue({ status: 'APROVADO' });
       await service.create({ ...corpo, pagamentoMetodo: PagamentoMetodo.CARTAO_CREDITO }, passageiro);
       expect(mockPaymentsService.create).toHaveBeenCalledWith(expect.objectContaining({ amount: 37.9 }));
+    });
+  });
+
+  describe('estimarCorrida — cobertura obrigatória (RN-043 / P0-13)', () => {
+    const corpo = { tenantId: 'tenant-A', origemLat: -21.1, origemLng: -48.9, destinoLat: -21.2, destinoLng: -49.0 };
+
+    it('origem fora da área da franquia: 422 já na estimativa, sem calcular preço', async () => {
+      mockGeofenceRulesService.assertCobertura.mockRejectedValueOnce(new UnprocessableEntityException({ code: 'FORA_DA_AREA_DE_COBERTURA', message: 'x' }));
+      await expect(service.estimarCorrida(corpo)).rejects.toBeInstanceOf(UnprocessableEntityException);
+      expect(mockGeofenceRulesService.assertCobertura).toHaveBeenCalledWith('tenant-A', { lat: -21.1, lng: -48.9 });
+      expect(mockPricingService.calculateFare).not.toHaveBeenCalled();
+    });
+
+    it('cerca "sem embarque" na origem também barra a estimativa (não cota o que o create recusaria)', async () => {
+      mockGeofenceRulesService.assertPermitido.mockRejectedValueOnce(new ConflictException('sem embarque'));
+      await expect(service.estimarCorrida(corpo)).rejects.toBeInstanceOf(ConflictException);
+      expect(mockGeofenceRulesService.assertPermitido).toHaveBeenCalledWith('tenant-A', null, { lat: -21.1, lng: -48.9 }, 'permitirEmbarque');
+    });
+
+    it('a resposta declara a situação da cobertura', async () => {
+      mockPricingService.calculateFare.mockResolvedValue(30);
+      mockDynamicFaresService.calcularAcrescimoTotal.mockResolvedValue(0);
+      mockGeofenceRulesService.assertCobertura.mockResolvedValueOnce('DENTRO');
+      await expect(service.estimarCorrida(corpo)).resolves.toMatchObject({ cobertura: 'DENTRO' });
+    });
+
+    it('create também exige cobertura (painel/atendimento/agendadas não passam pela cotação)', async () => {
+      mockGeofenceRulesService.assertCobertura.mockRejectedValueOnce(new UnprocessableEntityException({ code: 'FORA_DA_AREA_DE_COBERTURA', message: 'x' }));
+      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'p1', tenantId: 'tenant-A' });
+      await expect(service.create({
+        origemEndereco: 'A', origemLat: -21.1, origemLng: -48.9, destinoEndereco: 'B', destinoLat: -21.2, destinoLng: -49.0,
+        tenantId: 'tenant-A', passageiroId: 'p1',
+      } as any, tenantAdmin as any)).rejects.toBeInstanceOf(UnprocessableEntityException);
+      expect(mockCorridasRepo.save).not.toHaveBeenCalled();
     });
   });
 

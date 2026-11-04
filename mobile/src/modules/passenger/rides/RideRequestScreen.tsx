@@ -24,6 +24,7 @@ import {
   FavoritePlaceDto, RecentDestinationDto, RideEstimateDto, RidePaymentMethod, CouponValidationDto,
 } from '../types/rideRequest.types';
 import { MAX_PARADAS, decodePolyline, pontosDaPolyline } from './rideRoute';
+import { ErroEstimativa, classificarErroEstimativa, bloqueiaSolicitacao } from './estimateError';
 
 // Defaults sensíveis — ainda não configuráveis via Painel Master (auditoria
 // confirmou que nenhum dos dois existe hoje em nenhuma tabela/regra).
@@ -134,6 +135,8 @@ export default function RideRequestScreen() {
   const [estimate, setEstimate] = useState<RideEstimateDto | null>(null);
   const [categoryEstimates, setCategoryEstimates] = useState<Record<string, RideEstimateDto>>({});
   const [estimating, setEstimating] = useState(false);
+  // P0-13 / F2-08 — falha da estimativa visível (fora da área, cerca, rede).
+  const [estimateError, setEstimateError] = useState<ErroEstimativa | null>(null);
   const [routePolylinePoints, setRoutePolylinePoints] = useState<{ latitude: number; longitude: number }[] | null>(null);
 
   const [paymentMethods, setPaymentMethods] = useState<{
@@ -279,8 +282,8 @@ export default function RideRequestScreen() {
         categoriaId: selectedCategoryId ?? undefined,
         serviceOptionIds: selectedServiceIds,
       })
-        .then(setEstimate)
-        .catch(() => setEstimate(null))
+        .then((est) => { setEstimate(est); setEstimateError(null); })
+        .catch((err) => { setEstimate(null); setEstimateError(classificarErroEstimativa(err)); })
         .finally(() => setEstimating(false));
     }, ESTIMATE_DEBOUNCE_MS);
     return () => clearTimeout(id);
@@ -723,6 +726,22 @@ export default function RideRequestScreen() {
             </View>
           </View>
 
+          {/* P0-13 — fora da área / região bloqueada / falha: sempre visível */}
+          {estimateError && !estimating && (
+            <View style={[s.estimateErrorBox, bloqueiaSolicitacao(estimateError) && s.estimateErrorBoxBlock]}>
+              <Text style={s.estimateErrorTitle}>
+                {estimateError.tipo === 'FORA_DA_AREA' ? 'Fora da área de atendimento'
+                  : estimateError.tipo === 'REGIAO_BLOQUEADA' ? 'Local não permitido' : 'Não foi possível calcular'}
+              </Text>
+              <Text style={s.estimateErrorText}>{estimateError.mensagem}</Text>
+              {estimateError.tipo === 'FORA_DA_AREA' && (
+                <TouchableOpacity onPress={() => openSearch('origin')} activeOpacity={0.8}>
+                  <Text style={s.estimateErrorAction}>Alterar local de embarque</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
+
           {/* Categoria */}
           <Text style={s.sectionTitle}>Categoria</Text>
           {categories.length === 0 ? (
@@ -884,9 +903,9 @@ export default function RideRequestScreen() {
         {/* Botão fixo no rodapé */}
         <View style={s.footer}>
           <TouchableOpacity
-            style={[s.submitBtn, (submitting || !destination || !selectedCategoryId || !selectedPayment) && s.submitBtnDisabled]}
+            style={[s.submitBtn, (submitting || !destination || !selectedCategoryId || !selectedPayment || bloqueiaSolicitacao(estimateError)) && s.submitBtnDisabled]}
             onPress={handleSubmit}
-            disabled={submitting || !destination || !selectedCategoryId || !selectedPayment}
+            disabled={submitting || !destination || !selectedCategoryId || !selectedPayment || bloqueiaSolicitacao(estimateError)}
             activeOpacity={0.85}
           >
             {submitting ? <ActivityIndicator color={colors.black} /> : <Text style={s.submitBtnText}>Solicitar Corrida  →</Text>}
@@ -957,6 +976,14 @@ function createStyles(c: ThemeColors) {
     estimateDivider: { width: 1, backgroundColor: c.authBorder },
     estimateLabel: { fontSize: 11, color: c.authTextSecondary, marginBottom: 4 },
     estimateValue: { fontSize: 15, fontWeight: '700', color: c.text },
+    estimateErrorBox: {
+      marginHorizontal: 20, marginTop: -16, marginBottom: 26, padding: 14,
+      borderRadius: 14, borderWidth: 1, borderColor: c.warning, backgroundColor: c.warning + '14',
+    },
+    estimateErrorBoxBlock: { borderColor: c.error, backgroundColor: c.error + '14' },
+    estimateErrorTitle: { fontSize: 13, fontWeight: '700', color: c.text, marginBottom: 4 },
+    estimateErrorText: { fontSize: 12.5, color: c.authTextSecondary },
+    estimateErrorAction: { fontSize: 13, fontWeight: '700', color: c.turquoiseText, marginTop: 8 },
 
     sectionTitle: {
       fontSize: 12, fontWeight: '700', color: c.turquoiseText, textTransform: 'uppercase',

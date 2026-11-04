@@ -1,5 +1,5 @@
 import { ContextoDeRede } from '../common/rls/rls-context';
-import { ConflictException, Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, OnModuleInit, OnModuleDestroy, UnprocessableEntityException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import Redis from 'ioredis';
@@ -148,6 +148,7 @@ export class GeofenceRulesService implements OnModuleInit, OnModuleDestroy {
       'g.id', 'g.tenantId', 'g.nome', 'g.tipoCobertura', 'g.tipoDesenho',
       'g.poligono', 'g.circuloCentro', 'g.circuloRaioMetros',
       'g.categoriasTodas', 'g.categoriasIds', 'g.regras',
+      'g.categoriaUrbana', 'g.tipoAreaOperacional', 'g.multiplicadorTarifa',
     ];
     // Duas queries indexadas (idx_geofences_tenant_ativa + idx_geofences_rede_ativa)
     // em vez de `tenant_id = X OR IS NULL` — que vira Seq Scan a 100k cercas.
@@ -224,6 +225,36 @@ export class GeofenceRulesService implements OnModuleInit, OnModuleDestroy {
     } finally {
       fim();
     }
+  }
+
+  /**
+   * RN-043 / P0-13 — área de cobertura da franquia. São as cercas ATIVAS do
+   * PRÓPRIO tenant (as de rede são da Matriz e não definem onde a unidade
+   * atende), de despacho (`categoriaUrbana` nula — Zonas Urbanas/Áreas
+   * Operacionais são camadas de análise/preço) e que permitem embarque (uma
+   * cerca "sem embarque" é zona de restrição, não de atendimento).
+   *   • `NAO_CONFIGURADA` — a franquia não desenhou nenhuma: nada a validar
+   *     (tenant legado continua operando; a resposta declara a situação).
+   *   • `DENTRO` / `FORA` — o ponto está (ou não) em alguma delas.
+   */
+  async cobertura(tenantId: string, ponto: Ponto | null | undefined): Promise<'NAO_CONFIGURADA' | 'DENTRO' | 'FORA'> {
+    const cercas = (await this.carregarCercas(tenantId)).filter((c) =>
+      c.tenantId === tenantId && !c.categoriaUrbana && c.regras?.permitirEmbarque !== false);
+    if (cercas.length === 0) return 'NAO_CONFIGURADA';
+    if (!ponto || !Number.isFinite(ponto.lat) || !Number.isFinite(ponto.lng)) return 'FORA';
+    return cercas.some((c) => pontoEmCerca(ponto, c)) ? 'DENTRO' : 'FORA';
+  }
+
+  /** RN-043 — 422 `FORA_DA_AREA_DE_COBERTURA` quando a origem está fora da área da franquia. */
+  async assertCobertura(tenantId: string, origem: Ponto | null | undefined): Promise<'NAO_CONFIGURADA' | 'DENTRO'> {
+    const r = await this.cobertura(tenantId, origem);
+    if (r === 'FORA') {
+      throw new UnprocessableEntityException({
+        code: 'FORA_DA_AREA_DE_COBERTURA',
+        message: 'Ainda não atendemos este local de embarque. Escolha um ponto dentro da área de atendimento.',
+      });
+    }
+    return r;
   }
 
   /** Lança ConflictException se alguma cerca ATIVA bloquear a ação no ponto. */

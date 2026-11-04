@@ -83,7 +83,7 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P0-10 | C | Valor final pelo trajeto real (tracking) em vez da estimativa (`RideLifecycleContainer.tsx:192-193`) | 6 | P0 | 6 | ⬜ | RN-042, F6-02, F6-03, T-05 | | |
 | P0-11 | C | Ajuste estimativa → final no gateway (pré-autorização/captura ou complemento/estorno parcial) (`pay:346-354`) | 3/6 | P0 | 6 | ⬜ (e2e ⏸ B-01) | RN-048, F3-07, F6-04 | | |
 | P0-12 | C | Cotação com `quote_id`, TTL e preço travado + rota real (Directions) no preço (`svc:2939-2944`, `svc:63-64`, `svc:2989-2994`) | 2 | P0 | 3 | ✅ | RN-041, RN-042, F2-01, F2-09, F3-01 | (este commit) | backend/src/corridas/cotacao/cotacao.service.spec.ts › CotacaoService (RN-041) (9); cotacao.controller.spec.ts › POST /corridas/estimar (4); rota-estimativa.service.spec.ts › RN-042 (5); tracking/maps.service.spec.ts › computeRoute (4); corridas.service.spec.ts › create — cotação travada (6); mobile/src/modules/passenger/rides/rideQuote.test.ts › RN-041 (6) |
-| P0-13 | C | Cobertura obrigatória já na estimativa + estado "fora da área" no app | 2 | P0 | 3 | ⬜ | RN-043, F2-10, F2-11 | | |
+| P0-13 | C | Cobertura obrigatória já na estimativa + estado "fora da área" no app | 2 | P0 | 3 | ✅ | RN-043, F2-10, F2-11 | (este commit) | backend/src/geofences/geofence-cobertura.spec.ts › RN-043 (5); corridas.service.spec.ts › estimarCorrida — cobertura obrigatória (4); mobile/src/modules/passenger/rides/estimateError.test.ts › P0-13 (4) |
 | P0-14 | C | Contrato de paradas (`address` × `endereco`) + máximo de 3 paradas validado no backend + paradas na polyline | 1 | P0 | 3 | ✅ | F1-01, DOC-23 | (este commit) | backend/src/corridas/dto/paradas-contrato.spec.ts › P0-14 (5); mobile/src/modules/passenger/rides/rideRoute.test.ts › P0-14 (6) |
 | P0-15 | C | Tratar `mfaRequired`, `mfaSetupRequired` e `passwordChangeRequired` no login do app (hoje grava `undefined` como token) | 0 | P0 | 1 | ✅ | F0-01, TELA-01, TELA-02 | f32e7b9 | mobile/src/core/auth/auth.service.test.ts › P0-15 — etapas do login (8) |
 | P0-16 | C | Bloqueio do app por status do motorista + estado online vindo do servidor (`app.store.ts:50`, `HomeScreen.tsx:590-595`) | 0/4 | P0 | 1 | ✅ | RN-037, F0-05, F4-07, TELA-05 | f33531f | backend/src/motoristas/motoristas.service.spec.ts › P0-16 (saída forçada do ar, getAccountStatus); mobile/src/modules/driver/account-status/driverAccountStatus.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › motorista não ATIVO não fica online |
@@ -145,7 +145,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | RN-040 | C | Termos versionados servidos pelo backend; novo aceite a cada versão; consentimento LGPD em todos os cadastros | 0 | P1 | 1 | ✅ | P0-23, F0-10, TELA-08 | 7fdca06 | backend/src/legal-terms/legal-terms.service.spec.ts (12); mobile/src/modules/shared/legal-terms/legalTerms.service.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › termos versionados / reaceite |
 | RN-041 | D | Cotação travada `quote_id` (2–5 min), consumida no create, rejeita expirada ou de outro passageiro | 2 | P0 | 3 | ✅ | ↪ P0-12 | ↪ | ↪ |
 | RN-042 | A | Distância e tempo por rota real na estimativa e no fechamento, com fallback documentado | 2/6 | P0 | 3/6 | 🔄 estimativa ✅ (P0-12); fechamento ⬜ (P0-10, Etapa 6) | P0-12 (estimativa), P0-10 (fechamento) | | |
-| RN-043 | D | Cobertura obrigatória validada já na estimativa | 2 | P0 | 3 | ⬜ | ↪ P0-13 | | |
+| RN-043 | D | Cobertura obrigatória validada já na estimativa | 2 | P0 | 3 | ✅ | ↪ P0-13 | ↪ | ↪ |
 | RN-044 | C | Precedência de tarifa categoria × PricingRule (`category-pricing.engine.ts:100,108-110`); franquia de km/min incluída; multiplicador da cerca (`Geofence.multiplicadorTarifa`) | 2 | P1 | 3 | ⬜ | F2-03, F2-04, F2-05 | | |
 | RN-045 | C | Métodos de pagamento por franquia (`enabledPaymentMethods`) e `aceitaDinheiro` validados no create | 3 | P1 | 2 | ⬜ | P1-10, F3-03, COMP-F3-02 | | |
 | RN-046 | D | Pix com expiração no servidor, job e devolução automática | 3 | P0 | 2 | ⬜ | ↪ P0-07 | | |
@@ -367,8 +367,8 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F2-07 | C | ETA por categoria (🟡): mostra duração da viagem, não chegada do motorista | P1 | 3 | ⬜ | P1-15, B-07 | | |
 | F2-08 | C | Nenhuma categoria disponível (🟡): erro de estimativa ignorado (`RideRequestScreen.tsx:277,320`) | P1 | 3 | ⬜ | P1-16 | | |
 | F2-09 | D | Cotação com ID e validade (❌) | P0 | 3 | ✅ | ↪ P0-12 | ↪ | ↪ |
-| F2-10 | D | Fora da cobertura, backend (🟡) | P0 | 3 | ⬜ | ↪ P0-13 | | |
-| F2-11 | D | Fora da cobertura, app (❌) | P0 | 3 | ⬜ | ↪ P0-13 | | |
+| F2-10 | D | Fora da cobertura, backend (🟡) | P0 | 3 | ✅ | ↪ P0-13 | ↪ | ↪ |
+| F2-11 | D | Fora da cobertura, app (❌) | P0 | 3 | ✅ | ↪ P0-13 | ↪ | ↪ |
 | F2-12 | C | Capacidade, pet e bagagem (❌) + franquia de km/min incluída + dinâmica por demanda | P2 | 3 | ⬜ | RN-077, P2-05, DOC-02 | | |
 
 ### Fase 3 — Aceite e pagamento (11 🟡 + 6 ❌)
