@@ -577,6 +577,24 @@ describe('MotoristasService', () => {
     });
   });
 
+  describe('RN-071 — suspenderPorDocumentoVencido', () => {
+    it('ATIVO vira DOCUMENTACAO_PENDENTE (UPDATE condicional) e sai do ar', async () => {
+      mockRepo.update.mockResolvedValue({ affected: 1 });
+      mockOnlineSessionRepo.findOne.mockResolvedValue({ id: 'sessao-1' });
+      const ok = await service.suspenderPorDocumentoVencido({ ...mockMotorista, status: MotoristaSatus.ATIVO, onlineStatus: 'ONLINE' } as any, 'Documento vencido: CNH');
+      expect(ok).toBe(true);
+      expect(mockRepo.update).toHaveBeenCalledWith({ id: 'motorista-uuid-1', status: MotoristaSatus.ATIVO }, { status: MotoristaSatus.DOCUMENTACAO_PENDENTE, suspensionReason: 'Documento vencido: CNH' });
+      expect(mockRepo.update).toHaveBeenCalledWith('motorista-uuid-1', { onlineStatus: 'OFFLINE' });
+    });
+
+    it('quem já não está ATIVO não muda', async () => {
+      mockRepo.update.mockResolvedValue({ affected: 0 });
+      const ok = await service.suspenderPorDocumentoVencido({ ...mockMotorista, onlineStatus: 'ONLINE' } as any, 'x');
+      expect(ok).toBe(false);
+      expect(mockRepo.update).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('P0-16 / TELA-05 — getAccountStatus', () => {
     it('motorista ATIVO é operacional e não tem pendências', async () => {
       mockRepo.findOne.mockResolvedValue({ ...mockMotorista, status: MotoristaSatus.ATIVO, cnhNumber: '123', onlineStatus: 'ONLINE' });

@@ -271,6 +271,16 @@ export class MotoristasService {
     await this.motoristasRepository.update(motorista.id, { onlineStatus: MotoristaOnlineStatus.OFFLINE });
   }
 
+  // RN-071: documento obrigatório vencido tira o motorista ATIVO de operação
+  // (status DOCUMENTACAO_PENDENTE + OFFLINE). UPDATE condicional: só quem
+  // ainda está ATIVO muda; devolve se mudou.
+  async suspenderPorDocumentoVencido(motorista: Motorista, motivo: string): Promise<boolean> {
+    const r = await this.motoristasRepository.update({ id: motorista.id, status: MotoristaSatus.ATIVO }, { status: MotoristaSatus.DOCUMENTACAO_PENDENTE, suspensionReason: motivo });
+    if (!r.affected) return false;
+    await this.forcarOffline(motorista);
+    return true;
+  }
+
   // "Editar Perfil" (app motorista) — BR-PROF-001: perfil completo, carregado
   // do cadastro já existente (wizard), nunca de um cadastro paralelo. CPF e
   // birthDate voltam junto (somente leitura na tela, BR-PROF-003/004) —
