@@ -90,6 +90,8 @@ const mockCorridasRepo = {
   save: jest.fn(),
   create: jest.fn(),
   update: jest.fn(),
+  // P0-20 — erro de PIN conta tentativa por corrida (increment atômico).
+  increment: jest.fn().mockResolvedValue({ affected: 1 }),
   createQueryBuilder: jest.fn().mockReturnValue(mockOcupadosQB),
   manager: { query: jest.fn(), transaction: jest.fn() } as any,
 };
