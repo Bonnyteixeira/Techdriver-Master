@@ -15,6 +15,7 @@ import { DriverDocumentType } from '../motoristas/entities/driver-document-type.
 import { Veiculo } from '../veiculos/entities/veiculo.entity';
 import { CustomService } from '../custom-services/entities/custom-service.entity';
 import { TrackingModule } from '../tracking/tracking.module';
+import { DiariaElegibilidadeService } from '../billing-plans/diaria-elegibilidade.service';
 
 @Module({
   imports: [
@@ -25,6 +26,8 @@ import { TrackingModule } from '../tracking/tracking.module';
   controllers: [DispatchController],
   providers: [
     DispatchService,
+    // DIA-02 — diária paga como requisito de elegibilidade.
+    DiariaElegibilidadeService,
     // D9 — filtro de proximidade no Postgres (PostGIS ou fallback cube+earthdistance, B-06).
     {
       provide: BUSCA_PROXIMIDADE,

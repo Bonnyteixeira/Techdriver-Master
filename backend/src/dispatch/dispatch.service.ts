@@ -18,6 +18,7 @@ import { TrackingService } from '../tracking/tracking.service';
 import { haversineKm } from '../common/utils/haversine.util';
 import { MetricsService } from '../observability/metrics.service';
 import { BUSCA_PROXIMIDADE, BuscaProximidade } from './busca-proximidade';
+import { DiariaElegibilidadeService } from '../billing-plans/diaria-elegibilidade.service';
 
 export interface RequestingUser {
   sub?: string;
@@ -206,6 +207,7 @@ export class DispatchService {
     private readonly trackingService: TrackingService,
     private readonly metricsService: MetricsService,
     @Optional() @Inject(BUSCA_PROXIMIDADE) private readonly buscaProximidade?: BuscaProximidade,
+    @Optional() private readonly diariaElegibilidade?: DiariaElegibilidadeService,
   ) {}
 
   // ─── Cascata efetiva (Gate Enterprise — Critério 2/3) ──────────────────
@@ -481,9 +483,17 @@ export class DispatchService {
       }
     }
 
+    // DIA-02 — modalidade por diária (DAILY_FEE/HYBRID) sem a diária de hoje
+    // paga (fuso do tenant) nunca recebe oferta, mesmo online: o servidor não
+    // confia no bloqueio do app.
+    const semDiariaPaga = this.diariaElegibilidade && candidatosIds.length > 0
+      ? await this.diariaElegibilidade.semDiariaPagaHoje(params.tenantId, candidatosIds)
+      : new Set<string>();
+
     const preElegiveis = (excecoes.permiteMultiplasCorridasSimultaneas ? candidatosRepo : candidatosRepo.filter((m) => !ocupados.has(m.id)))
       .filter((m) => disponivelPeloStatusOnline(m.onlineStatus, exigeOnline))
       .filter((m) => !excluidos.has(m.id))
+      .filter((m) => !semDiariaPaga.has(m.id))
       .filter((m) => !exigeCnhValida || !m.cnhExpiry || new Date(m.cnhExpiry) >= agora)
       .filter((m) => !exigeVeiculoAprovado || veiculoAtivoPorMotorista.has(m.id))
       .filter((m) => !comDocumentoVencido.has(m.id))

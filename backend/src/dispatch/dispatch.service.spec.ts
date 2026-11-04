@@ -15,6 +15,7 @@ import { TrackingService } from '../tracking/tracking.service';
 import { MetricsService } from '../observability/metrics.service';
 import { Role } from '../roles/roles.enum';
 import { BUSCA_PROXIMIDADE } from './busca-proximidade';
+import { DiariaElegibilidadeService } from '../billing-plans/diaria-elegibilidade.service';
 
 // P3 (hardening) + Gate Enterprise Central de Despacho: antes desta
 // implementação, nada no backend consumia os métodos/raio/exceções
@@ -1011,5 +1012,66 @@ describe('DispatchService.resolve — D9 filtro de proximidade no Postgres', () 
 
     expect(mockBusca.distanciasNoRaio).not.toHaveBeenCalled();
     expect(result.convocados).toEqual(['d1']);
+  });
+});
+
+describe('DispatchService.resolve — DIA-02 diária paga como requisito de elegibilidade', () => {
+  let service: DispatchService;
+  const mockDiaria = { semDiariaPagaHoje: jest.fn() };
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        DispatchService,
+        { provide: getRepositoryToken(DispatchSettings), useValue: mockSettingsRepo },
+        { provide: getRepositoryToken(DispatchCategoryRule), useValue: mockRuleRepo },
+        { provide: getRepositoryToken(DispatchModel), useValue: mockModelRepo },
+        { provide: getRepositoryToken(Motorista), useValue: mockMotoristaRepo },
+        { provide: getRepositoryToken(Veiculo), useValue: mockVeiculoRepo },
+        { provide: getRepositoryToken(DriverServiceOption), useValue: mockDriverServiceOptionRepo },
+        { provide: getRepositoryToken(DriverDocumentType), useValue: mockDriverDocumentTypeRepo },
+        { provide: getRepositoryToken(DriverDocument), useValue: mockDriverDocumentRepo },
+        { provide: getRepositoryToken(CustomService), useValue: mockCustomServiceRepo },
+        { provide: AuditLogsService, useValue: mockAudit },
+        { provide: TrackingService, useValue: mockTracking },
+        { provide: MetricsService, useValue: mockMetrics },
+        { provide: DiariaElegibilidadeService, useValue: mockDiaria },
+      ],
+    }).compile();
+    service = module.get(DispatchService);
+    jest.clearAllMocks();
+    mockSettingsRepo.findOne.mockResolvedValue(null);
+    mockSettingsRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'settings-1', ...v }));
+    mockSettingsRepo.create.mockImplementation((v: any) => v);
+    mockRuleRepo.findOne.mockResolvedValue(null);
+    mockVeiculoRepo.find.mockResolvedValue(veiculosPadrao());
+    mockDriverServiceOptionRepo.find.mockResolvedValue([]);
+    mockDriverDocumentTypeRepo.find.mockResolvedValue([]);
+    mockDriverDocumentRepo.find.mockResolvedValue([]);
+    mockCustomServiceRepo.find.mockResolvedValue([]);
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd1', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      { driverId: 'd2', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d1'), motorista('d2')]);
+  });
+
+  it('motorista sem a diária de hoje paga não é convocado, mesmo online e no raio', async () => {
+    mockDiaria.semDiariaPagaHoje.mockResolvedValue(new Set(['d1']));
+
+    const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6 });
+
+    expect(result.convocados).toEqual(['d2']);
+    const [tenantId, ids] = mockDiaria.semDiariaPagaHoje.mock.calls[0];
+    expect(tenantId).toBe('tenant-A');
+    expect([...ids].sort()).toEqual(['d1', 'd2']);
+  });
+
+  it('diária paga (nenhum pendente) → todos seguem elegíveis', async () => {
+    mockDiaria.semDiariaPagaHoje.mockResolvedValue(new Set());
+
+    const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6 });
+
+    expect(result.convocados.sort()).toEqual(['d1', 'd2']);
   });
 });
