@@ -1,4 +1,4 @@
-import { estimativasPorCategoria } from './categoryEstimates';
+import { estimativasPorCategoria, indisponiveisPorCategoria } from './categoryEstimates';
 import { RideEstimateDto } from '../types/rideRequest.types';
 
 const est = (total: number): RideEstimateDto => ({
@@ -21,5 +21,16 @@ describe('P2-08 — estimativa em lote da lista de categorias', () => {
       { categoriaId: 'c1', estimativa: null, erro: { status: 409, code: 'GEOFENCE', mensagem: 'Não permitido' } },
     ]);
     expect(mapa).toEqual({});
+  });
+});
+
+describe('F2-08 — erro de estimativa por categoria visível', () => {
+  it('categoria recusada no lote leva o motivo do servidor para o card', () => {
+    const mapa = indisponiveisPorCategoria([
+      { categoriaId: 'c1', estimativa: est(10), erro: null },
+      { categoriaId: 'c2', estimativa: null, erro: { status: 409, code: null, mensagem: 'Embarque não permitido nesta região' } },
+      { categoriaId: 'c3', estimativa: null, erro: { status: 400, code: null, mensagem: '' } },
+    ]);
+    expect(mapa).toEqual({ c2: 'Embarque não permitido nesta região', c3: 'Indisponível para este trajeto' });
   });
 });

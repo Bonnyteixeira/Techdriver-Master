@@ -25,7 +25,7 @@ import {
 } from '../types/rideRequest.types';
 import { MAX_PARADAS, decodePolyline, pontosDaPolyline } from './rideRoute';
 import { ErroEstimativa, classificarErroEstimativa, bloqueiaSolicitacao } from './estimateError';
-import { estimativasPorCategoria } from './categoryEstimates';
+import { estimativasPorCategoria, indisponiveisPorCategoria, MENSAGEM_FALHA_CATEGORIAS } from './categoryEstimates';
 
 // Defaults sensíveis — ainda não configuráveis via Painel Master (auditoria
 // confirmou que nenhum dos dois existe hoje em nenhuma tabela/regra).
@@ -135,6 +135,10 @@ export default function RideRequestScreen() {
 
   const [estimate, setEstimate] = useState<RideEstimateDto | null>(null);
   const [categoryEstimates, setCategoryEstimates] = useState<Record<string, RideEstimateDto>>({});
+  // F2-08 — motivo de cada categoria indisponível no trajeto + falha ao carregar a lista.
+  const [categoryUnavailable, setCategoryUnavailable] = useState<Record<string, string>>({});
+  const [categoriesError, setCategoriesError] = useState<string | null>(null);
+  const [categoriesReload, setCategoriesReload] = useState(0);
   const [estimating, setEstimating] = useState(false);
   // P0-13 / F2-08 — falha da estimativa visível (fora da área, cerca, rede).
   const [estimateError, setEstimateError] = useState<ErroEstimativa | null>(null);
@@ -201,11 +205,13 @@ export default function RideRequestScreen() {
   // ── Categorias (dinâmicas, Painel Master — BR-RIDE-021) ──
   useEffect(() => {
     if (!tenantId) return;
+    // F2-08 — falha ao carregar não pode virar "Nenhuma categoria disponível".
+    setCategoriesError(null);
     rideRequestService.getServiceCategories(tenantId, { soCorrida: true })
       .then((cats) => { setCategories(cats); if (cats.length && !selectedCategoryId) setSelectedCategoryId(cats[0].id); })
-      .catch(() => {});
+      .catch(() => setCategoriesError(MENSAGEM_FALHA_CATEGORIAS));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenantId]);
+  }, [tenantId, categoriesReload]);
 
   // ── Serviços Adicionais — refeito a cada troca de categoria (BR-RIDE-022):
   // um serviço pode ser restrito a uma categoria específica (Executivo, por
@@ -328,8 +334,10 @@ export default function RideRequestScreen() {
         paradas: stops.map((p) => ({ lat: p.lat, lng: p.lng })),
         categoriaIds: categories.map((c) => c.id),
       })
-        .then((itens) => setCategoryEstimates(estimativasPorCategoria(itens)))
-        .catch(() => setCategoryEstimates({}));
+        .then((itens) => { setCategoryEstimates(estimativasPorCategoria(itens)); setCategoryUnavailable(indisponiveisPorCategoria(itens)); })
+        // Falha do lote inteiro (fora da área, rede): o motivo já aparece no
+        // aviso da estimativa principal logo acima — aqui só limpa os preços.
+        .catch(() => { setCategoryEstimates({}); setCategoryUnavailable({}); });
     }, ESTIMATE_DEBOUNCE_MS);
     return () => clearTimeout(id);
   }, [phase, origin, destination, stops, tenantId, categories]);
@@ -742,7 +750,14 @@ export default function RideRequestScreen() {
 
           {/* Categoria */}
           <Text style={s.sectionTitle}>Categoria</Text>
-          {categories.length === 0 ? (
+          {categoriesError ? (
+            <View style={[s.estimateErrorBox, s.estimateErrorBoxBlock]}>
+              <Text style={s.estimateErrorText}>{categoriesError}</Text>
+              <TouchableOpacity onPress={() => setCategoriesReload((n) => n + 1)} activeOpacity={0.8}>
+                <Text style={s.estimateErrorAction}>Tentar novamente</Text>
+              </TouchableOpacity>
+            </View>
+          ) : categories.length === 0 ? (
             <Text style={s.emptyHintInline}>Nenhuma categoria disponível nesta operação no momento.</Text>
           ) : (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.categoryScroll}>
@@ -754,10 +769,11 @@ export default function RideRequestScreen() {
                 // valores reais entre categorias antes de escolher — nunca
                 // um preço fixo/mockado, sempre vindo do Painel Master.
                 const preview = sel && estimate ? estimate : categoryEstimates[cat.id];
+                const indisponivel = !preview ? categoryUnavailable[cat.id] : undefined;
                 return (
                   <TouchableOpacity
                     key={cat.id}
-                    style={[s.categoryCard, sel && s.categoryCardSel]}
+                    style={[s.categoryCard, sel && s.categoryCardSel, !!indisponivel && s.categoryCardOff]}
                     onPress={() => setSelectedCategoryId(cat.id)}
                     activeOpacity={0.8}
                   >
@@ -767,6 +783,8 @@ export default function RideRequestScreen() {
                         <Text style={s.categoryEta}>{fmtDuration(preview.tempoMin)}</Text>
                         <Text style={[s.categoryPrice, sel && s.categoryPriceSel]}>{fmtBRL(preview.total)}</Text>
                       </>
+                    ) : indisponivel ? (
+                      <Text style={s.categoryOff} numberOfLines={3}>{indisponivel}</Text>
                     ) : (
                       <Text style={s.categoryDesc} numberOfLines={2}>{cat.description ?? ''}</Text>
                     )}
@@ -996,6 +1014,8 @@ function createStyles(c: ThemeColors) {
     categoryName: { fontSize: 13, fontWeight: '700', color: c.text },
     categoryNameSel: { color: c.turquoiseText },
     categoryDesc: { fontSize: 11, color: c.authTextSecondary, marginTop: 4 },
+    categoryCardOff: { opacity: 0.6 },
+    categoryOff: { fontSize: 11, color: c.error, marginTop: 4 },
     categoryEta: { fontSize: 11, color: c.authTextSecondary, marginTop: 4 },
     categoryPrice: { fontSize: 14, fontWeight: '700', color: c.text, marginTop: 4 },
     categoryPriceSel: { color: c.turquoiseText },
