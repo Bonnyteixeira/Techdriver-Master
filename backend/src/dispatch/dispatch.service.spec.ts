@@ -211,6 +211,24 @@ describe('DispatchService.resolve — Dispatch Engine (Gate Enterprise)', () => 
     expect(result.convocados).toEqual(['d-nota-alta']);
   });
 
+  // F4-03 (decisão registrada) — ESPECIFICO não tem "motorista solicitado" na
+  // corrida: o motor nunca finge uma escolha específica, convoca por
+  // Proximidade (um por vez, com timer de oferta e repasse — RN-053).
+  it('F4-03: ESPECIFICO sem motorista solicitado modelado cai em PROXIMIDADE (um convocado por vez)', async () => {
+    mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', metodos: { metodoAtivo: 'ESPECIFICO' } });
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd-longe', lat: -23.9, lng: -47.0, onlineSinceMinutes: 5 },
+      { driverId: 'd-perto', lat: -23.501, lng: -46.601, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d-longe'), motorista('d-perto')]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6 });
+
+    expect(result.metodo).toBe('ESPECIFICO');
+    expect(result.algoritmoAplicado).toBe('PROXIMIDADE');
+    expect(result.convocados).toEqual(['d-perto']);
+  });
+
   it('OFERTA_ABERTA (Leilão): convoca até maxMotoristas mais próximos simultaneamente', async () => {
     mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', metodos: { metodoAtivo: 'OFERTA_ABERTA', ofertaAberta: { maxMotoristas: 2 } } });
     mockTracking.getDriverPositions.mockResolvedValue([
