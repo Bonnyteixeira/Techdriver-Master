@@ -176,7 +176,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | RN-071 | C | Vencimento de documentos: avisos 30/7/1 dia, mudança automática de status, reenvio reabre análise | 8 | P1 | 7 | ✅ | P1-14, F8-02 | aec2440 (migration 1700000274000) | backend/src/motoristas/driver-documents.service.spec.ts › RN-071 — vencimento de documentos (13); backend/src/motoristas/motoristas.service.spec.ts › RN-071 — suspenderPorDocumentoVencido (2) |
 | RN-072 | D | Localização em segundo plano obrigatória para motorista online; para ao ficar offline | 0 | P0 | 5 | ⬜ | ↪ P0-17 | | |
 | RN-073 | D | Retomada da corrida ativa + reconexão do socket | 5 | P0 | 5 | ⬜ | ↪ P0-19 | | |
-| RN-074 | C | Taxa de aceitação do motorista: fórmula definida, endpoint e card no app | 8 | P2 | 7 | ⬜ | P2-07, F8-05, TELA-39 | | |
+| RN-074 | C | Taxa de aceitação do motorista: fórmula definida, endpoint e card no app | 8 | P2 | 7 | ✅ | P2-07, F8-05, TELA-39 | daa0466 | backend/src/corridas/corridas.service.spec.ts › RN-074 — desempenho do motorista (getDesempenhoComoMotorista); mobile/src/modules/driver/performance/performance.service.test.ts › RN-074 |
 | RN-075 | C | Alternância de perfil: mesma conta com dois papéis (D8) + troca de contexto | 0 | P2 | 1 | ✅ | D8, P2-06, F0-03, TELA-11 | 0999ebd | backend/src/auth/perfis.service.spec.ts (6); backend/src/driver-registration/driver-registration.service.spec.ts › RN-075 (3); mobile/src/modules/shared/profiles/profiles.service.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › RN-075 troca de perfil |
 | RN-076 | C | Avaliação pendente: pulável com lembrete na próxima abertura (D7); motorista pode avaliar depois | 7 | P1 | 7 | ✅ | D7, F7-06, TELA-37 | 343e566 | backend/src/ratings/ratings.service.spec.ts › RN-076 / D7 — avaliações pendentes (3); mobile/src/modules/shared/ratings/pendingRatings.test.ts (3) |
 | RN-077 | C | Atributos da categoria (capacidade, pet, bagagem) + filtro `serviceType` no fluxo de corrida | 2 | P2 | 3 | ⬜ | P2-05, F2-06, F2-12, TELA-15 | | |
@@ -224,7 +224,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | TELA-36 | D | `PASSENGER_TIP` | Passageiro | P2 | 7 | ⬜ | ↪ RN-067 | | |
 | TELA-37 | D | `DRIVER_RATE_PASSENGER_LATER` | Motorista | P1 | 7 | ✅ (↪ RN-076) | ↪ RN-076 | 343e566 | ver RN-076 (tela `RatePassengerLaterScreen`) |
 | TELA-38 | C | `DRIVER_COMPLAINTS` vinculado à corrida | Motorista | P1 | 7 | ✅ | F7-08 | 0320da9 | ver F7-08 (botão no histórico do motorista + prefillCorridaId em ComplaintsScreen) |
-| TELA-39 | D | `DRIVER_PERFORMANCE` (nota, aceitação, cancelamento) | Motorista | P2 | 7 | ⬜ | ↪ RN-074 | | |
+| TELA-39 | D | `DRIVER_PERFORMANCE` (nota, aceitação, cancelamento) | Motorista | P2 | 7 | ✅ (↪ RN-074) | ↪ RN-074 | daa0466 | ver RN-074 (tela `PerformanceScreen`) |
 | TELA-40 | C | `DRIVER_VEHICLE_PHOTOS` | Motorista | P2 | 7 | ⬜ | P2-07, F0-04, COMP-F8-04 | | |
 
 ## Máquina de estados — transições faltantes/inconsistentes
@@ -471,7 +471,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F8-02 | D | Documentos e vencimentos (🟡) | P1 | 7 | ✅ (↪ RN-071) | ↪ RN-071 | aec2440 | ver RN-071 |
 | F8-03 | C | Status da conta (🟡): rótulo "Documentos: Aprovado" vem do status do veículo (`EditProfileScreen.tsx:344`) | P1 | 1 | ✅ | TELA-05 | 7117e84 | mobile/src/modules/driver/account-status/driverAccountStatus.test.ts › F8-03 (5) |
 | F8-04 | A | Push em todas as transições (🟡): 7 sem push | P1 | 7 | ⬜ | PUSH-01..07 | | |
-| F8-05 | D | Taxa de aceitação (❌) | P2 | 7 | ⬜ | ↪ RN-074 | | |
+| F8-05 | D | Taxa de aceitação (❌) | P2 | 7 | ✅ (↪ RN-074) | ↪ RN-074 | daa0466 | ver RN-074 |
 
 ### Transversais (7 🟡 + 3 ❌)
 
