@@ -161,6 +161,15 @@ export interface RideStatusDto {
   veiculoId: string | null;
   origemLat: number | null;
   origemLng: number | null;
+  // P0-22 — "Tentar de novo" (NoDriverFoundScreen) repete a mesma rota;
+  // GET /corridas/:id já devolvia estes campos da entidade.
+  origemEndereco?: string | null;
+  destinoEndereco?: string | null;
+  destinoLat?: number | null;
+  destinoLng?: number | null;
+  paradas?: { endereco: string; lat: number | null; lng: number | null }[] | null;
+  categoriaId?: string | null;
+  pagamentoMetodo?: string | null;
   cancelamentoMotivo: string | null;
   cancelamentoDescricao: string | null;
   // Missão Enterprise Gold Final (achado M) — já vinham na entidade crua

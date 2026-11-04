@@ -188,6 +188,7 @@ const mockNotificationsService = {
   notifyRideCancelled: jest.fn(),
   notifyEarnings: jest.fn(),
   notifyNewRideOffer: jest.fn(),
+  notifyNoDriverFound: jest.fn(),
   create: jest.fn().mockResolvedValue({ id: 'notif-1' }),
 };
 const mockTrackingService = { getDriverPositions: jest.fn() };
@@ -335,6 +336,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     mockNotificationsService.notifyRideCancelled.mockResolvedValue(undefined);
     mockNotificationsService.notifyEarnings.mockResolvedValue(undefined);
     mockNotificationsService.notifyNewRideOffer.mockResolvedValue(undefined);
+    mockNotificationsService.notifyNoDriverFound.mockResolvedValue(undefined);
     mockPassageirosRepo.findOne.mockResolvedValue(null);
     mockPassageirosRepo.find.mockResolvedValue([]);
     mockUsersRepo.find.mockResolvedValue([]);
@@ -2511,7 +2513,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       await service.cancelar('corrida-1', CancelamentoMotivo.MOTORISTA_CANCELOU);
       await new Promise((resolve) => setImmediate(resolve));
 
-      expect(mockNotificationsService.notifyRideCancelled).not.toHaveBeenCalled();
+      expect(mockNotificationsService.notifyRideCancelled).not.toHaveBeenCalledWith('token-1', 'user-1', expect.anything(), expect.anything(), expect.anything());
     });
 
     it('não notifica quando a corrida ainda não tinha motorista designado', async () => {
@@ -2523,7 +2525,40 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       await service.cancelar('corrida-1', CancelamentoMotivo.TEMPO_ESGOTADO);
       await new Promise((resolve) => setImmediate(resolve));
 
-      expect(mockNotificationsService.notifyRideCancelled).not.toHaveBeenCalled();
+      expect(mockMotoristasRepo.findOne).not.toHaveBeenCalled();
+    });
+
+    // ─── P0-22 / PUSH-02 — push ao passageiro em cancelamento ──────────────
+    describe('P0-22 / PUSH-02 — push ao passageiro em cancelamento', () => {
+      const cancelarComo = async (motivo: CancelamentoMotivo, requester?: any) => {
+        const corrida = makeCorrida(CorridaStatus.MOTORISTA_ACEITO, { motoristaId: 'motorista-1', passageiroId: 'pass-1' });
+        mockCorridasRepo.findOne.mockResolvedValueOnce(corrida).mockResolvedValueOnce({ ...corrida, status: CorridaStatus.CANCELADA });
+        mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1', fcmToken: 'token-1' });
+        mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-1', userId: 'user-pass-1', fcmToken: 'token-pass-1' });
+        await service.cancelar('corrida-1', motivo, undefined, requester);
+        await new Promise((resolve) => setImmediate(resolve));
+      };
+
+      it('motorista cancela → passageiro recebe push (conta do passageiro, com o motivo no payload)', async () => {
+        await cancelarComo(CancelamentoMotivo.MOTORISTA_CANCELOU, { sub: 'user-1', role: Role.DRIVER, tenantId: 'tenant-A' });
+        expect(mockNotificationsService.notifyRideCancelled).toHaveBeenCalledWith(
+          'token-pass-1', 'user-pass-1', 'tenant-A', 'corrida-1', 'Motorista', CancelamentoMotivo.MOTORISTA_CANCELOU,
+        );
+      });
+
+      it('cancelamento pela operação (sem requester) também avisa o passageiro', async () => {
+        await cancelarComo(CancelamentoMotivo.REJEITADA_OPERACIONALMENTE);
+        expect(mockNotificationsService.notifyRideCancelled).toHaveBeenCalledWith(
+          'token-pass-1', 'user-pass-1', 'tenant-A', 'corrida-1', expect.any(String), CancelamentoMotivo.REJEITADA_OPERACIONALMENTE,
+        );
+      });
+
+      it('o próprio passageiro cancelando não recebe push (nem com motivo diferente no corpo)', async () => {
+        await cancelarComo(CancelamentoMotivo.TEMPO_ESGOTADO, { sub: 'user-pass-1', role: Role.PASSENGER, tenantId: 'tenant-A' });
+        expect(mockNotificationsService.notifyRideCancelled).not.toHaveBeenCalledWith(
+          expect.anything(), 'user-pass-1', expect.anything(), expect.anything(), expect.anything(), expect.anything(),
+        );
+      });
     });
 
     // Missão Enterprise Gold (achado C2 — Regras Operacionais, aplicarMulta/
@@ -3191,6 +3226,20 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       expect(mockEventsGateway.broadcastToRide).toHaveBeenCalledWith('corrida-1', 'ride.cancelled', expect.objectContaining({ corridaId: 'corrida-1' }));
       expect(mockRideEventsService.registrar).toHaveBeenCalledWith(expect.objectContaining({ event: 'RIDE_CANCELLED' }));
       expect(mockDispatchFollowUpQueue.add).not.toHaveBeenCalled(); // corrida terminou — não agenda mais nada
+    });
+
+    it('P0-22 / PUSH-03: fim da janela sem aceite manda push NO_DRIVER_FOUND à conta do passageiro', async () => {
+      mockCorridasRepo.findOne
+        .mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, { motoristasConvocados: ['d1'], passageiroId: 'pass-1' }))
+        .mockResolvedValueOnce(makeCorrida(CorridaStatus.CANCELADA, { pagamentoMetodo: null as any, passageiroId: 'pass-1' }));
+      mockDispatchService.resolveEffectiveDispatchConfig.mockResolvedValueOnce(cfgExpansivel);
+      mockDispatchService.getGerais.mockResolvedValueOnce({ tempoPadraoAceiteSeg: 30, cancelarAutomaticamenteExpiradas: true });
+      mockCorridasRepo.manager.query.mockResolvedValueOnce([{ elapsed: '999' }]);
+      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-1', userId: 'user-pass-1', fcmToken: 'token-pass-1' });
+
+      await service.processarDispatchFollowUp('corrida-1');
+
+      expect(mockNotificationsService.notifyNoDriverFound).toHaveBeenCalledWith('token-pass-1', 'user-pass-1', 'tenant-A', 'corrida-1');
     });
 
     it('expirou mas cancelarAutomaticamenteExpiradas=false: NÃO cancela, fica disponível pra atribuição manual, não reagenda', async () => {

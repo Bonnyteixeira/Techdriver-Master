@@ -1550,6 +1550,41 @@ export class CorridasService {
       rideId: corridaId, tenantId: corrida.tenantId, event: 'RIDE_CANCELLED',
       metadata: { motivo: CancelamentoMotivo.MOTORISTA_NAO_ENCONTRADO, automatico: true },
     });
+    // P0-22 / PUSH-03 — antes só o WS avisava: com o app fechado o
+    // passageiro nunca sabia que a busca tinha acabado.
+    await this.notificarPassageiroSemMotorista(atualizada).catch((err) =>
+      this.logger.warn(`Push "sem motorista" falhou (corrida ${corridaId}): ${(err as Error).message}`),
+    );
+  }
+
+  // P0-22 — destinatário do push/inbox do passageiro é a CONTA (userId, o
+  // `sub` do JWT que lê /notifications); passageiro sem conta (cadastrado
+  // pelo painel) não tem inbox nem token.
+  private async passageiroDestinatario(corrida: Corrida): Promise<{ userId: string; fcmToken?: string } | null> {
+    if (!corrida.passageiroId) return null;
+    const passageiro = await this.passageirosRepository.findOne({ where: { id: corrida.passageiroId } });
+    if (!passageiro?.userId) return null;
+    return { userId: passageiro.userId, fcmToken: passageiro.fcmToken ?? undefined };
+  }
+
+  private async notificarPassageiroSemMotorista(corrida: Corrida): Promise<void> {
+    const dest = await this.passageiroDestinatario(corrida);
+    if (!dest) return;
+    await this.notificationsService.notifyNoDriverFound(dest.fcmToken, dest.userId, corrida.tenantId, corrida.id);
+  }
+
+  private async notificarPassageiroCancelamento(corrida: Corrida, motivo: CancelamentoMotivo): Promise<void> {
+    const dest = await this.passageiroDestinatario(corrida);
+    if (!dest) return;
+    // Cancelamento manual com motivo "sem motorista" (operação) abre a mesma
+    // tela de tentar de novo que o fim automático da janela.
+    if (motivo === CancelamentoMotivo.MOTORISTA_NAO_ENCONTRADO) {
+      await this.notificationsService.notifyNoDriverFound(dest.fcmToken, dest.userId, corrida.tenantId, corrida.id);
+      return;
+    }
+    await this.notificationsService.notifyRideCancelled(
+      dest.fcmToken, dest.userId, corrida.tenantId, corrida.id, CANCELAMENTO_MOTIVO_LABEL[motivo] ?? motivo, motivo,
+    );
   }
 
   // Gate Enterprise (Fila Rotativa — critério MENOS_CORRIDAS_DIA): contagem
@@ -2856,6 +2891,14 @@ export class CorridasService {
     if (corrida.motoristaId && motivo !== CancelamentoMotivo.MOTORISTA_CANCELOU) {
       void this.notificarMotoristaCancelamento(corrida, motivo).catch((err) =>
         this.logger.warn(`Notificação de cancelamento falhou (corrida ${id}): ${(err as Error).message}`),
+      );
+    }
+    // P0-22 / PUSH-02 — espelho do bloco acima pro passageiro: não avisa
+    // quando foi ele mesmo quem cancelou (papel de quem pediu) nem quando a
+    // operação cancelou em nome dele (PASSAGEIRO_CANCELOU).
+    if (cancelledByRole !== Role.PASSENGER && motivo !== CancelamentoMotivo.PASSAGEIRO_CANCELOU) {
+      void this.notificarPassageiroCancelamento(corrida, motivo).catch((err) =>
+        this.logger.warn(`Push de cancelamento ao passageiro falhou (corrida ${id}): ${(err as Error).message}`),
       );
     }
     return this.findOne(id);

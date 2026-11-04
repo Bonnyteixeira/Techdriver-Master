@@ -8,6 +8,7 @@ import { notificationsService } from './notifications.service';
 import { useAppStore } from '@store/app.store';
 import { useAuth } from '@core/auth/AuthContext';
 import { NOTIFICATION_SOUNDS } from '@modules/driver/sounds/soundLibrary';
+import { rotaDoPushPassageiro } from '@modules/passenger/rides/rideCancelOutcome';
 
 // Cenário 1 (app aberto): mostra alerta + som mesmo em foreground — igual
 // apps bancários, que não esperam o usuário minimizar pra ver a notificação.
@@ -140,6 +141,13 @@ export function usePushNotifications() {
       // passageiro, mas o guard por role deixa isso explícito aqui também.
       if (data?.type === 'RIDE_OFFER' && isDriver) {
         navigationRef.navigate(Routes.DRIVER_HOME as never);
+        return;
+      }
+      // P0-22 / PUSH-03 — "nenhum motorista encontrado" abre a tela de
+      // tentar de novo, não o detalhe genérico da notificação.
+      const semMotorista = !isDriver ? rotaDoPushPassageiro(data) : null;
+      if (semMotorista) {
+        (navigationRef.navigate as any)(Routes.PASSENGER_NO_DRIVER_FOUND, semMotorista);
         return;
       }
       // Navegação imperativa fora de qualquer Navigator (mesmo caso de uso de

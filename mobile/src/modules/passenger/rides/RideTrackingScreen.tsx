@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Animated, Easing } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Animated, Easing, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { MapPin, Check } from 'lucide-react-native';
@@ -9,6 +9,7 @@ import { Routes } from '@navigation/routes';
 import { getSocket, connectSocket } from '@core/api/socket';
 import { rideRequestService, RideStatusDto } from '../services/ride-request.service';
 import { passengerService } from '../services/passenger.service';
+import { destinoAposCancelamento } from './rideCancelOutcome';
 
 const POLL_INTERVAL_MS = 4000;
 
@@ -58,6 +59,22 @@ export default function RideTrackingScreen() {
     return () => clearInterval(id);
   }, []);
 
+  // P0-22 / EST-03 — antes todo cancelamento caía na Home sem explicação;
+  // "sem motorista" agora abre PASSENGER_NO_DRIVER_FOUND e os demais motivos
+  // (motorista/operação) mostram o porquê.
+  const sairPorCancelamento = (motivo: string | null | undefined) => {
+    if (navigatedRef.current) return;
+    navigatedRef.current = true;
+    if (pollRef.current) clearInterval(pollRef.current);
+    const destino = destinoAposCancelamento(motivo);
+    if (destino.tipo === 'SEM_MOTORISTA') {
+      navigation.replace(Routes.PASSENGER_NO_DRIVER_FOUND, { corridaId });
+      return;
+    }
+    navigation.replace(Routes.PASSENGER_HOME);
+    if (destino.aviso) Alert.alert('Corrida cancelada', destino.aviso);
+  };
+
   const irParaCorridaAceita = (id: string) => {
     if (navigatedRef.current) return;
     navigatedRef.current = true;
@@ -77,11 +94,8 @@ export default function RideTrackingScreen() {
     const handleAccepted = (evt: { corridaId: string }) => {
       if (evt.corridaId === corridaId) irParaCorridaAceita(corridaId);
     };
-    const handleCancelled = (evt: { corridaId: string }) => {
-      if (evt.corridaId === corridaId && !navigatedRef.current) {
-        navigatedRef.current = true;
-        navigation.replace(Routes.PASSENGER_HOME);
-      }
+    const handleCancelled = (evt: { corridaId: string; motivo?: string | null }) => {
+      if (evt.corridaId === corridaId) sairPorCancelamento(evt.motivo);
     };
     socket.on('ride.accepted', handleAccepted);
     socket.on('ride.cancelled', handleCancelled);
@@ -94,7 +108,7 @@ export default function RideTrackingScreen() {
         if (data.status === 'MOTORISTA_ACEITO' || data.status === 'MOTORISTA_A_CAMINHO') {
           irParaCorridaAceita(corridaId);
         } else if (data.status === 'CANCELADA') {
-          if (!navigatedRef.current) { navigatedRef.current = true; navigation.replace(Routes.PASSENGER_HOME); }
+          sairPorCancelamento(data.cancelamentoMotivo);
         }
       } catch {
         // rede instável — próximo tick tenta de novo, nunca derruba a tela
@@ -145,7 +159,7 @@ export default function RideTrackingScreen() {
   // encontrado" indefinidamente — mentindo sobre o motivo real da espera.
   const aguardandoAprovacaoOperacional = corrida?.aprovacaoOperacionalStatus === 'PENDENTE';
   const semMotoristaEncontrado = !aguardandoAprovacaoOperacional
-    && !!corrida && corrida.status === 'SOLICITADA' && corrida.motoristasConvocados != null && convocados === 0;
+    && !!corrida && corrida.status === 'BUSCANDO_MOTORISTA' && corrida.motoristasConvocados != null && convocados === 0;
 
   const scale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 2.2] });
   const opacity = pulse.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0.5, 0.15, 0] });

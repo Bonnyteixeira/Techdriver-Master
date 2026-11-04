@@ -69,6 +69,8 @@ export const Routes = {
   PASSENGER_RIDE_TRACKING: 'PassengerRideTracking',
   PASSENGER_RIDE_ACTIVE: 'PassengerRideActive',
   PASSENGER_RIDE_COMPLETED: 'PassengerRideCompleted',
+  // P0-22 / TELA-21 — fim da janela de despacho sem aceite.
+  PASSENGER_NO_DRIVER_FOUND: 'PassengerNoDriverFound',
   PASSENGER_NOTIFICATIONS: 'PassengerNotifications',
   PASSENGER_NOTIFICATION_DETAIL: 'PassengerNotificationDetail',
   PASSENGER_HISTORY: 'PassengerHistory',

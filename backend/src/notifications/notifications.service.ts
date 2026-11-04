@@ -81,8 +81,24 @@ export class NotificationsService {
     await this.sendPush(passengerId, tenantId, 'Corrida Finalizada', `Total: R$ ${value}`, passengerFcmToken, { rideId, type: 'RIDE_FINISHED' }, this.MEDIA_PRIORIDADE);
   }
 
-  async notifyRideCancelled(fcmToken: string, userId: string, tenantId: string, rideId: string, cancelledBy: string): Promise<void> {
-    await this.sendPush(userId, tenantId, 'Corrida Cancelada', `Cancelada por: ${cancelledBy}`, fcmToken, { rideId, type: 'RIDE_CANCELLED' }, this.MEDIA_PRIORIDADE);
+  // `motivo` (CancelamentoMotivo) vai no payload pro app distinguir a causa
+  // (EST-03) sem depender do texto do corpo.
+  async notifyRideCancelled(fcmToken: string, userId: string, tenantId: string, rideId: string, cancelledBy: string, motivo?: string): Promise<void> {
+    await this.sendPush(
+      userId, tenantId, 'Corrida Cancelada', `Cancelada por: ${cancelledBy}`, fcmToken,
+      { rideId, type: 'RIDE_CANCELLED', ...(motivo ? { motivo } : {}) }, this.MEDIA_PRIORIDADE,
+    );
+  }
+
+  // P0-22 / PUSH-03 — fim da janela de despacho sem aceite. Tipo próprio
+  // (NO_DRIVER_FOUND) porque o toque abre PASSENGER_NO_DRIVER_FOUND (tentar
+  // de novo), não o detalhe genérico da notificação.
+  async notifyNoDriverFound(passengerFcmToken: string, passengerUserId: string, tenantId: string, rideId: string): Promise<void> {
+    await this.sendPush(
+      passengerUserId, tenantId, 'Nenhum motorista disponível',
+      'Não encontramos motorista para a sua corrida e o pagamento foi revertido. Toque para tentar de novo.',
+      passengerFcmToken, { rideId, type: 'NO_DRIVER_FOUND', motivo: 'MOTORISTA_NAO_ENCONTRADO' }, this.MEDIA_PRIORIDADE,
+    );
   }
 
   async notifyPaymentApproved(passengerFcmToken: string, passengerId: string, tenantId: string, value: string): Promise<void> {
