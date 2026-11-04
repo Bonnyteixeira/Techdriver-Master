@@ -6,6 +6,9 @@ import {
   RidePaymentMethod, FavoritePlaceType, WalletBalanceDto,
 } from '../types/rideRequest.types';
 
+/** F2-06 — tipos de categoria que a tela de corrida imediata oferece (`?serviceType=`). */
+export const TIPOS_SERVICO_CORRIDA = 'PASSENGER,MOTOTAXI';
+
 // Tela de Solicitar Corrida — cada método aqui bate 1:1 num endpoint real
 // (auditado antes de escrever qualquer coisa, ver plano da feature).
 // BR-RIDE-021: nada fixo na interface, tudo carregado daqui.
@@ -57,8 +60,12 @@ export const rideRequestService = {
   },
 
   // ─── Categorias / Serviços Adicionais ────────────────────────────────────
-  async getServiceCategories(tenantId: string): Promise<RideServiceCategoryDto[]> {
-    const { data } = await api.get(Endpoints.SERVICE_CATEGORIES, { params: { tenantId, activeOnly: true } });
+  // F2-06 — `soCorrida`: só os tipos que o fluxo de corrida imediata atende
+  // (categorias DELIVERY/SCHEDULED/CORPORATE da franquia não aparecem na tela
+  // de pedir corrida). O filtro do Histórico continua com todas.
+  async getServiceCategories(tenantId: string, opts: { soCorrida?: boolean } = {}): Promise<RideServiceCategoryDto[]> {
+    const params = { tenantId, activeOnly: true, ...(opts.soCorrida ? { serviceType: TIPOS_SERVICO_CORRIDA } : {}) };
+    const { data } = await api.get(Endpoints.SERVICE_CATEGORIES, { params });
     return data.data;
   },
 

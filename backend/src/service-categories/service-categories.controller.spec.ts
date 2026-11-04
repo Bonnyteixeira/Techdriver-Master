@@ -43,6 +43,27 @@ describe('ServiceCategoriesController', () => {
     jest.clearAllMocks();
   });
 
+  describe('F2-06 — filtro serviceType do fluxo de corrida', () => {
+    const passageiro = { role: Role.PASSENGER, tenantId: 't1', sub: 'u-p' };
+    const cats = [
+      { id: 'c1', name: 'Econômico', serviceType: ServiceType.PASSENGER, vehicleType: 'CARRO', baseFare: 5, pricePerKm: 2, pricePerMinute: 0.5, minimumFare: 9, cancellationFee: 4, waitFeePerMinute: 1, allowsScheduling: true },
+      { id: 'c2', name: 'Entrega', serviceType: ServiceType.DELIVERY, vehicleType: 'MOTO', baseFare: 3, pricePerKm: 1 },
+      { id: 'c3', name: 'Moto', serviceType: ServiceType.MOTOTAXI, vehicleType: 'MOTO', baseFare: 3, pricePerKm: 1 },
+    ];
+
+    it('?serviceType=PASSENGER,MOTOTAXI esconde DELIVERY/SCHEDULED do fluxo de corrida', async () => {
+      mockService.findAll.mockResolvedValue(cats);
+      const res: any = await controller.findAll(passageiro as any, undefined, 'true', undefined, 'PASSENGER,MOTOTAXI');
+      expect(res.data.map((c: any) => c.id)).toEqual(['c1', 'c3']);
+    });
+
+    it('serviceType inválido é ignorado (sem filtro), nunca lista vazia por engano', async () => {
+      mockService.findAll.mockResolvedValue(cats);
+      const res: any = await controller.findAll(passageiro as any, undefined, 'true', undefined, 'XPTO');
+      expect(res.data).toHaveLength(3);
+    });
+  });
+
   describe('findAll — escopo de leitura', () => {
     it('Matriz respeita o ?tenantId= informado', async () => {
       mockService.findAll.mockResolvedValue([{ id: 'cat1' }]);

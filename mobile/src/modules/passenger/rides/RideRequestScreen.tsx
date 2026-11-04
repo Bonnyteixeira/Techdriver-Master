@@ -200,7 +200,7 @@ export default function RideRequestScreen() {
   // ── Categorias (dinâmicas, Painel Master — BR-RIDE-021) ──
   useEffect(() => {
     if (!tenantId) return;
-    rideRequestService.getServiceCategories(tenantId)
+    rideRequestService.getServiceCategories(tenantId, { soCorrida: true })
       .then((cats) => { setCategories(cats); if (cats.length && !selectedCategoryId) setSelectedCategoryId(cats[0].id); })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
