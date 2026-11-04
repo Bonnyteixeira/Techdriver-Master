@@ -83,6 +83,7 @@ export default function DriverNavigator() {
           cadastro, então não existe fluxo de reescrever marca/modelo/etc.,
           só reenvio de documento (inline) e visualização em tela cheia. */}
       <Stack.Screen name={Routes.DRIVER_VEHICLE} getComponent={() => require('@modules/driver/vehicle/VehicleInfoScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_VEHICLE_PHOTOS} getComponent={() => require('@modules/driver/vehicle/VehiclePhotosScreen').default} />
       <Stack.Screen name={Routes.DRIVER_DOCUMENTS} getComponent={() => require('@modules/driver/documents/DocumentsScreen').default} />
       <Stack.Screen name={Routes.DRIVER_UPLOAD_DOCUMENT} getComponent={() => require('@modules/driver/documents/UploadDocumentScreen').default} />
       <Stack.Screen name={Routes.DRIVER_DOCUMENT_DETAILS} getComponent={() => require('@modules/driver/documents/DocumentDetailsScreen').default} />

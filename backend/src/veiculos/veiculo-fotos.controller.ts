@@ -25,11 +25,40 @@ export class VeiculoFotosController {
   constructor(private readonly fotosService: VeiculoFotosService) {}
 
   // Rota de 3 segmentos fixos: não colide com GET /veiculos/:id nem com :id/fotos.
+  // DRIVER também lê: o app monta a tela de fotos (TELA-40) pelas mesmas posições.
   @Get('fotos/posicoes')
-  @Roles(...VEICULO_ROLES)
+  @Roles(...VEICULO_ROLES, Role.DRIVER)
   @ApiOperation({ summary: 'Posições de foto do veículo definidas pela plataforma (quantidade e ordem)' })
   posicoes() {
     return { success: true, data: VeiculoFotosService.posicoes() };
+  }
+
+  // ── TELA-40 — app do motorista: veículo sempre o do JWT. Rotas 'me/...'
+  // registradas ANTES de ':id/fotos' (o ParseUUIDPipe recusaria 'me').
+  @Get('me/fotos')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Fotos da galeria do veículo do motorista logado' })
+  async listarMinhas(@CurrentUser() user: RequestingUser) {
+    const data = await this.fotosService.listarDoMotorista(user.sub!, user);
+    return { success: true, data };
+  }
+
+  @Get('me/fotos/:fotoId')
+  @Roles(Role.DRIVER)
+  @Throttle({ default: { limit: 120, ttl: 60000 } })
+  @ApiOperation({ summary: 'Arquivo (base64) de uma foto do veículo do motorista logado' })
+  async arquivoMeu(@Param('fotoId', ParseUUIDPipe) fotoId: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.fotosService.arquivoDoMotorista(user.sub!, fotoId, user);
+    return { success: true, data };
+  }
+
+  @Put('me/fotos/:tipo')
+  @Roles(Role.DRIVER)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @ApiOperation({ summary: 'Enviar ou substituir uma foto da galeria do veículo do motorista logado' })
+  async enviarMinha(@Param('tipo') tipo: string, @Body() dto: EnviarVeiculoFotoDto, @CurrentUser() user: RequestingUser) {
+    const data = await this.fotosService.enviarDoMotorista(user.sub!, VeiculoFotosService.tipoValido(tipo), dto.dataUrl, dto.nome, user);
+    return { success: true, data };
   }
 
   @Get(':id/fotos')

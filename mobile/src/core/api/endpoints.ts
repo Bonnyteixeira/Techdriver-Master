@@ -119,6 +119,11 @@ export const Endpoints = {
   // backend/src/motoristas/driver-documents.controller.ts GET/POST
   // /motoristas/documentos/minhas*) — tudo dinâmico por tenant, nada fixo.
   VEICULO_ME: '/veiculos/me',
+  // TELA-40 — fotos do veículo do motorista logado.
+  VEICULO_FOTOS_POSICOES: '/veiculos/fotos/posicoes',
+  VEICULO_ME_FOTOS: '/veiculos/me/fotos',
+  VEICULO_ME_FOTO: (fotoId: string) => `/veiculos/me/fotos/${fotoId}`,
+  VEICULO_ME_FOTO_TIPO: (tipo: string) => `/veiculos/me/fotos/${encodeURIComponent(tipo)}`,
   MOTORISTA_ME_SERVICOS: '/motoristas/me/servicos-personalizados',
   MOTORISTA_ME_ATIVIDADES: '/motoristas/me/atividades',
   MOTORISTA_ME_PROFILE: '/motoristas/me/profile',

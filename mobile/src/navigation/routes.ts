@@ -137,6 +137,7 @@ export const Routes = {
 
   // Driver — Vehicle (tudo consolidado numa tela só, ver VehicleInfoScreen)
   DRIVER_VEHICLE: 'DriverVehicle',
+  DRIVER_VEHICLE_PHOTOS: 'DriverVehiclePhotos', // TELA-40
 
   // Driver — Documents
   DRIVER_DOCUMENTS: 'DriverDocuments',
