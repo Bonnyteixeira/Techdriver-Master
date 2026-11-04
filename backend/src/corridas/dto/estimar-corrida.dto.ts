@@ -1,8 +1,8 @@
 import {
-  IsOptional, IsString, IsNumber, IsUUID, MaxLength, IsArray, ArrayMaxSize, ValidateNested, IsLatitude, IsLongitude,
+  IsOptional, IsString, IsNumber, IsUUID, MaxLength, IsArray, ArrayMaxSize, ArrayMinSize, ValidateNested, IsLatitude, IsLongitude,
 } from 'class-validator';
 import { Type } from 'class-transformer';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { MAX_PARADAS_CORRIDA } from './create-corrida.dto';
 
 // P0-14 — mesma validação de coordenada e o mesmo teto de paradas do create
@@ -34,4 +34,16 @@ export class EstimarCorridaDto {
   // inválido/expirado aqui nunca bloqueia a estimativa — só cai pro valor
   // cheio (ver CorridasService.estimarCorrida / cupomMensagem na resposta).
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(30) cupomCodigo?: string;
+}
+
+// P2-08 — estimativa em lote para a lista de categorias da tela de corrida
+// (substitui N chamadas a /estimar, uma por categoria). Mesmos pontos/paradas;
+// sem serviços/cupom (são da categoria escolhida, que usa /estimar).
+export const MAX_CATEGORIAS_LOTE = 20;
+
+export class EstimarLoteDto extends OmitType(EstimarCorridaDto, ['categoriaId', 'serviceOptionIds', 'cupomCodigo'] as const) {
+  @ApiProperty({ type: [String], maxItems: MAX_CATEGORIAS_LOTE })
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MAX_CATEGORIAS_LOTE)
+  @IsUUID('4', { each: true })
+  categoriaIds: string[];
 }

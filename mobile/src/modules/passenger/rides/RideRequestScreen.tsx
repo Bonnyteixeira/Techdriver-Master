@@ -25,6 +25,7 @@ import {
 } from '../types/rideRequest.types';
 import { MAX_PARADAS, decodePolyline, pontosDaPolyline } from './rideRoute';
 import { ErroEstimativa, classificarErroEstimativa, bloqueiaSolicitacao } from './estimateError';
+import { estimativasPorCategoria } from './categoryEstimates';
 
 // Defaults sensíveis — ainda não configuráveis via Painel Master (auditoria
 // confirmou que nenhum dos dois existe hoje em nenhuma tabela/regra).
@@ -315,23 +316,20 @@ export default function RideRequestScreen() {
   // específicos da categoria já selecionada) pra o passageiro comparar
   // antes de escolher. A categoria selecionada continua usando `estimate`
   // acima (que já inclui os adicionais marcados) — isto aqui é só a base
-  // das demais.
+  // das demais. P2-08: uma chamada só (POST /corridas/estimar/lote) em vez de
+  // um /estimar por categoria (que estourava o limite de 60/min).
   useEffect(() => {
     if (phase !== 'confirm' || !origin || !destination || !tenantId || categories.length === 0) return;
     const id = setTimeout(() => {
-      Promise.all(categories.map((cat) =>
-        rideRequestService.estimateRide({
-          tenantId,
-          origemLat: origin.lat, origemLng: origin.lng,
-          destinoLat: destination.lat, destinoLng: destination.lng,
-          paradas: stops.map((p) => ({ lat: p.lat, lng: p.lng })),
-          categoriaId: cat.id,
-        }).then((est) => [cat.id, est] as const).catch(() => null),
-      )).then((results) => {
-        const map: Record<string, RideEstimateDto> = {};
-        for (const r of results) if (r) map[r[0]] = r[1];
-        setCategoryEstimates(map);
-      });
+      rideRequestService.estimateRideBatch({
+        tenantId,
+        origemLat: origin.lat, origemLng: origin.lng,
+        destinoLat: destination.lat, destinoLng: destination.lng,
+        paradas: stops.map((p) => ({ lat: p.lat, lng: p.lng })),
+        categoriaIds: categories.map((c) => c.id),
+      })
+        .then((itens) => setCategoryEstimates(estimativasPorCategoria(itens)))
+        .catch(() => setCategoryEstimates({}));
     }, ESTIMATE_DEBOUNCE_MS);
     return () => clearTimeout(id);
   }, [phase, origin, destination, stops, tenantId, categories]);

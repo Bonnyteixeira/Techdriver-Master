@@ -14,7 +14,7 @@ import { MASTER_ROLES, Role } from '../roles/roles.enum';
 import { resolveTenantScope } from '../common/utils/tenant-scope.util';
 import { ServiceType } from './entities/service-category.entity';
 import type { RequestingUser } from './service-categories.service';
-import { parseServiceTypes } from './categoria-publica';
+import { PAPEIS_APP, categoriaPublica, parseServiceTypes } from './categoria-publica';
 
 // Não-Matriz sempre lê só o próprio tenant — mesmo passando outro ?tenantId=.
 // RBAC Closure Audit (item 3 §10): helper único fail-CLOSED (403 se papel de
@@ -50,6 +50,8 @@ export class ServiceCategoriesController {
     // SCHEDULED não aparecem na tela de categorias da corrida imediata).
     const tipos = parseServiceTypes(serviceType);
     if (tipos) data = data.filter((c) => tipos.includes(c.serviceType));
+    // P2-08 — passageiro/motorista nunca recebem a fórmula de preço da franquia.
+    if (PAPEIS_APP.has(user?.role as string)) return { success: true, data: data.map(categoriaPublica) };
     return { success: true, data };
   }
 
@@ -58,6 +60,7 @@ export class ServiceCategoriesController {
   @ApiOperation({ summary: 'Categorias por tipo de serviço' })
   async byType(@Param('type') type: ServiceType, @CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
     const data = await this.svc.findByType(type, escoparLeitura(user, tenantId));
+    if (PAPEIS_APP.has(user?.role as string)) return { success: true, data: data.map(categoriaPublica) };
     return { success: true, data };
   }
 

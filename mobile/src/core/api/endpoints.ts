@@ -156,6 +156,7 @@ export const Endpoints = {
   // backend/src/corridas/corridas.controller.ts.
   CORRIDAS: '/corridas',
   CORRIDA_ESTIMAR: '/corridas/estimar',
+  CORRIDA_ESTIMAR_LOTE: '/corridas/estimar/lote',
   SERVICE_CATEGORIES: '/service-categories',
   PASSENGER_AVAILABLE_SERVICES: '/passengers/me/available-services',
   PASSENGER_FAVORITE_PLACES: '/passengers/me/favorite-places',

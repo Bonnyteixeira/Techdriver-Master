@@ -3,7 +3,7 @@ import { Endpoints } from '@core/api/endpoints';
 import {
   RideServiceCategoryDto, CustomServiceOptionDto, PlaceSuggestionDto, PlaceDetailsDto,
   FavoritePlaceDto, RecentDestinationDto, RideEstimateDto, RideStopPoint, CouponValidationDto,
-  RidePaymentMethod, FavoritePlaceType, WalletBalanceDto,
+  RidePaymentMethod, FavoritePlaceType, WalletBalanceDto, RideBatchEstimateItemDto,
 } from '../types/rideRequest.types';
 
 /** F2-06 — tipos de categoria que a tela de corrida imediata oferece (`?serviceType=`). */
@@ -98,6 +98,16 @@ export const rideRequestService = {
     cupomCodigo?: string;
   }): Promise<RideEstimateDto> {
     const { data } = await api.post(Endpoints.CORRIDA_ESTIMAR, payload);
+    return data.data;
+  },
+
+  // P2-08 — lista de categorias numa chamada só (antes: um /estimar por
+  // categoria). Cada linha traz a própria cotação ou o motivo da recusa.
+  async estimateRideBatch(payload: {
+    tenantId: string; origemLat: number; origemLng: number; destinoLat: number; destinoLng: number;
+    paradas?: { lat: number; lng: number }[]; categoriaIds: string[];
+  }): Promise<RideBatchEstimateItemDto[]> {
+    const { data } = await api.post(Endpoints.CORRIDA_ESTIMAR_LOTE, payload);
     return data.data;
   },
 
