@@ -81,6 +81,11 @@ export class NotificationsService {
     await this.sendPush(passengerId, tenantId, 'Corrida Finalizada', `Total: R$ ${value}`, passengerFcmToken, { rideId, type: 'RIDE_FINISHED' }, this.MEDIA_PRIORIDADE);
   }
 
+  // RN-056 — o motorista desistiu antes do embarque e a corrida voltou à busca.
+  async notifyRideRedispatched(passengerFcmToken: string | undefined, passengerUserId: string, tenantId: string, rideId: string): Promise<void> {
+    await this.sendPush(passengerUserId, tenantId, 'Procurando Outro Motorista', 'O motorista não pôde seguir com a corrida. Já estamos buscando outro para você.', passengerFcmToken, { rideId, type: 'RIDE_REDISPATCHED' }, this.MEDIA_PRIORIDADE);
+  }
+
   async notifyRideCancelled(fcmToken: string, userId: string, tenantId: string, rideId: string, cancelledBy: string): Promise<void> {
     await this.sendPush(userId, tenantId, 'Corrida Cancelada', `Cancelada por: ${cancelledBy}`, fcmToken, { rideId, type: 'RIDE_CANCELLED' }, this.MEDIA_PRIORIDADE);
   }

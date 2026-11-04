@@ -10,6 +10,7 @@ import MapRoadGrid from '@shared/components/MapRoadGrid';
 import { embarqueParaMostrar } from './embarquePassageiro';
 import PassengerLiveMap from './PassengerLiveMap';
 import { EventoPosicaoMotorista, aplicarEventoPosicao, posicaoVelha } from './posicaoAoVivo';
+import { rotaDaCorridaPassageiro } from './rotaDaCorrida';
 
 const POLL_INTERVAL_MS = 4000;
 const CANCELABLE_STATUSES = new Set(['MOTORISTA_ACEITO', 'MOTORISTA_A_CAMINHO', 'MOTORISTA_CHEGOU']);
@@ -119,6 +120,17 @@ export default function RideActiveScreen() {
       }
     };
     socket.on('ride.cancelled', handleCancelled);
+    // RN-056 — desistência do motorista: a corrida volta à busca, não termina.
+    const voltarParaBusca = () => {
+      if (navigatedRef.current) return;
+      navigatedRef.current = true;
+      if (pollRef.current) clearInterval(pollRef.current);
+      navigation.replace(Routes.PASSENGER_RIDE_TRACKING, { corridaId });
+    };
+    const handleRedespacho = (evt: { corridaId: string }) => {
+      if (evt.corridaId === corridaId) voltarParaBusca();
+    };
+    socket.on('ride.redispatched', handleRedespacho);
     // P0-20 — o servidor sorteou um PIN novo (erros demais do motorista).
     const handlePinRegenerado = (evt: { corridaId: string }) => {
       if (evt.corridaId === corridaId) void carregarView();
@@ -148,6 +160,9 @@ export default function RideActiveScreen() {
           navigatedRef.current = true;
           if (pollRef.current) clearInterval(pollRef.current);
           navigation.replace(Routes.PASSENGER_HOME);
+        } else if (rotaDaCorridaPassageiro(data.status) === Routes.PASSENGER_RIDE_TRACKING && !navigatedRef.current) {
+          // RN-056 — o motorista desistiu e a corrida voltou à busca.
+          voltarParaBusca();
         }
       } catch {
         // rede instável — próximo tick tenta de novo
@@ -169,6 +184,7 @@ export default function RideActiveScreen() {
       sairDaSala();
       pararReconexao();
       socket.off('ride.cancelled', handleCancelled);
+      socket.off('ride.redispatched', handleRedespacho);
       socket.off('ride.pin_regenerated', handlePinRegenerado);
       socket.off('driver.location', handlePosicao);
     };

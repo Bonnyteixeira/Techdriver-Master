@@ -6,6 +6,7 @@ import { Queue } from 'bullmq';
 import { Brackets, In, Repository, SelectQueryBuilder } from 'typeorm';
 import { DISPATCH_FOLLOWUP_QUEUE } from '../queue/queue.module';
 import { Corrida, CorridaStatus, CancelamentoMotivo, PagamentoMetodo, PagamentoStatus } from './entities/corrida.entity';
+import { STATUS_REDESPACHO, deveRedespachar, motivosPermitidos } from './cancelamento-politica';
 import { CorridaMensagem, CorridaMensagemTexto, CORRIDA_MENSAGEM_LABEL } from './entities/corrida-mensagem.entity';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
 import { UpdateCorridaDto } from './dto/update-corrida.dto';
@@ -1331,7 +1332,7 @@ export class CorridasService {
   // (ela continua existindo e disponível pra atribuição manual); é só o
   // motor de busca automática que não roda. Extraído de create() pra também
   // ser chamado depois da confirmação de pagamento assíncrona (Pix).
-  private async iniciarDespacho(corrida: Corrida): Promise<void> {
+  private async iniciarDespacho(corrida: Corrida, excluirMotoristas?: string[]): Promise<void> {
     // Missão Enterprise Gold (achado C2 — Regras Operacionais,
     // `exigirAprovacaoOperacional`) — nasce em PENDENTE quando algum serviço
     // anexado exige; o motor automático de despacho não roda até um
@@ -1354,6 +1355,8 @@ export class CorridasService {
         categoriaId: corrida.categoriaId,
         serviceOptionIds: corrida.serviceOptionIds,
         ocupados,
+        // RN-056 — no redespacho, quem desistiu (e quem já recusou) fica fora.
+        excluirIds: excluirMotoristas?.length ? new Set(excluirMotoristas) : undefined,
         corridasHojePorMotorista: corridasHoje,
         raioAtualKm: cfg.raioInicialKm,
       });
@@ -1673,8 +1676,12 @@ export class CorridasService {
   // (exibição) e `aceitar` (reforço) usam ESTE mesmo cálculo — uma única
   // regra, sem margem pra UI e backend discordarem no limite da janela.
   private async segundosDesdeCriacao(corridaId: string): Promise<number | null> {
+    // RN-056 — após um redespacho a janela recomeça no último RIDE_REDISPATCHED.
     const rows = await this.corridasRepository.manager.query(
-      `SELECT EXTRACT(EPOCH FROM (now() - created_at)) AS elapsed FROM corridas WHERE id = $1`,
+      `SELECT EXTRACT(EPOCH FROM (now() - COALESCE(
+         (SELECT max(e.created_at) FROM ride_events e WHERE e.ride_id = c.id AND e.event = 'RIDE_REDISPATCHED'),
+         c.created_at))) AS elapsed
+       FROM corridas c WHERE c.id = $1`,
       [corridaId],
     );
     if (!rows?.length) return null;
@@ -2699,6 +2706,16 @@ export class CorridasService {
       throw new BadRequestException('Corrida não pode ser cancelada no status atual');
     }
 
+    // RN-056 — o motivo é do papel de quem cancela, não do que o cliente diz.
+    if (requester && !motivosPermitidos(requester.role, corrida.status).includes(motivo)) {
+      throw new BadRequestException(`Motivo de cancelamento ${motivo} não é permitido para este perfil`);
+    }
+    // RN-056 / EST-04 — desistência do motorista antes do embarque: a corrida
+    // volta à busca (sem ele) em vez de terminar para o passageiro.
+    if (corrida.motoristaId && deveRedespachar(motivo, corrida.status)) {
+      return this.redespacharAposDesistencia(corrida, descricao, cancelledBy, cancelledByRole);
+    }
+
     // 2ª passada (verificação): trava atômica também no cancelamento — dois
     // cancelamentos concorrentes passavam ambos pela checagem de status e
     // disparavam RIDE_CANCELLED / notificação / reversão de pagamento em
@@ -2792,6 +2809,45 @@ export class CorridasService {
       }
     }
     return canceladas;
+  }
+
+  // RN-056 / EST-04 — MOTORISTA_ACEITO/A_CAMINHO/CHEGOU → BUSCANDO_MOTORISTA.
+  // Atômico (só se a corrida ainda é deste motorista e não embarcou), limpa o
+  // que era do motorista que saiu e o põe na lista de quem recusou — a nova
+  // busca não o convoca de novo. O pagamento (reserva/pré-autorização) segue
+  // com a corrida; a janela de busca recomeça (RIDE_REDISPATCHED, ver
+  // segundosDesdeCriacao).
+  private async redespacharAposDesistencia(
+    corrida: Corrida, descricao: string | undefined, cancelledBy: string | null, cancelledByRole: string | null,
+  ): Promise<Corrida> {
+    const motoristaAnterior = corrida.motoristaId;
+    const excluir = Array.from(new Set([...(corrida.motoristasRecusaram ?? []), motoristaAnterior]));
+    const claim = await this.corridasRepository.update(
+      { id: corrida.id, motoristaId: motoristaAnterior, status: In(STATUS_REDESPACHO) },
+      {
+        status: CorridaStatus.BUSCANDO_MOTORISTA, motoristaId: null, veiculoId: null,
+        aceitoAt: null, aceitoLat: null, aceitoLng: null,
+        arrivalZoneEnteredAt: null, readyForArrivalAt: null,
+        arrivedAt: null, arrivedLat: null, arrivedLng: null, waitingStartedAt: null,
+        motoristasConvocados: null, motoristasRecusaram: excluir,
+      } as unknown as Partial<Corrida>,
+    );
+    if (!claim.affected) {
+      throw new ConflictException('Corrida não pode ser cancelada no status atual — o estado mudou');
+    }
+    await this.rideEventsService.registrar({
+      rideId: corrida.id, tenantId: corrida.tenantId, event: 'RIDE_REDISPATCHED',
+      metadata: { motoristaAnterior, descricao: descricao ?? null, cancelledBy, cancelledByRole, statusAnterior: corrida.status },
+    }).catch(() => {});
+    this.eventsGateway.broadcastToRide(corrida.id, 'ride.redispatched', { corridaId: corrida.id });
+    void this.passageirosRepository.findOne({ where: { id: corrida.passageiroId } }).then((p) => p
+      && this.notificationsService.notifyRideRedispatched(p.fcmToken ?? undefined, p.userId ?? p.id, corrida.tenantId, corrida.id))
+      .catch((err) => this.logger.warn(`Push de redespacho falhou (corrida ${corrida.id}): ${(err as Error).message}`));
+    const atualizada = await this.findOne(corrida.id);
+    void this.iniciarDespacho(atualizada, excluir).catch((err) =>
+      this.logger.warn(`Redespacho falhou (corrida ${corrida.id}): ${(err as Error).message}`),
+    );
+    return atualizada;
   }
 
   private async notificarMotoristaCancelamento(corrida: Corrida, motivo: CancelamentoMotivo): Promise<void> {
