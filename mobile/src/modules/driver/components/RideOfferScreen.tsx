@@ -12,6 +12,7 @@ import { ServiceIcon as RealServiceIcon, ScreenBackground, LOGO_SAFE_TOP } from 
 import { rideOfferService } from '../services/rideOffer.service';
 import { useNewOfferChime } from '../home/useNewOfferChime';
 import { RideOfferDto, RideOfferPagamentoMetodo } from '../types/rideOffer.types';
+import { rotuloCategoriaOferta } from './offerCategoria';
 
 // Versão fullscreen — cópia fiel de assets/images/Referencia-tela-oferta.png
 // (aprovada), substituindo o antigo card flutuante ancorado na base do mapa.
@@ -381,6 +382,7 @@ export default function RideOfferScreen({ offer, onResolved, simulated = false }
   const urgent = secondsLeft <= 5;
   const countdownColor = urgent ? colors.error : secondsLeft <= 10 ? colors.warning : colors.text;
   const formaPagamentoLabel = offer.formaPagamento ? PAGAMENTO_LABEL[offer.formaPagamento] : 'Não informado';
+  const categoriaLabel = rotuloCategoriaOferta(offer);
 
   return (
     <View style={styles.backdrop} pointerEvents="box-none">
@@ -401,7 +403,12 @@ export default function RideOfferScreen({ offer, onResolved, simulated = false }
             </View>
             <View style={styles.headerTitleWrap}>
               <Text style={styles.headerTitle}>Nova Solicitação</Text>
-              <Text style={styles.headerSubtitle}>Avalie os detalhes da corrida</Text>
+              {/* F4-11 — categoria pedida pelo passageiro, em destaque no topo */}
+              {categoriaLabel ? (
+                <Text style={styles.headerCategoria} numberOfLines={1}>{categoriaLabel}</Text>
+              ) : (
+                <Text style={styles.headerSubtitle}>Avalie os detalhes da corrida</Text>
+              )}
             </View>
             <View style={styles.headerSideRight}>
               <View style={[styles.countdownPill, { borderColor: countdownColor }]}>
@@ -604,6 +611,7 @@ function createStyles(c: ThemeColors) {
     headerTitleWrap: { alignItems: 'center' },
     headerTitle: { fontSize: typography.fontSize.md, fontWeight: typography.fontWeight.extraBold, color: c.text, letterSpacing: 0.2 },
     headerSubtitle: { fontSize: typography.fontSize.xs, color: c.textSecondary, marginTop: 1 },
+    headerCategoria: { fontSize: typography.fontSize.xs, fontWeight: '700', color: c.turquoise, marginTop: 1 },
     closeBtn: {
       width: 36, height: 36, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center',
       backgroundColor: c.card, borderWidth: 1, borderColor: c.cardBorder,
