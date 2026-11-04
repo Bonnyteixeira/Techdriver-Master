@@ -128,7 +128,7 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P2-04 | A | Gorjeta e tags de avaliação; fonte única da nota do passageiro | 7 | P2 | 7 | ⬜ | RN-067, F7-03, F7-05 | | |
 | P2-05 | A | Capacidade, pet e bagagem na categoria; `includedDistanceKm`/`includedTimeMinutes`; dinâmica por demanda | 2 | P2 | 3 | ⬜ | RN-077, F2-03, F2-12 | | |
 | P2-06 | D | Alternância de perfil passageiro ↔ motorista | 0 | P2 | 1 | ✅ (↪ RN-075) | ↪ RN-075 | 0999ebd | ↪ |
-| P2-07 | A | Taxa de aceitação e desempenho no app; fotos do veículo; detecção de cidade por GPS | 8/0 | P2 | 7/1 | 🔄 parte da Etapa 1 ✅ (COMP-F0-01, ff2e236); RN-074/TELA-40 na Etapa 7 | RN-074, TELA-40, COMP-F0-01 | — | — |
+| P2-07 | A | Taxa de aceitação e desempenho no app; fotos do veículo; detecção de cidade por GPS | 8/0 | P2 | 7/1 | ✅ | RN-074, TELA-40, COMP-F0-01 | ff2e236, daa0466, 868ca85 | filhos RN-074, TELA-40, COMP-F0-01 ✅ |
 | P2-08 | C | Endpoint de estimativa em lote (substitui N chamadas a `/estimar`); esconder campos de preço em `GET /service-categories` para papéis de app | 2 | P2 | 3 | ⬜ | F2-06 | | |
 | P2-09 | A | Restringir a chave do Maps; revisar `allowBackup`; categorias de suporte com escopo de tenant | T | P2 | 1 | ✅ código / ⏸ console Google (T-07) | T-07, T-01 | — | filhos |
 
@@ -225,7 +225,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | TELA-37 | D | `DRIVER_RATE_PASSENGER_LATER` | Motorista | P1 | 7 | ✅ (↪ RN-076) | ↪ RN-076 | 343e566 | ver RN-076 (tela `RatePassengerLaterScreen`) |
 | TELA-38 | C | `DRIVER_COMPLAINTS` vinculado à corrida | Motorista | P1 | 7 | ✅ | F7-08 | 0320da9 | ver F7-08 (botão no histórico do motorista + prefillCorridaId em ComplaintsScreen) |
 | TELA-39 | D | `DRIVER_PERFORMANCE` (nota, aceitação, cancelamento) | Motorista | P2 | 7 | ✅ (↪ RN-074) | ↪ RN-074 | daa0466 | ver RN-074 (tela `PerformanceScreen`) |
-| TELA-40 | C | `DRIVER_VEHICLE_PHOTOS` | Motorista | P2 | 7 | ⬜ | P2-07, F0-04, COMP-F8-04 | | |
+| TELA-40 | C | `DRIVER_VEHICLE_PHOTOS` | Motorista | P2 | 7 | ✅ | P2-07, F0-04, COMP-F8-04 | 868ca85 | backend/src/veiculos/veiculo-fotos.service.spec.ts › TELA-40 — fotos pelo app do motorista (4); backend/src/veiculos/veiculos.service.spec.ts › TELA-40: idDoVeiculoDoMotorista; mobile/src/modules/driver/vehicle/vehiclePhotos.service.test.ts (3) |
 
 ## Máquina de estados — transições faltantes/inconsistentes
 
@@ -510,7 +510,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | COMP-F8-01 | C | Central de ajuda: chat com o suporte | P2 | 7 | ⬜ | — | | |
 | COMP-F8-02 | D | Extrato: erro aparece como vazio | P1 | 5 | ⬜ | ↪ T-02 | | |
 | COMP-F8-03 | D | Push de saque | P1 | 7 | ✅ (↪ PUSH-07) | ↪ PUSH-07 | 8474266 | ver PUSH-07 |
-| COMP-F8-04 | D | Fotos do veículo | P2 | 7 | ⬜ | ↪ TELA-40 | | |
+| COMP-F8-04 | D | Fotos do veículo | P2 | 7 | ✅ (↪ TELA-40) | ↪ TELA-40 | 868ca85 | ver TELA-40 |
 
 ## Divergências doc × código e comentários (Anexo + premissas + §5)
 
