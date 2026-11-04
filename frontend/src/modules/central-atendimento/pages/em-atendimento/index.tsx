@@ -15,8 +15,8 @@ import {
 import VisualizarCorridaModal from "../../../corridas-tempo-real/components/VisualizarCorridaModal";
 import { useCarregamento } from "../../../../hooks/useCarregamento";
 
-const ATIVOS: CorridaStatus[] = ["SOLICITADA", "BUSCANDO_MOTORISTA", "MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
-const AGUARDANDO: CorridaStatus[] = ["SOLICITADA", "BUSCANDO_MOTORISTA"];
+const ATIVOS: CorridaStatus[] = ["SOLICITADA", "AGUARDANDO_PAGAMENTO", "BUSCANDO_MOTORISTA", "MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
+const AGUARDANDO: CorridaStatus[] = ["SOLICITADA", "AGUARDANDO_PAGAMENTO", "BUSCANDO_MOTORISTA"];
 const A_CAMINHO: CorridaStatus[] = ["MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU"];
 const PAGE_SIZE = 10;
 

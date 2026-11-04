@@ -172,6 +172,7 @@ function assertTenantAccess(resourceTenantId: string, requester: RequestingUser)
 // é de uso genérico só para os estados de transição "sem efeito colateral" abaixo.
 const LIFECYCLE_ORDER = [
   CorridaStatus.SOLICITADA,
+  CorridaStatus.AGUARDANDO_PAGAMENTO,
   CorridaStatus.BUSCANDO_MOTORISTA,
   CorridaStatus.MOTORISTA_ACEITO,
   CorridaStatus.MOTORISTA_A_CAMINHO,
@@ -217,13 +218,15 @@ const OCUPADO_STATUSES = [
 
 // P0-08 — status de onde iniciarDespacho() pode partir (a corrida ainda não
 // começou a busca). Qualquer outro status = já despachada ou encerrada.
-const STATUS_PRE_DESPACHO = [CorridaStatus.SOLICITADA];
+// EST-07 — AGUARDANDO_PAGAMENTO: cartão pré-autorizado, segue pra busca.
+const STATUS_PRE_DESPACHO = [CorridaStatus.SOLICITADA, CorridaStatus.AGUARDANDO_PAGAMENTO];
 
 // TD-M16: um passageiro só pode ter UMA corrida em curso por vez. Estes são os
 // status não-terminais — se o passageiro já tem uma corrida em qualquer um
 // deles, uma nova solicitação é recusada (409).
 const STATUS_ATIVOS_PASSAGEIRO = [
   CorridaStatus.SOLICITADA,
+  CorridaStatus.AGUARDANDO_PAGAMENTO,
   CorridaStatus.BUSCANDO_MOTORISTA,
   CorridaStatus.MOTORISTA_ACEITO,
   CorridaStatus.MOTORISTA_A_CAMINHO,
@@ -1260,6 +1263,14 @@ export class CorridasService {
         case PagamentoMetodo.CARTAO_CREDITO:
         case PagamentoMetodo.CARTAO_DEBITO: {
           const valor = await this.valorEstimadoParaCobranca(saved);
+          // EST-07 — estado explícito durante a pré-autorização: o painel e o
+          // app enxergam "aguardando pagamento", e a busca (com o relógio da
+          // janela) só começa quando o cartão aprova (iniciarDespacho parte
+          // daqui). Cartão recusado cai no catch abaixo e cancela.
+          await this.corridasRepository.update(
+            { id: saved.id, status: CorridaStatus.SOLICITADA } as any,
+            { status: CorridaStatus.AGUARDANDO_PAGAMENTO },
+          );
           const method = dto.pagamentoMetodo === PagamentoMetodo.CARTAO_CREDITO ? GatewayPaymentMethod.CARTAO_CREDITO : GatewayPaymentMethod.CARTAO_DEBITO;
           const payment = await this.paymentsService.create({
             rideId: saved.id, tenantId: saved.tenantId, passengerId: saved.passageiroId, amount: valor, method,
@@ -1534,7 +1545,7 @@ export class CorridasService {
   private async cancelarPorMotoristaNaoEncontrado(corrida: Corrida): Promise<void> {
     const corridaId = corrida.id;
     const claim = await this.corridasRepository.update(
-      { id: corridaId, status: In([CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA]) } as any,
+      { id: corridaId, status: In([CorridaStatus.SOLICITADA, CorridaStatus.AGUARDANDO_PAGAMENTO, CorridaStatus.BUSCANDO_MOTORISTA]) } as any,
       {
         status: CorridaStatus.CANCELADA, cancelamentoMotivo: CancelamentoMotivo.MOTORISTA_NAO_ENCONTRADO,
         cancelamentoDescricao: 'Nenhum motorista aceitou dentro da janela de despacho configurada.', canceladoAt: new Date(),
@@ -1609,10 +1620,10 @@ export class CorridasService {
   // Chamado só por WebhooksService quando o Payment de uma corrida com Pix
   // pendente é confirmado — nunca por um endpoint direto (confirmação de
   // pagamento é sempre gatilho do gateway). Idempotente: corrida que já saiu
-  // de SOLICITADA (já despachada, cancelada etc.) é no-op.
+  // de SOLICITADA/AGUARDANDO_PAGAMENTO (já despachada, cancelada etc.) é no-op.
   async iniciarDespachoSeAprovado(rideId: string): Promise<void> {
     const corrida = await this.corridasRepository.findOne({ where: { id: rideId } });
-    if (!corrida || corrida.status !== CorridaStatus.SOLICITADA || corrida.pagamentoStatus === PagamentoStatus.APROVADO) return;
+    if (!corrida || !STATUS_PRE_DESPACHO.includes(corrida.status) || corrida.pagamentoStatus === PagamentoStatus.APROVADO) return;
     await this.corridasRepository.update(rideId, { pagamentoStatus: PagamentoStatus.APROVADO });
     await this.iniciarDespacho(await this.findOne(rideId));
   }
@@ -2825,6 +2836,7 @@ export class CorridasService {
 
     const isCancelable = [
       CorridaStatus.SOLICITADA,
+      CorridaStatus.AGUARDANDO_PAGAMENTO,
       CorridaStatus.BUSCANDO_MOTORISTA,
       CorridaStatus.MOTORISTA_ACEITO,
       CorridaStatus.MOTORISTA_A_CAMINHO,
@@ -2842,7 +2854,7 @@ export class CorridasService {
     const canceladoAt = new Date();
     const claim = await this.corridasRepository.update(
       { id, status: In([
-        CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA, CorridaStatus.MOTORISTA_ACEITO,
+        CorridaStatus.SOLICITADA, CorridaStatus.AGUARDANDO_PAGAMENTO, CorridaStatus.BUSCANDO_MOTORISTA, CorridaStatus.MOTORISTA_ACEITO,
         CorridaStatus.MOTORISTA_A_CAMINHO, CorridaStatus.MOTORISTA_CHEGOU,
       ]) },
       {
@@ -2917,7 +2929,7 @@ export class CorridasService {
       where: {
         tenantId,
         status: In([
-          CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA, CorridaStatus.MOTORISTA_ACEITO,
+          CorridaStatus.SOLICITADA, CorridaStatus.AGUARDANDO_PAGAMENTO, CorridaStatus.BUSCANDO_MOTORISTA, CorridaStatus.MOTORISTA_ACEITO,
           CorridaStatus.MOTORISTA_A_CAMINHO, CorridaStatus.MOTORISTA_CHEGOU,
         ]),
       },
@@ -3772,7 +3784,7 @@ export class CorridasService {
     const [onlineDrivers, corridasPendentes] = await Promise.all([
       this.trackingService.getDriversOnline(user, tenantId),
       // Matriz sem ?tenantId= → rede inteira (TypeORM 1.x lança erro com tenantId undefined no where).
-      this.corridasRepository.count({ where: { ...(tenantId ? { tenantId } : {}), status: In([CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA]) } }),
+      this.corridasRepository.count({ where: { ...(tenantId ? { tenantId } : {}), status: In([CorridaStatus.SOLICITADA, CorridaStatus.AGUARDANDO_PAGAMENTO, CorridaStatus.BUSCANDO_MOTORISTA]) } }),
     ]);
     const motoristasOnline = onlineDrivers.length;
     let nivel: 'baixo' | 'moderado' | 'alto';

@@ -19,7 +19,7 @@ import { ratingsService } from '../services/ratings.service';
 import { RideRequestPrefillParams } from '../rides/RideRequestScreen';
 
 const STATUS_LABEL: Record<string, string> = {
-  SOLICITADA: 'Solicitada', BUSCANDO_MOTORISTA: 'Buscando motorista', MOTORISTA_ACEITO: 'Motorista a caminho',
+  SOLICITADA: 'Solicitada', AGUARDANDO_PAGAMENTO: 'Aguardando pagamento', BUSCANDO_MOTORISTA: 'Buscando motorista', MOTORISTA_ACEITO: 'Motorista a caminho',
   MOTORISTA_A_CAMINHO: 'Motorista a caminho', MOTORISTA_CHEGOU: 'Motorista chegou', EM_ANDAMENTO: 'Em andamento',
   FINALIZADA: 'Concluída', CANCELADA: 'Cancelada',
 };

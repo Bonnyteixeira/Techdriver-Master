@@ -394,6 +394,7 @@ export const CanalBadge: React.FC<{ canal: CanalAtendimento }> = ({ canal }) => 
 
 export const STATUS_ATENDIMENTO_LABEL: Record<CorridaStatus, string> = {
   SOLICITADA: "Solicitada",
+  AGUARDANDO_PAGAMENTO: "Aguardando Pagamento",
   BUSCANDO_MOTORISTA: "Motorista Acionado",
   MOTORISTA_ACEITO: "Aceita",
   MOTORISTA_A_CAMINHO: "Motorista a Caminho",
@@ -405,6 +406,7 @@ export const STATUS_ATENDIMENTO_LABEL: Record<CorridaStatus, string> = {
 
 const STATUS_ATENDIMENTO_COR: Record<CorridaStatus, string> = {
   SOLICITADA: "text-neutral-400 bg-neutral-800 border-neutral-700",
+  AGUARDANDO_PAGAMENTO: "text-neutral-400 bg-neutral-800 border-neutral-700",
   BUSCANDO_MOTORISTA: "text-amber-300 bg-amber-500/10 border-amber-800/40",
   MOTORISTA_ACEITO: "text-sky-300 bg-sky-500/10 border-sky-800/40",
   MOTORISTA_A_CAMINHO: "text-sky-300 bg-sky-500/10 border-sky-800/40",
@@ -417,6 +419,7 @@ const STATUS_ATENDIMENTO_COR: Record<CorridaStatus, string> = {
 /** Mesma semântica do badge, em hex — para gráficos/barras. */
 export const STATUS_ATENDIMENTO_HEX: Record<CorridaStatus, string> = {
   SOLICITADA: "#A3A3A3",
+  AGUARDANDO_PAGAMENTO: "#A3A3A3",
   BUSCANDO_MOTORISTA: "#F59E0B",
   MOTORISTA_ACEITO: "#38BDF8",
   MOTORISTA_A_CAMINHO: "#14B8A6",

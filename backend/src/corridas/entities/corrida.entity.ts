@@ -3,6 +3,10 @@ import { decimalTransformer } from '../../common/utils/decimal.transformer';
 
 export enum CorridaStatus {
   SOLICITADA = 'SOLICITADA',
+  // EST-07 — pré-autorização do cartão em curso; só depois dela a corrida
+  // entra em BUSCANDO_MOTORISTA (e a janela de despacho começa). Pix é
+  // pós-pago (D3) e Carteira/Dinheiro resolvem na hora: não passam por aqui.
+  AGUARDANDO_PAGAMENTO = 'AGUARDANDO_PAGAMENTO',
   BUSCANDO_MOTORISTA = 'BUSCANDO_MOTORISTA',
   MOTORISTA_ACEITO = 'MOTORISTA_ACEITO',
   MOTORISTA_A_CAMINHO = 'MOTORISTA_A_CAMINHO',

@@ -154,7 +154,7 @@ export const rideRequestService = {
 
 export interface RideStatusDto {
   id: string;
-  status: 'SOLICITADA' | 'BUSCANDO_MOTORISTA' | 'MOTORISTA_ACEITO' | 'MOTORISTA_A_CAMINHO' | 'MOTORISTA_CHEGOU' | 'EM_ANDAMENTO' | 'FINALIZADA' | 'CANCELADA';
+  status: 'SOLICITADA' | 'AGUARDANDO_PAGAMENTO' | 'BUSCANDO_MOTORISTA' | 'MOTORISTA_ACEITO' | 'MOTORISTA_A_CAMINHO' | 'MOTORISTA_CHEGOU' | 'EM_ANDAMENTO' | 'FINALIZADA' | 'CANCELADA';
   pagamentoStatus: 'PENDENTE' | 'APROVADO' | 'RECUSADO' | 'ESTORNADO';
   motoristasConvocados: string[] | null;
   motoristaId: string | null;

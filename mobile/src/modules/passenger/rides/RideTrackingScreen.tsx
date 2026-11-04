@@ -150,7 +150,9 @@ export default function RideTrackingScreen() {
   };
 
   const convocados = corrida?.motoristasConvocados?.length ?? 0;
-  const buscando = !corrida || corrida.status === 'SOLICITADA' || corrida.status === 'BUSCANDO_MOTORISTA';
+  // EST-07 — cartão em pré-autorização: o passo do pagamento ainda está ativo.
+  const aguardandoPagamento = corrida?.status === 'AGUARDANDO_PAGAMENTO';
+  const buscando = !corrida || corrida.status === 'SOLICITADA' || aguardandoPagamento || corrida.status === 'BUSCANDO_MOTORISTA';
   // Missão Enterprise Gold Final (achado M) — Regra Operacional
   // `exigirAprovacaoOperacional`: enquanto pendente, iniciarDespacho() nunca
   // roda o motor automático (ver CorridasService), então `motoristasConvocados`
@@ -193,10 +195,10 @@ export default function RideTrackingScreen() {
 
         <View style={s.stepsCard}>
           <Step label="Corrida criada" state="done" styles={s} />
-          <Step label="Pagamento validado" state="done" styles={s} />
+          <Step label={aguardandoPagamento ? 'Validando pagamento' : 'Pagamento validado'} state={aguardandoPagamento ? 'active' : 'done'} styles={s} />
           <Step
             label={aguardandoAprovacaoOperacional ? 'Aprovação operacional' : 'Procurando motorista'}
-            state={aguardandoAprovacaoOperacional ? 'active' : buscando ? 'active' : 'done'}
+            state={aguardandoPagamento ? 'pending' : aguardandoAprovacaoOperacional ? 'active' : buscando ? 'active' : 'done'}
             styles={s}
           />
           <Step label="Aguardando aceite" state={convocados > 0 ? 'active' : 'pending'} styles={s} />

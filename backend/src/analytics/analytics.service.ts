@@ -85,7 +85,7 @@ export class AnalyticsService {
          COUNT(*)::int total,
          COUNT(*) FILTER (WHERE status='FINALIZADA')::int fin,
          COUNT(*) FILTER (WHERE status='CANCELADA')::int can,
-         COUNT(*) FILTER (WHERE status NOT IN ('SOLICITADA','BUSCANDO_MOTORISTA'))::int aceitas,
+         COUNT(*) FILTER (WHERE status NOT IN ('SOLICITADA','AGUARDANDO_PAGAMENTO','BUSCANDO_MOTORISTA'))::int aceitas,
          COUNT(*) FILTER (WHERE motorista_id IS NOT NULL)::int com_mot,
          COALESCE(SUM(EXTRACT(EPOCH FROM (aceito_at - created_at))/60)
            FILTER (WHERE aceito_at IS NOT NULL AND EXTRACT(EPOCH FROM (aceito_at - created_at))/60 BETWEEN 0 AND 60),0) espera_soma,
@@ -211,7 +211,7 @@ export class AnalyticsService {
     const [hist, hoje] = await Promise.all([this.rollup.somaHistorico(tenantId), this.hojeAoVivo(tenantId)]);
 
     const STATUS_LABEL: Record<string, string> = {
-      SOLICITADA: 'Solicitada', BUSCANDO_MOTORISTA: 'Buscando Motorista', MOTORISTA_ACEITO: 'Motorista Aceito',
+      SOLICITADA: 'Solicitada', AGUARDANDO_PAGAMENTO: 'Aguardando Pagamento', BUSCANDO_MOTORISTA: 'Buscando Motorista', MOTORISTA_ACEITO: 'Motorista Aceito',
       MOTORISTA_A_CAMINHO: 'A Caminho', MOTORISTA_CHEGOU: 'Chegou', EM_ANDAMENTO: 'Em Andamento', FINALIZADA: 'Finalizada', CANCELADA: 'Cancelada',
     };
     const MOTIVO_LABEL: Record<string, string> = {
