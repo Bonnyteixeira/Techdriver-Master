@@ -75,6 +75,9 @@ export const Routes = {
   PASSENGER_RIDE_DETAIL: 'PassengerRideDetail',
   // P1-08 / TELA-33 — recibo detalhado (composição do valor vinda do servidor).
   PASSENGER_RIDE_RECEIPT: 'PassengerRideReceipt',
+  // P1-09 / TELA-34, TELA-35 — contestação de valor (abrir e acompanhar).
+  PASSENGER_FARE_DISPUTE: 'PassengerFareDispute',
+  PASSENGER_FARE_DISPUTE_DETAIL: 'PassengerFareDisputeDetail',
   PASSENGER_WALLET: 'PassengerWallet',
   PASSENGER_PAYMENTS: 'PassengerPayments',
   PASSENGER_REFERRALS: 'PassengerReferrals',

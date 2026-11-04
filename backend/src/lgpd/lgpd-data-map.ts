@@ -327,6 +327,12 @@ export const MAPA_DADOS_PESSOAIS: RegraPii[] = [
     acao: 'RETER', baseLegal: BL_SAC,
   },
   {
+    // P1-09 — contestação de valor: tem efeito financeiro (reembolso/estorno).
+    tabela: 'contestacoes_corrida', chaves: [{ coluna: 'passageiro_id', conjunto: 'P' }], categoria: 'Contestações de valor',
+    exportar: ['corrida_id', 'motivo', 'descricao', 'valor_contestado', 'status', 'resposta', 'valor_reembolso', 'created_at'],
+    acao: 'RETER', baseLegal: BL_FISCAL,
+  },
+  {
     tabela: 'security_occurrences', chaves: [{ coluna: 'motorista_id', conjunto: 'M' }, { coluna: 'passageiro_id', conjunto: 'P' }],
     categoria: 'Ocorrências de segurança', exportar: ['numero', 'tipo', 'data', 'status', 'resumo'], acao: 'RETER', baseLegal: BL_SEGURANCA,
   },

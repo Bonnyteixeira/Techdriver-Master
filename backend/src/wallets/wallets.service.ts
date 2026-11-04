@@ -34,6 +34,8 @@ export const ROYALTY_RIDE_SPLIT = 'ROYALTY_RIDE_SPLIT';
 export const ROYALTY_MONTHLY = 'ROYALTY_MONTHLY';
 // Comissão devida pelo motorista numa corrida paga em dinheiro (débito na carteira dele).
 export const COMISSAO_CORRIDA_DINHEIRO = 'COMISSAO_CORRIDA_DINHEIRO';
+// P1-09 / RN-068 — efeito financeiro de contestação de valor procedente.
+export const CONTESTACAO_CORRIDA = 'CONTESTACAO_CORRIDA';
 
 // Filtros do extrato da Carteira (BR-WALLET-011) — mesmo padrão de
 // MinhasFiltros em corridas.service.ts.
@@ -485,6 +487,52 @@ export class WalletsService {
       .andWhere('t.created_at >= :inicio AND t.created_at < :fim', { inicio, fim })
       .getRawOne<{ total: string }>();
     return Number(total);
+  }
+
+  // P1-09 / RN-068 — lançamento de contestação procedente: ESTORNO com
+  // referenceId = id da contestação. `sinal` -1 debita (motorista e franquia
+  // devolvem a parte proporcional; o saldo PODE ficar negativo — é dívida real,
+  // abatida nos próximos repasses, mesmo modelo de debitarComissaoCorridaDinheiro)
+  // e +1 credita (reembolso ao passageiro). Idempotente por
+  // (carteira, referenceId, ESTORNO): reaplicar o efeito nunca lança duas vezes.
+  async lancarContestacao(params: {
+    ownerId: string;
+    ownerType: WalletOwnerType;
+    tenantId: string;
+    amount: number;
+    sinal: 1 | -1;
+    contestacaoId: string;
+    description: string;
+  }): Promise<WalletTransaction | null> {
+    const amount = +Number(params.amount).toFixed(2);
+    if (!(amount > 0)) return null;
+    const type = TransactionType.ESTORNO;
+
+    return this.walletRepo.manager.transaction(async (manager) => {
+      const walletRepo = manager.getRepository(Wallet);
+      const txRepo = manager.getRepository(WalletTransaction);
+
+      const wallet = await this.findOrCreateWalletLocked(manager, walletRepo, params.ownerId, params.ownerType, params.tenantId);
+      if (wallet.tenantId !== params.tenantId) throw new ForbiddenException('Carteira não pertence a esta operação');
+
+      const already = await txRepo.findOne({ where: { walletId: wallet.id, referenceId: params.contestacaoId, type } });
+      if (already) return already;
+
+      return this.withSettlementSavepoint(
+        manager,
+        async () => {
+          if (params.sinal > 0) await walletRepo.increment({ id: wallet.id }, 'balance', amount);
+          else await walletRepo.decrement({ id: wallet.id }, 'balance', amount);
+          const balanceAfter = +(Number(wallet.balance) + params.sinal * amount).toFixed(2);
+          return txRepo.save(txRepo.create({
+            walletId: wallet.id, tenantId: params.tenantId, type, amount, balanceAfter,
+            status: TransactionStatus.CONCLUIDO, referenceId: params.contestacaoId,
+            referenceType: CONTESTACAO_CORRIDA, description: params.description,
+          }));
+        },
+        () => txRepo.findOne({ where: { walletId: wallet.id, referenceId: params.contestacaoId, type } }),
+      );
+    });
   }
 
   // Reverte um crédito de liquidação (estorno de pagamento). Só gera o débito

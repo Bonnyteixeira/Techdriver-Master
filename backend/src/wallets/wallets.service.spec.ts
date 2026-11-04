@@ -451,6 +451,40 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
     });
   });
 
+  describe('P1-09 — lancarContestacao', () => {
+    const base = { ownerId: 'driver-1', ownerType: WalletOwnerType.DRIVER, tenantId: 'tenant-A', amount: 9, contestacaoId: 'disp-1', description: 'Contestação' };
+
+    it('débito pode deixar o saldo negativo (dívida real do motorista) e grava ESTORNO com a contestação', async () => {
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(5));
+      mockTxRepo.findOne.mockResolvedValue(null);
+      mockTxRepo.create.mockImplementation((v: any) => v);
+      mockTxRepo.save.mockImplementation((v: any) => Promise.resolve(v));
+      const tx = await service.lancarContestacao({ ...base, sinal: -1 });
+      expect(mockWalletRepo.decrement).toHaveBeenCalledWith({ id: 'wallet-1' }, 'balance', 9);
+      expect(tx).toEqual(expect.objectContaining({ type: TransactionType.ESTORNO, amount: 9, balanceAfter: -4, referenceId: 'disp-1', referenceType: 'CONTESTACAO_CORRIDA' }));
+    });
+
+    it('crédito ao passageiro incrementa; reaplicar é idempotente', async () => {
+      mockWalletRepo.findOne.mockResolvedValue(makeWallet(0));
+      mockTxRepo.findOne.mockResolvedValueOnce(null);
+      mockTxRepo.create.mockImplementation((v: any) => v);
+      mockTxRepo.save.mockImplementation((v: any) => Promise.resolve(v));
+      await service.lancarContestacao({ ...base, ownerType: WalletOwnerType.PASSENGER, sinal: 1 });
+      expect(mockWalletRepo.increment).toHaveBeenCalledWith({ id: 'wallet-1' }, 'balance', 9);
+
+      const existente = { id: 'tx-1' };
+      mockTxRepo.findOne.mockResolvedValueOnce(existente);
+      mockWalletRepo.increment.mockClear();
+      await expect(service.lancarContestacao({ ...base, ownerType: WalletOwnerType.PASSENGER, sinal: 1 })).resolves.toBe(existente);
+      expect(mockWalletRepo.increment).not.toHaveBeenCalled();
+    });
+
+    it('carteira de outro tenant é recusada', async () => {
+      mockWalletRepo.findOne.mockResolvedValue({ ...makeWallet(10), tenantId: 'tenant-B' });
+      await expect(service.lancarContestacao({ ...base, sinal: -1 })).rejects.toThrow('Carteira não pertence a esta operação');
+    });
+  });
+
   describe('creditSettlement / reverseSettlement (P1 — Financial Settlement Engine)', () => {
     const params = {
       ownerId: 'driver-1', ownerType: WalletOwnerType.DRIVER, tenantId: 'tenant-A',

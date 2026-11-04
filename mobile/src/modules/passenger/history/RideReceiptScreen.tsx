@@ -4,7 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
-import { FileDown, Mail } from 'lucide-react-native';
+import { FileDown, Mail, Scale } from 'lucide-react-native';
+import { Routes } from '@navigation/routes';
 import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { receiptService, ReciboCorrida, PAGAMENTO_LABEL, fmtValorRecibo, reciboParaHtml } from './receipt.service';
@@ -131,6 +132,11 @@ export default function RideReceiptScreen() {
                   <Text style={s.actionText}>Enviar por e-mail</Text>
                 </TouchableOpacity>
               </View>
+              {/* P1-09: contestação de valor (prazo e regras no servidor). */}
+              <TouchableOpacity style={[s.actionCard, { marginTop: 10 }]} onPress={() => navigation.navigate(Routes.PASSENGER_FARE_DISPUTE, { corridaId: rideId })} activeOpacity={0.8}>
+                <Scale size={18} color={colors.turquoise} />
+                <Text style={s.actionText}>Contestar valor</Text>
+              </TouchableOpacity>
             </>
           )}
         </ScrollView>
