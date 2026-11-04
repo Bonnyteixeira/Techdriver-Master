@@ -9,6 +9,7 @@ import { isCustomServiceDisponivelNaArea } from '../custom-services/custom-servi
 import { calcularValorServicoPersonalizado } from '../custom-services/custom-service-pricing';
 import { ServiceCategory } from '../service-categories/entities/service-category.entity';
 import { Tenant } from '../tenants/entities/tenant.entity';
+import { GeofenceRulesService } from '../geofences/geofence-rules.service';
 
 // ─── CAT-04 — motor único de cálculo de tarifa ─────────────────────────────
 //
@@ -19,9 +20,14 @@ import { Tenant } from '../tenants/entities/tenant.entity';
 // serviços). Agora TODOS passam por aqui: estimativa pré-corrida, cards do
 // motorista, fechamento e os dois simuladores do painel.
 //
-// Ordem de resolução da tarifa base (RN-MON-002 — cada tenant define sua
-// estratégia): PricingRule ativa do tenant  →  senão a ServiceCategory
-// (base + km + minuto, com piso no minimumFare)  →  senão 0.
+// Ordem de resolução da tarifa base (RN-044; RN-MON-002 — cada tenant define
+// sua estratégia): a ServiceCategory PRECIFICADA da corrida (base + km além da
+// franquia + minuto além da franquia, com piso no minimumFare)  →  senão a
+// PricingRule ativa do tenant (fórmula geral, para categoria sem preço próprio
+// ou fluxo sem categoria)  →  senão 0. Antes a PricingRule vinha primeiro e
+// uma única regra ativa igualava o preço de TODAS as categorias do tenant.
+// Sobre a base resolvida incide o multiplicador da cerca da origem
+// (`Geofence.multiplicadorTarifa`), e só então a tarifa dinâmica.
 
 export type FonteTarifaBase = 'PRICING_RULE' | 'CATEGORY' | 'NONE';
 
@@ -54,7 +60,24 @@ export interface CategoryFareResult {
     distanceCharge: number;
     timeCharge: number;
     minimumApplied: boolean;
+    /** RN-044 — franquia da categoria: km/min já incluídos na bandeirada. */
+    includedDistanceKm: number;
+    includedTimeMinutes: number;
+    /** RN-044 — multiplicador da cerca da origem (1 = nenhuma cerca com multiplicador). */
+    multiplicadorCerca: number;
+    cercaMultiplicadorId: string | null;
   };
+}
+
+/**
+ * RN-044 — a categoria tem preço próprio quando o Franqueado preencheu ao
+ * menos um componente da fórmula. Categoria toda zerada (ex.: criada só para
+ * agrupar veículos) cai na PricingRule geral do tenant.
+ */
+export function categoriaPrecificada(category: ServiceCategory | null | undefined): boolean {
+  if (!category) return false;
+  return [category.baseFare, category.pricePerKm, category.pricePerMinute, category.minimumFare]
+    .some((v) => (Number(v) || 0) > 0);
 }
 
 @Injectable()
@@ -66,6 +89,7 @@ export class CategoryPricingEngine {
     private readonly customServicesRepo: Repository<CustomService>,
     @InjectRepository(Tenant)
     private readonly tenantsRepo: Repository<Tenant>,
+    private readonly geofenceRules: GeofenceRulesService,
   ) {}
 
   async computeFare(input: CategoryFareInput): Promise<CategoryFareResult> {
@@ -97,27 +121,44 @@ export class CategoryPricingEngine {
 
     // ── Tarifa base — fonte única (calculada ANTES dos serviços: o tipo
     // PERCENTUAL precisa da tarifa base já resolvida — Achado 2).
-    const ruleFare = await this.pricingRulesService.calculateFare(input.tenantId, km, min);
     let fonte: FonteTarifaBase = 'NONE';
     let baseFare = 0;
     let distanceCharge = 0;
     let timeCharge = 0;
     let minimumApplied = false;
     let tarifaBase = 0;
+    let includedDistanceKm = 0;
+    let includedTimeMinutes = 0;
 
-    if (ruleFare != null) {
-      fonte = 'PRICING_RULE';
-      tarifaBase = ruleFare;
-    } else if (input.category) {
+    if (input.category && categoriaPrecificada(input.category)) {
       fonte = 'CATEGORY';
       baseFare = Number(input.category.baseFare) || 0;
-      distanceCharge = +(km * (Number(input.category.pricePerKm) || 0)).toFixed(2);
-      timeCharge = +(min * (Number(input.category.pricePerMinute) || 0)).toFixed(2);
+      // RN-044 — franquia: os primeiros N km / N min já estão na bandeirada.
+      includedDistanceKm = Math.max(0, Number(input.category.includedDistanceKm) || 0);
+      includedTimeMinutes = Math.max(0, Number(input.category.includedTimeMinutes) || 0);
+      const kmCobrado = Math.max(0, km - includedDistanceKm);
+      const minCobrado = Math.max(0, min - includedTimeMinutes);
+      distanceCharge = +(kmCobrado * (Number(input.category.pricePerKm) || 0)).toFixed(2);
+      timeCharge = +(minCobrado * (Number(input.category.pricePerMinute) || 0)).toFixed(2);
       const bruto = baseFare + distanceCharge + timeCharge;
       const piso = Number(input.category.minimumFare) || 0;
       minimumApplied = bruto < piso;
       tarifaBase = +Math.max(bruto, piso).toFixed(2);
+    } else {
+      const ruleFare = await this.pricingRulesService.calculateFare(input.tenantId, km, min);
+      if (ruleFare != null) {
+        fonte = 'PRICING_RULE';
+        tarifaBase = ruleFare;
+      }
     }
+
+    // RN-044 — multiplicador da cerca da origem (ex.: Área Operacional de alta
+    // demanda), configurado pelo Franqueado no painel de cercas. Incide sobre a
+    // base; a dinâmica (%) vem depois, sobre a base já multiplicada.
+    const cerca = tarifaBase > 0
+      ? await this.geofenceRules.multiplicadorTarifa(input.tenantId, categoriaId, input.origem ?? null)
+      : { multiplicador: 1, cercaId: null };
+    if (cerca.multiplicador !== 1) tarifaBase = +(tarifaBase * cerca.multiplicador).toFixed(2);
 
     // Gate de Correção (Achado 2) — cada serviço cobrado pela fórmula real do
     // seu `precificacao.tipo` (FIXO/PERCENTUAL/KM/MINUTO/FAIXA/DINAMICA),
@@ -151,7 +192,11 @@ export class CategoryPricingEngine {
       totalServicos,
       total,
       servicosSolicitados,
-      breakdown: { fonte, baseFare, distanceCharge, timeCharge, minimumApplied },
+      breakdown: {
+        fonte, baseFare, distanceCharge, timeCharge, minimumApplied,
+        includedDistanceKm, includedTimeMinutes,
+        multiplicadorCerca: cerca.multiplicador, cercaMultiplicadorId: cerca.cercaId,
+      },
     };
   }
 }

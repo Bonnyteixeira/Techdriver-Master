@@ -146,7 +146,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | RN-041 | D | Cotação travada `quote_id` (2–5 min), consumida no create, rejeita expirada ou de outro passageiro | 2 | P0 | 3 | ✅ | ↪ P0-12 | ↪ | ↪ |
 | RN-042 | A | Distância e tempo por rota real na estimativa e no fechamento, com fallback documentado | 2/6 | P0 | 3/6 | 🔄 estimativa ✅ (P0-12); fechamento ⬜ (P0-10, Etapa 6) | P0-12 (estimativa), P0-10 (fechamento) | | |
 | RN-043 | D | Cobertura obrigatória validada já na estimativa | 2 | P0 | 3 | ✅ | ↪ P0-13 | ↪ | ↪ |
-| RN-044 | C | Precedência de tarifa categoria × PricingRule (`category-pricing.engine.ts:100,108-110`); franquia de km/min incluída; multiplicador da cerca (`Geofence.multiplicadorTarifa`) | 2 | P1 | 3 | ⬜ | F2-03, F2-04, F2-05 | | |
+| RN-044 | C | Precedência de tarifa categoria × PricingRule (`category-pricing.engine.ts:100,108-110`); franquia de km/min incluída; multiplicador da cerca (`Geofence.multiplicadorTarifa`) | 2 | P1 | 3 | ✅ | F2-03, F2-04, F2-05 | (este commit) | backend/src/pricing-engine/category-pricing.engine.spec.ts › RN-044 (6); backend/src/geofences/geofence-multiplicador.spec.ts › RN-044 (5); corridas.service.spec.ts (mock do motor alinhado à nova precedência) |
 | RN-045 | C | Métodos de pagamento por franquia (`enabledPaymentMethods`) e `aceitaDinheiro` validados no create | 3 | P1 | 2 | ⬜ | P1-10, F3-03, COMP-F3-02 | | |
 | RN-046 | D | Pix com expiração no servidor, job e devolução automática | 3 | P0 | 2 | ⬜ | ↪ P0-07 | | |
 | RN-047 | C | Classificação de erro do gateway: recusa definitiva → RECUSADO (P0-04); erro incerto → conciliação, **sem failover** | 3 | P1 | 2 | ⬜ (e2e ⏸ B-01) | P0-04, P1-11 | | |
@@ -359,9 +359,9 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | ID | Tipo | Etapa (status auditoria) — o que falta | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
 | F2-01 | D | Rota usada no preço (🟡): haversine a 30 km/h → `MapsService.getRoute` | P0 | 3 | ✅ | ↪ P0-12 | ↪ | ↪ |
-| F2-02 | D | Bandeirada/km/min/mínimo (🟡): `includedDistanceKm`/`includedTimeMinutes` ignorados | P2 | 3 | ⬜ | ↪ F2-12 | | |
-| F2-03 | D | Tarifa por categoria (🟡): uma `PricingRule` ativa iguala todas as categorias | P1 | 3 | ⬜ | ↪ RN-044 | | |
-| F2-04 | D | Tarifa dinâmica (🟡) — parte multiplicador da cerca | P1 | 3 | ⬜ | ↪ RN-044 | | |
+| F2-02 | D | Bandeirada/km/min/mínimo (🟡): `includedDistanceKm`/`includedTimeMinutes` ignorados | P2 | 3 | ✅ (franquia de km/min no motor, junto com RN-044) | ↪ F2-12 | ↪ RN-044 | ↪ RN-044 |
+| F2-03 | D | Tarifa por categoria (🟡): uma `PricingRule` ativa iguala todas as categorias | P1 | 3 | ✅ | ↪ RN-044 | ↪ | ↪ |
+| F2-04 | D | Tarifa dinâmica (🟡) — parte multiplicador da cerca | P1 | 3 | ✅ | ↪ RN-044 | ↪ | ↪ |
 | F2-05 | C | Tarifa dinâmica (🟡): regra geográfica fora da estimativa (`svc:2959`) | P1 | 3 | ✅ | P1-16 | 06d4aec | backend/src/corridas/corridas.service.spec.ts › estimarCorrida — dinâmica geográfica (F2-05) (1) |
 | F2-06 | C | Tela de categorias (🟡): não filtra `serviceType` (DELIVERY/SCHEDULED aparecem) | P1 | 3 | ✅ | P1-16, RN-077, P2-08 | a1bdcf2 | backend/src/service-categories/service-categories.controller.spec.ts › F2-06 — filtro serviceType do fluxo de corrida (2) |
 | F2-07 | C | ETA por categoria (🟡): mostra duração da viagem, não chegada do motorista | P1 | 3 | ⬜ | P1-15, B-07 | | |
@@ -498,7 +498,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | COMP-F1-01 | C | `showsUserLocation={false}` (`HomeMap.tsx:300`) | P2 | 3 | ⬜ | — | | |
 | COMP-F1-02 | C | Atalhos Casa/Trabalho na Home | P2 | 3 | ⬜ | — | | |
 | COMP-F1-03 | C | Places Autocomplete restrito à área da franquia | P2 | 3 | ⬜ | P0-13 | | |
-| COMP-F2-01 | C | Distância exibida e polyline de fontes diferentes | P1 | 3 | ✅ | P0-12 | (este commit) | mobile/src/modules/passenger/rides/rideRoute.test.ts › COMP-F2-01 — linha do mapa e distância da mesma fonte (2) |
+| COMP-F2-01 | C | Distância exibida e polyline de fontes diferentes | P1 | 3 | ✅ | P0-12 | 86f7fdc | mobile/src/modules/passenger/rides/rideRoute.test.ts › COMP-F2-01 — linha do mapa e distância da mesma fonte (2) |
 | COMP-F2-02 | C | `requiresManualApproval`/`allowsIntercity` não aplicados na validação da categoria | P2 | 3 | ⬜ | — | | |
 | COMP-F3-01 | D | Pix em dry-run gera QR quebrado | P0 | 2 | ⬜ | ↪ P0-02 | | |
 | COMP-F3-02 | D | Dinheiro não valida `aceitaDinheiro` | P1 | 2 | ⬜ | ↪ RN-045 | | |

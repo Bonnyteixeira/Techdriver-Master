@@ -144,14 +144,17 @@ const mockPricingEngine = {
     const totalServicos = +servicosSolicitados
       .reduce((a: number, s: any) => a + Number(s.config?.precificacao?.valor ?? 0), 0)
       .toFixed(2);
-    const ruleFare = await mockPricingService.calculateFare(tenantId, distanceKm, timeMin);
+    // RN-044 — categoria precificada primeiro; PricingRule só sem preço próprio.
+    const precificada = !!category && [category.baseFare, category.pricePerKm, category.pricePerMinute, category.minimumFare]
+      .some((v: unknown) => (Number(v) || 0) > 0);
+    const ruleFare = precificada ? null : await mockPricingService.calculateFare(tenantId, distanceKm, timeMin);
     let tarifaBase = 0;
-    if (ruleFare != null) tarifaBase = ruleFare;
-    else if (category)
+    if (precificada)
       tarifaBase = +Math.max(
         Number(category.baseFare || 0) + distanceKm * Number(category.pricePerKm || 0) + timeMin * Number(category.pricePerMinute || 0),
         Number(category.minimumFare || 0),
       ).toFixed(2);
+    else if (ruleFare != null) tarifaBase = ruleFare;
     const pct = await mockDynamicFaresService.calcularAcrescimoTotal(tenantId, new Date(), category?.id ?? null);
     const fixo = (mockDynamicFaresService.__fixo as number | undefined) ?? 0;
     const taxasAdicionais = +((tarifaBase * (pct / 100)) + fixo).toFixed(2);
@@ -163,7 +166,7 @@ const mockPricingEngine = {
       totalServicos,
       total: +(tarifaBase + taxasAdicionais + totalServicos).toFixed(2),
       servicosSolicitados,
-      breakdown: { fonte: ruleFare != null ? 'PRICING_RULE' : category ? 'CATEGORY' : 'NONE', baseFare: 0, distanceCharge: 0, timeCharge: 0, minimumApplied: false },
+      breakdown: { fonte: precificada ? 'CATEGORY' : ruleFare != null ? 'PRICING_RULE' : 'NONE', baseFare: 0, distanceCharge: 0, timeCharge: 0, minimumApplied: false },
     };
   }),
 };
@@ -840,7 +843,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       });
       mockDispatchService.getGerais.mockResolvedValue({ tempoPadraoAceiteSeg: 15 });
       mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-1', name: 'Carlos Silva', rating: 4.9, totalRides: 124 });
-      mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-go', name: 'GO', iconUrl: null, baseFare: 5, pricePerKm: 1.8, pricePerMinute: 0.25, minimumFare: 8 });
+      mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-go', name: 'GO', iconUrl: null, baseFare: 0, pricePerKm: 0, pricePerMinute: 0, minimumFare: 0 }); // RN-044 — categoria sem preço próprio: vale a PricingRule (28)
       mockServiceCategoriesRepo.find.mockResolvedValue([
         { id: 'cat-go', name: 'GO', iconUrl: null },
         { id: 'cat-black', name: 'BLACK', iconUrl: null },
@@ -1279,7 +1282,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         origemLat: -21.1376, origemLng: -48.9764, destinoLat: -21.14, destinoLng: -48.98,
       });
       mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-1', name: 'Carlos Silva', rating: 4.9, totalRides: 124, phone: '11999998888' });
-      mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-go', name: 'GO', iconUrl: null, baseFare: 5, pricePerKm: 1.8, pricePerMinute: 0.25, minimumFare: 8 });
+      mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-go', name: 'GO', iconUrl: null, baseFare: 0, pricePerKm: 0, pricePerMinute: 0, minimumFare: 0 }); // RN-044 — categoria sem preço próprio: vale a PricingRule (28)
       mockPricingService.calculateFare.mockResolvedValue(28);
 
       const aceita = await service.getCorridaAceita('user-1');

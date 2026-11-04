@@ -257,6 +257,31 @@ export class GeofenceRulesService implements OnModuleInit, OnModuleDestroy {
     return r;
   }
 
+  /**
+   * RN-044 — multiplicador de tarifa da cerca (`Geofence.multiplicadorTarifa`,
+   * ex.: 1.5 numa Área Operacional de alta demanda). Antes era gravado pelo
+   * painel e nunca lido. Só cercas do PRÓPRIO tenant (preço é decisão do
+   * Franqueado — cerca de rede da Matriz não mexe na tarifa), ativas, que casam
+   * a categoria e contêm o ponto (a origem). Várias → vale a MAIOR. Nenhuma,
+   * valor nulo ou ≤ 0 → 1 (sem efeito).
+   */
+  async multiplicadorTarifa(
+    tenantId: string,
+    categoriaId: string | null | undefined,
+    ponto: Ponto | null | undefined,
+  ): Promise<{ multiplicador: number; cercaId: string | null }> {
+    const neutro = { multiplicador: 1, cercaId: null };
+    if (!ponto || !Number.isFinite(ponto.lat) || !Number.isFinite(ponto.lng)) return neutro;
+    let melhor: { multiplicador: number; cercaId: string | null } | null = null;
+    for (const cerca of await this.carregarCercas(tenantId)) {
+      const m = Number(cerca.multiplicadorTarifa);
+      if (cerca.tenantId !== tenantId || !(m > 0) || m === 1) continue;
+      if (!this.categoriaCasada(cerca, categoriaId) || !pontoEmCerca(ponto, cerca)) continue;
+      if (!melhor || m > melhor.multiplicador) melhor = { multiplicador: m, cercaId: cerca.id };
+    }
+    return melhor ?? neutro;
+  }
+
   /** Lança ConflictException se alguma cerca ATIVA bloquear a ação no ponto. */
   async assertPermitido(
     tenantId: string,
