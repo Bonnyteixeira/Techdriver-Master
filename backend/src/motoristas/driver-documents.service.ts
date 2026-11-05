@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 import { DriverDocument, DriverDocumentStatus } from './entities/driver-document.entity';
 import { Motorista, MotoristaSatus } from './entities/motorista.entity';
 import { CreateDriverDocumentDto } from './dto/create-driver-document.dto';
@@ -83,6 +83,19 @@ export function decodificarArquivoDocumento(conteudo: string, nome: string | nul
   const ext = mime === 'application/pdf' ? 'pdf' : mime.startsWith('image/') ? mime.split('/')[1].replace('jpeg', 'jpg') : 'bin';
   const base = (nome ?? '').replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 150);
   return { buffer, mime, nome: base || `documento.${ext}` };
+}
+
+// RN-071 — marcos de aviso de vencimento (dias antes da validade; 0 = vencido).
+export const MARCOS_VENCIMENTO = [30, 7, 1, 0] as const;
+
+/** Marco em que o documento está hoje (null = ainda falta mais de 30 dias). */
+export function marcoDeVencimento(validade: Date | string, hoje: Date): number | null {
+  const v = typeof validade === 'string' ? new Date(`${validade.slice(0, 10)}T00:00:00Z`) : new Date(Date.UTC(validade.getUTCFullYear(), validade.getUTCMonth(), validade.getUTCDate()));
+  const h = Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), hoje.getUTCDate());
+  const dias = Math.round((v.getTime() - h) / 86_400_000);
+  if (dias > 30) return null;
+  if (dias <= 0) return 0;
+  return dias <= 1 ? 1 : dias <= 7 ? 7 : 30;
 }
 
 export interface DriverDocumentView extends DriverDocument {
@@ -223,6 +236,7 @@ export class DriverDocumentsService {
     const atualizado = await this.findOne(id);
     const motorista = await this.motoristasService.findOne(doc.motoristaId);
 
+    // PUSH-06 (RN-070): aprovado/reprovado vai por push, não só in-app.
     if (status === 'REPROVADO') {
       // Documento reprovado sinaliza pendência no cadastro — só regride o
       // status se o motorista ainda estiver em algum estágio de análise (não
@@ -231,10 +245,10 @@ export class DriverDocumentsService {
         await this.motoristasRepository.update(motorista.id, { status: MotoristaSatus.DOCUMENTACAO_PENDENTE });
       }
       if (motorista.userId) {
-        void this.notificationsService.create(motorista.userId, motorista.tenantId, `Documento reprovado: ${tipo.nome}`, motivoReprovacao || 'Reenvie o documento para darmos continuidade à análise.', undefined, id, 'driver_document');
+        void this.notificationsService.notifyWithPush(motorista.userId, motorista.tenantId, `Documento reprovado: ${tipo.nome}`, motivoReprovacao || 'Reenvie o documento para darmos continuidade à análise.', id, 'driver_document').catch(() => undefined);
       }
     } else if (motorista.userId) {
-      void this.notificationsService.create(motorista.userId, motorista.tenantId, `Documento aprovado: ${tipo.nome}`, 'Documento aprovado com sucesso.', undefined, id, 'driver_document');
+      void this.notificationsService.notifyWithPush(motorista.userId, motorista.tenantId, `Documento aprovado: ${tipo.nome}`, 'Documento aprovado com sucesso.', id, 'driver_document').catch(() => undefined);
     }
 
     void this.auditLogsService.log({
@@ -315,6 +329,12 @@ export class DriverDocumentsService {
       status: DriverDocumentStatus.PENDENTE,
     });
     const saved = await this.repo.save(doc);
+    // RN-071: reenvio reabre a análise — o cadastro parado por documento
+    // (reprovado ou vencido) volta para EM_ANALISE em vez de ficar travado.
+    await this.motoristasRepository.update(
+      { id: motorista.id, status: In([MotoristaSatus.DOCUMENTACAO_PENDENTE, MotoristaSatus.AGUARDANDO_CORRECAO]) },
+      { status: MotoristaSatus.EM_ANALISE },
+    );
     void this.auditLogsService.log({
       tenantId: motorista.tenantId, userId, action: 'UPLOAD_DOCUMENTO', resource: 'motorista', resourceId: motorista.id,
       metadata: { descricao: `${motorista.name} enviou ${tipo.nome}`, documentoId: saved.id },
@@ -330,5 +350,62 @@ export class DriverDocumentsService {
     const doc = await this.findOne(documentoId);
     if (doc.motoristaId !== motorista.id) throw new ForbiddenException('Este documento não pertence a você');
     return { arquivoBase64: doc.arquivoBase64, arquivoNome: doc.arquivoNome };
+  }
+
+  // RN-071 — job diário de vencimento (DocumentoVencimentoWorkerService).
+  // Considera só o envio mais recente APROVADO de cada (motorista, tipo) com
+  // validade. Em cada marco (30, 7, 1 dia e vencido) o motorista recebe UM
+  // push; no vencimento de documento obrigatório o motorista ATIVO sai de
+  // operação (DOCUMENTACAO_PENDENTE + OFFLINE). Reenviar reabre a análise
+  // (enviarMeu). Idempotente: o marco avisado fica no documento.
+  async processarVencimentos(hoje = new Date(), limite = 500): Promise<{ avisados: number; suspensos: number }> {
+    const rows: Array<{ id: string; motorista_id: string; tipo_documento_id: string; validade: string; aviso_vencimento_dias: number | null }> = await this.repo.query(
+      `SELECT * FROM (
+         SELECT DISTINCT ON (d.motorista_id, d.tipo_documento_id) d.id, d.motorista_id, d.tipo_documento_id, d.status, d.validade::text AS validade, d.aviso_vencimento_dias
+           FROM driver_documents d
+          ORDER BY d.motorista_id, d.tipo_documento_id, d.created_at DESC
+       ) ult
+       WHERE ult.status = 'APROVADO' AND ult.validade IS NOT NULL
+         AND ult.validade::date <= ($1::date + 30)
+         -- só quem ainda não recebeu o aviso do marco atual (sem isso, os já
+         -- avisados ocupariam o LIMIT e travariam a fila)
+         AND (ult.aviso_vencimento_dias IS NULL OR ult.aviso_vencimento_dias > CASE
+               WHEN ult.validade::date <= $1::date THEN 0
+               WHEN ult.validade::date <= $1::date + 1 THEN 1
+               WHEN ult.validade::date <= $1::date + 7 THEN 7
+               ELSE 30 END)
+       ORDER BY ult.validade::date
+       LIMIT $2`,
+      [hoje.toISOString().slice(0, 10), limite],
+    );
+    let avisados = 0;
+    let suspensos = 0;
+    for (const r of rows) {
+      const marco = marcoDeVencimento(r.validade, hoje);
+      if (marco == null || (r.aviso_vencimento_dias != null && r.aviso_vencimento_dias <= marco)) continue;
+      // Marca primeiro (condicional): duas réplicas não avisam duas vezes.
+      const claim = await this.repo.update(
+        { id: r.id, avisoVencimentoDias: r.aviso_vencimento_dias == null ? IsNull() : r.aviso_vencimento_dias },
+        { avisoVencimentoDias: marco },
+      );
+      if (!claim.affected) continue;
+      const motorista = await this.motoristasRepository.findOne({ where: { id: r.motorista_id } });
+      if (!motorista) continue;
+      const tipo = await this.documentTypesService.findOne(r.tipo_documento_id).catch(() => null);
+      const nome = tipo?.nome ?? 'Documento';
+      const validadeBr = r.validade.slice(0, 10).split('-').reverse().join('/');
+      if (marco === 0 && tipo?.obrigatorio) {
+        if (await this.motoristasService.suspenderPorDocumentoVencido(motorista, `Documento vencido: ${nome}`)) suspensos++;
+      }
+      if (motorista.userId) {
+        const titulo = marco === 0 ? `Documento vencido: ${nome}` : `${nome} vence em ${marco === 1 ? '1 dia' : `${marco} dias`}`;
+        const corpo = marco === 0
+          ? `Seu documento venceu em ${validadeBr}.${tipo?.obrigatorio ? ' Envie o novo para voltar a receber corridas.' : ' Envie o documento atualizado.'}`
+          : `Validade em ${validadeBr}. Envie o documento atualizado antes do vencimento para não ficar sem receber corridas.`;
+        void this.notificationsService.notifyWithPush(motorista.userId, motorista.tenantId, titulo, corpo, r.id, 'driver_document').catch(() => undefined);
+      }
+      avisados++;
+    }
+    return { avisados, suspensos };
   }
 }

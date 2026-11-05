@@ -30,6 +30,7 @@ const MAX_LIMIT = 100;
 // Corridas que ainda dependem operacionalmente do veículo (V-07).
 const CORRIDAS_ATIVAS = [
   CorridaStatus.SOLICITADA,
+  CorridaStatus.AGUARDANDO_PAGAMENTO,
   CorridaStatus.BUSCANDO_MOTORISTA,
   CorridaStatus.MOTORISTA_ACEITO,
   CorridaStatus.MOTORISTA_A_CAMINHO,
@@ -319,11 +320,21 @@ export class VeiculosService {
     return this.findOne(id);
   }
 
-  async getMeu(userId: string) {
+  private async veiculoDoMotorista(userId: string): Promise<Veiculo> {
     const motorista = await this.motoristasRepository.findOne({ where: { userId } });
     if (!motorista) throw new NotFoundException('Usuário autenticado não corresponde a um motorista');
-    const veiculo = await this.veiculosRepository.findOne({ where: { motoristaId: motorista.id } });
+    const veiculo = await this.veiculosRepository.findOne({ where: { motoristaId: motorista.id, tenantId: motorista.tenantId } });
     if (!veiculo) throw new NotFoundException('Nenhum veículo vinculado a este motorista ainda');
+    return veiculo;
+  }
+
+  /** TELA-40 — id do veículo do motorista do JWT (fotos pelo app); nunca um id vindo do cliente. */
+  async idDoVeiculoDoMotorista(userId: string): Promise<string> {
+    return (await this.veiculoDoMotorista(userId)).id;
+  }
+
+  async getMeu(userId: string) {
+    const veiculo = await this.veiculoDoMotorista(userId);
 
     const categoria = veiculo.serviceCategoryId
       ? await this.serviceCategoryRepository.findOne({ where: { id: veiculo.serviceCategoryId } })

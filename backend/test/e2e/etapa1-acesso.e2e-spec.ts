@@ -128,10 +128,18 @@ describe('Etapa 1 — tenant padrão removido (F0-06)', () => {
 });
 
 describe('Etapa 1 — OTP de telefone (RN-038)', () => {
-  it('sem provedor de SMS em produção o envio responde 503 SMS_PROVIDER_NOT_CONFIGURED (nunca finge enviar)', async () => {
+  // D4 revisada (B-03): canal padrão = WhatsApp da franquia → da Matriz. Só
+  // roda quando nenhum dos dois escopos tem integração (senão mandaria uma
+  // mensagem real para o telefone fictício do teste).
+  it('sem integração WhatsApp (franquia nem Matriz) em produção o envio responde 503 OTP_CHANNEL_NOT_CONFIGURED (nunca finge enviar)', async () => {
+    const configurado = await comBanco(async (db) => (await db.query(
+      `SELECT 1 FROM settings WHERE key = 'WHATSAPP_PROVIDER' AND (tenant_id IS NULL OR tenant_id = $1) LIMIT 1`, [TENANT],
+    )).rows.length > 0);
+    if (configurado) return;
     const r = await api('POST', '/public/phone-verification/send', { body: { tenantId: TENANT, phone: FONE_PASS, purpose: 'CADASTRO_PASSAGEIRO' } });
     expect(r.status).toBe(503);
-    expect(r.body.code).toBe('SMS_PROVIDER_NOT_CONFIGURED');
+    expect(r.body.code).toBe('OTP_CHANNEL_NOT_CONFIGURED');
+    expect(r.body.canal).toBe('WHATSAPP');
   });
 
   it('cadastro de passageiro sem telefone verificado é recusado', async () => {

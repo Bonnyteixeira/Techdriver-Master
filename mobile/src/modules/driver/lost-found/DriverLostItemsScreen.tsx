@@ -7,6 +7,7 @@ import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
 import { Routes } from '@navigation/routes';
 import { lostFoundService, LostItem, STAGE_LABEL } from './services/lost-found.service';
+import { mesclarPagina, PaginaMeta, temMaisPaginas } from '@modules/shared/lost-found/lostFound.utils';
 
 const STAGE_COLOR_KEY: Record<string, 'turquoise' | 'success' | 'authTextSecondary'> = {
   ABERTO: 'turquoise',
@@ -27,16 +28,34 @@ export default function DriverLostItemsScreen() {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [meta, setMeta] = useState<PaginaMeta | null>(null);
+  const [carregandoMais, setCarregandoMais] = useState(false);
 
+  // F7-09 — primeira página; "Carregar mais" busca as seguintes.
   const load = useCallback(async () => {
     try {
-      const lista = await lostFoundService.list();
-      setItens(lista);
+      const pagina = await lostFoundService.listPage(1);
+      setItens(pagina.items);
+      setMeta(pagina.meta);
       setFailed(false);
     } catch {
       setFailed(true);
     }
   }, []);
+
+  const carregarMais = useCallback(async () => {
+    if (!meta || carregandoMais) return;
+    setCarregandoMais(true);
+    try {
+      const pagina = await lostFoundService.listPage(meta.page + 1);
+      setItens((atual) => mesclarPagina(atual, pagina.items));
+      setMeta(pagina.meta);
+    } catch {
+      // mantém o que já está na tela; o usuário pode tentar de novo
+    } finally {
+      setCarregandoMais(false);
+    }
+  }, [meta, carregandoMais]);
 
   useEffect(() => { load().finally(() => setLoading(false)); }, [load]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
@@ -102,6 +121,12 @@ export default function DriverLostItemsScreen() {
             })
           )}
 
+          {!loading && !failed && temMaisPaginas(meta, itens.length) && (
+            <TouchableOpacity style={s.loadMoreBtn} onPress={carregarMais} disabled={carregandoMais} activeOpacity={0.8}>
+              {carregandoMais ? <ActivityIndicator color={colors.turquoise} /> : <Text style={s.loadMoreText}>Carregar mais</Text>}
+            </TouchableOpacity>
+          )}
+
           <View style={{ height: 24 }} />
         </ScrollView>
       </SafeAreaView>
@@ -123,6 +148,8 @@ function createStyles(c: ThemeColors, theme: ThemeMode) {
       borderRadius: 14, marginTop: 4,
     },
     retryText: { fontSize: 13, fontWeight: '700', color: c.black },
+    loadMoreBtn: { alignItems: 'center', paddingVertical: 12, marginTop: 4 },
+    loadMoreText: { fontSize: 13, fontWeight: '700', color: accentText },
 
     card: {
       flexDirection: 'row', alignItems: 'center',

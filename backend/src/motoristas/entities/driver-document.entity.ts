@@ -45,6 +45,11 @@ export class DriverDocument {
   @Column({ type: 'date', nullable: true })
   validade: Date | null;
 
+  // RN-071: menor marco de aviso de vencimento já enviado (30, 7, 1 ou 0 =
+  // vencido). Evita repetir o mesmo aviso; migration 1700000274000.
+  @Column({ name: 'aviso_vencimento_dias', type: 'smallint', nullable: true })
+  avisoVencimentoDias: number | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

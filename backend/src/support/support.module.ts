@@ -19,6 +19,7 @@ import { SupportOpsController } from './support-ops.controller';
 import { SupportDriverController } from './support-driver.controller';
 import { SupportPassengerController } from './support-passenger.controller';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { SettingsModule } from '../settings/settings.module';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
       Motorista, Passageiro, Corrida, HrEmployee,
     ]),
     NotificationsModule,
+    SettingsModule,
   ],
   controllers: [SupportController, SupportOpsController, SupportDriverController, SupportPassengerController],
   providers: [SupportService, SupportOpsService],

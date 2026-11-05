@@ -129,6 +129,27 @@ export class VeiculoFotosService {
     return { mime: foto.mime, buffer: Buffer.from(base64, 'base64') };
   }
 
+  /* ── TELA-40 — fotos do veículo pelo app do motorista ─────────────────────
+   * O veículo é sempre o vinculado ao motorista do JWT (nunca um id do
+   * cliente) e o resto passa pelos mesmos métodos do painel — mesmo
+   * isolamento de tenant, validação de imagem, antivírus e auditoria. O
+   * motorista vê e envia/substitui as posições da galeria; remover foto e
+   * trocar a principal (foto_url) continuam só com a administração. */
+
+  async listarDoMotorista(userId: string, requester: RequestingUser): Promise<VeiculoFotoResumo[]> {
+    return this.listar(await this.veiculosService.idDoVeiculoDoMotorista(userId), requester);
+  }
+
+  async enviarDoMotorista(userId: string, tipo: TipoFotoVeiculo, dataUrl: string, nome: string | undefined, requester: RequestingUser): Promise<VeiculoFotoResumo> {
+    return this.enviar(await this.veiculosService.idDoVeiculoDoMotorista(userId), tipo, dataUrl, nome, requester);
+  }
+
+  /** Arquivo em base64 no JSON — mesmo formato dos documentos do motorista no app. */
+  async arquivoDoMotorista(userId: string, fotoId: string, requester: RequestingUser): Promise<{ mime: string; arquivoBase64: string }> {
+    const arquivo = await this.arquivo(await this.veiculosService.idDoVeiculoDoMotorista(userId), fotoId, requester);
+    return { mime: arquivo.mime, arquivoBase64: arquivo.buffer.toString('base64') };
+  }
+
   private audit(action: string, veiculo: { id: string; tenantId: string; placa: string }, requester: RequestingUser, metadata: Record<string, unknown>): void {
     void this.auditLogsService.log({
       tenantId: veiculo.tenantId,

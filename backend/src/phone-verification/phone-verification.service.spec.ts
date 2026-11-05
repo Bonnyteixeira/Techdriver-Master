@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, HttpException, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PhoneVerificationService, hashCodigo, normalizarTelefone } from './phone-verification.service';
 import { PhoneVerificationPurpose } from './entities/phone-verification.entity';
@@ -9,7 +9,7 @@ import { LogSmsProvider, resolverSmsProvider } from './sms/sms-provider';
 const SECRET = 'segredo-de-teste';
 const TENANT = '11111111-1111-1111-1111-111111111111';
 
-function montar(opts: { tenant?: any; emUso?: boolean; recentes?: any[]; verificacao?: any; sms?: any } = {}) {
+function montar(opts: { tenant?: any; emUso?: boolean; recentes?: any[]; verificacao?: any; sms?: any; modoSms?: boolean } = {}) {
   const jwt = new JwtService({});
   const config = { get: () => SECRET } as any;
   const updateExec = jest.fn().mockResolvedValue({ affected: 1 });
@@ -20,7 +20,7 @@ function montar(opts: { tenant?: any; emUso?: boolean; recentes?: any[]; verific
   };
   const verifRepo = {
     createQueryBuilder: jest.fn((alias?: string) => (alias ? selQb : updateQb)),
-    create: jest.fn((v) => v), save: jest.fn((v) => Promise.resolve({ id: 'v-1', ...v })), update: jest.fn(),
+    create: jest.fn((v) => v), save: jest.fn((v) => Promise.resolve({ id: 'v-1', ...v })), update: jest.fn(), delete: jest.fn(),
   };
   const tenantRepo = { findOne: jest.fn().mockResolvedValue(opts.tenant === undefined ? { id: TENANT, slug: 'franquia' } : opts.tenant) };
   const query = jest.fn().mockResolvedValue(opts.emUso ? [{ '?column?': 1 }] : []);
@@ -28,11 +28,16 @@ function montar(opts: { tenant?: any; emUso?: boolean; recentes?: any[]; verific
     manager: { query },
     getRepository: jest.fn((e: any) => (e.name === 'Tenant' ? tenantRepo : verifRepo)),
   };
-  const sms = opts.sms === undefined ? { nome: 'teste', enviar: jest.fn() } : opts.sms;
+  const sms = opts.sms === undefined ? { nome: 'teste', canal: 'WHATSAPP', enviar: jest.fn() } : opts.sms;
+  const canais: any = {
+    canal: opts.modoSms ? 'SMS' : 'WHATSAPP',
+    codigoIndisponivel: opts.modoSms ? 'SMS_PROVIDER_NOT_CONFIGURED' : 'OTP_CHANNEL_NOT_CONFIGURED',
+    resolver: jest.fn().mockResolvedValue(sms),
+  };
   const readiness = { assertPronto: jest.fn().mockResolvedValue(undefined) };
-  const svc = new PhoneVerificationService(dataSource, sms, jwt, config, readiness as any);
+  const svc = new PhoneVerificationService(dataSource, canais, jwt, config, readiness as any);
   const manager: any = { createQueryBuilder: jest.fn(() => updateQb), query };
-  return { svc, verifRepo, sms, updateExec, manager, jwt, query, readiness };
+  return { svc, verifRepo, sms, updateExec, manager, jwt, query, readiness, canais };
 }
 
 describe('PhoneVerificationService — RN-038', () => {
@@ -73,9 +78,37 @@ describe('PhoneVerificationService — RN-038', () => {
       await expect(svc.enviar({ tenantId: TENANT, phone: '11999999999', purpose: PhoneVerificationPurpose.CADASTRO_PASSAGEIRO })).rejects.toThrow(NotFoundException);
     });
 
-    it('sem provedor de SMS → 503 SMS_PROVIDER_NOT_CONFIGURED (nunca finge enviar)', async () => {
-      const { svc } = montar({ sms: null });
-      await expect(svc.enviar({ tenantId: TENANT, phone: '11999999999', purpose: PhoneVerificationPurpose.CADASTRO_PASSAGEIRO })).rejects.toThrow(ServiceUnavailableException);
+    it('OTP_CHANNEL=sms sem provedor de SMS → 503 SMS_PROVIDER_NOT_CONFIGURED (nunca finge enviar)', async () => {
+      const { svc, verifRepo } = montar({ sms: null, modoSms: true });
+      await expect(svc.enviar({ tenantId: TENANT, phone: '11999999999', purpose: PhoneVerificationPurpose.CADASTRO_PASSAGEIRO }))
+        .rejects.toMatchObject({ status: 503, response: expect.objectContaining({ code: 'SMS_PROVIDER_NOT_CONFIGURED', canal: 'SMS' }) });
+      expect(verifRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('D4 revisada: canal padrão WhatsApp sem integração (franquia nem Matriz) → 503 OTP_CHANNEL_NOT_CONFIGURED', async () => {
+      const { svc, verifRepo, canais } = montar({ sms: null });
+      await expect(svc.enviar({ tenantId: TENANT, phone: '11999999999', purpose: PhoneVerificationPurpose.CADASTRO_PASSAGEIRO }))
+        .rejects.toMatchObject({ status: 503, response: expect.objectContaining({ code: 'OTP_CHANNEL_NOT_CONFIGURED', canal: 'WHATSAPP' }) });
+      expect(canais.resolver).toHaveBeenCalledWith(TENANT);
+      expect(verifRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('B-03: a resposta do envio diz o canal (o app mostra "WhatsApp") e a mensagem traz código e validade', async () => {
+      const { svc, sms } = montar();
+      const r = await svc.enviar({ tenantId: TENANT, phone: '11999999999', purpose: PhoneVerificationPurpose.CADASTRO_PASSAGEIRO });
+      expect(r.canal).toBe('WHATSAPP');
+      const [, mensagem, meta] = sms.enviar.mock.calls[0];
+      expect(mensagem).toContain(meta.codigo);
+      expect(mensagem).toMatch(/10 minutos/);
+      expect(meta.validadeMin).toBe(10);
+    });
+
+    it('B-03: falha do provedor → 503 OTP_SEND_FAILED e o código não fica válido (linha descartada)', async () => {
+      const { svc, sms, verifRepo } = montar();
+      sms.enviar.mockRejectedValueOnce(new Error('HTTP 500'));
+      await expect(svc.enviar({ tenantId: TENANT, phone: '11999999999', purpose: PhoneVerificationPurpose.CADASTRO_PASSAGEIRO }))
+        .rejects.toMatchObject({ status: 503, response: expect.objectContaining({ code: 'OTP_SEND_FAILED', canal: 'WHATSAPP' }) });
+      expect(verifRepo.delete).toHaveBeenCalledWith('v-1');
     });
 
     it('reenvio antes de 60 s → 429', async () => {

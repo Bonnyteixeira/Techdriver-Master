@@ -4,7 +4,7 @@ import {
   KeyboardAvoidingView, Platform, Alert, Image, RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { useNavigation, useFocusEffect, useRoute } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { File } from 'expo-file-system';
 import { Camera, Video as VideoIcon, X, CheckCircle2, FileWarning } from 'lucide-react-native';
@@ -24,6 +24,9 @@ const PRIORIDADES: ('BAIXA' | 'MEDIA' | 'ALTA')[] = ['BAIXA', 'MEDIA', 'ALTA'];
 
 export default function ComplaintsScreen() {
   const navigation = useNavigation<any>();
+  const route = useRoute<any>();
+  // F7-08 / TELA-38 — aberta a partir do histórico, já vem ligada à corrida.
+  const [corridaId, setCorridaId] = useState<string | null>(route.params?.prefillCorridaId ?? null);
   const { colors, theme } = useTheme();
   const s = useMemo(() => createStyles(colors, theme), [colors, theme]);
 
@@ -81,9 +84,10 @@ export default function ComplaintsScreen() {
       const reclamacao = await complaintsService.create({
         categoriaId, assunto: assunto.trim(), descricao: descricao.trim(), prioridade,
         anexos: [...fotos, ...videos],
+        corridaId: corridaId ?? undefined,
       });
       setProtocolo(reclamacao.protocolo);
-      setCategoriaId(null); setAssunto(''); setDescricao(''); setPrioridade('MEDIA'); setFotos([]); setVideos([]);
+      setCategoriaId(null); setAssunto(''); setDescricao(''); setPrioridade('MEDIA'); setFotos([]); setVideos([]); setCorridaId(null);
       load();
     } catch (err: any) {
       Alert.alert('Não foi possível registrar', err?.response?.data?.message ?? 'Tente novamente em instantes.');
@@ -129,6 +133,14 @@ export default function ComplaintsScreen() {
               <View style={s.centerBox}><ActivityIndicator color={colors.turquoise} /></View>
             ) : (
               <>
+                {corridaId && (
+                  <View style={s.infoCard}>
+                    <Text style={s.infoText}>Referente à corrida #{corridaId.slice(0, 8).toUpperCase()}.</Text>
+                    <TouchableOpacity onPress={() => setCorridaId(null)} activeOpacity={0.7}>
+                      <Text style={[s.infoText, { fontWeight: '700', marginTop: 4 }]}>Não é sobre uma corrida</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
                 <Text style={s.sectionLabel}>Categoria</Text>
                 <View style={s.chipsWrap}>
                   {categorias.map((c) => (

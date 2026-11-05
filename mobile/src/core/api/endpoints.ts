@@ -119,6 +119,11 @@ export const Endpoints = {
   // backend/src/motoristas/driver-documents.controller.ts GET/POST
   // /motoristas/documentos/minhas*) — tudo dinâmico por tenant, nada fixo.
   VEICULO_ME: '/veiculos/me',
+  // TELA-40 — fotos do veículo do motorista logado.
+  VEICULO_FOTOS_POSICOES: '/veiculos/fotos/posicoes',
+  VEICULO_ME_FOTOS: '/veiculos/me/fotos',
+  VEICULO_ME_FOTO: (fotoId: string) => `/veiculos/me/fotos/${fotoId}`,
+  VEICULO_ME_FOTO_TIPO: (tipo: string) => `/veiculos/me/fotos/${encodeURIComponent(tipo)}`,
   MOTORISTA_ME_SERVICOS: '/motoristas/me/servicos-personalizados',
   MOTORISTA_ME_ATIVIDADES: '/motoristas/me/atividades',
   MOTORISTA_ME_PROFILE: '/motoristas/me/profile',
@@ -189,6 +194,7 @@ export const Endpoints = {
   // os MESMOS filtros de CORRIDA_MINHAS (ver history.service.ts).
   CORRIDA_MINHAS_RESUMO: '/corridas/minhas/resumo-periodo',
   CORRIDA_MINHAS_GANHOS: '/corridas/minhas/ganhos',
+  CORRIDA_MINHAS_DESEMPENHO: '/corridas/minhas/desempenho', // RN-074
   CORRIDA_DETALHE: (id: string) => `/corridas/${id}`,
   CORRIDA_MOTORISTA: (id: string) => `/corridas/${id}/motorista`,
 
@@ -219,6 +225,13 @@ export const Endpoints = {
   // listagem, nunca apaga o registro real — ver corridas.service.ts).
   CORRIDA_OCULTAR_HISTORICO: (id: string) => `/corridas/${id}/ocultar-historico`,
   CORRIDA_AVALIAR: (id: string) => `/corridas/${id}/avaliar`,
+  // P1-08 / RN-069 — recibo detalhado gerado pelo servidor (+ reenvio por e-mail).
+  CORRIDA_RECIBO: (id: string) => `/corridas/${id}/recibo`,
+  CORRIDA_RECIBO_EMAIL: (id: string) => `/corridas/${id}/recibo/email`,
+  // P1-09 / RN-068 — contestação de valor (GET = a da corrida ou null; POST = abrir).
+  CONTESTACAO_CORRIDA: (corridaId: string) => `/contestacoes/corrida/${corridaId}`,
+  // RN-067 / TELA-36 — gorjeta ao motorista.
+  GORJETA_CORRIDA: (corridaId: string) => `/gorjetas/corrida/${corridaId}`,
   // Missão Enterprise Gold Final (achado M) — Regra Operacional
   // `exigirConfirmacaoPassageiro`: sem isto, `iniciar()` (Estado 04) fica
   // bloqueado pra sempre (ver corridas.service.ts).
@@ -283,6 +296,9 @@ export const Endpoints = {
   // (mobile/src/modules/shared/faq) — backend tem um controller espelhado
   // por perfil (help-articles-driver.controller.ts /
   // help-articles-passenger.controller.ts), por isso o `base` aqui.
+  // COMP-F8-01 — chat com o suporte (Central de Ajuda).
+  SUPPORT_CHAT: (base: ActorBase) => `/${base}/me/support-chat`,
+  SUPPORT_CHAT_MESSAGES: (base: ActorBase) => `/${base}/me/support-chat/messages`,
   HELP_CATEGORIES: (base: ActorBase) => `/${base}/me/help/categories`,
   HELP_ARTICLES: (base: ActorBase) => `/${base}/me/help/articles`,
   HELP_ARTICLES_POPULAR: (base: ActorBase) => `/${base}/me/help/articles/popular`,
@@ -363,6 +379,8 @@ export const Endpoints = {
 
   // Avaliações (backend real — ver backend/src/ratings/ratings.controller.ts)
   RATINGS: '/ratings',
+  // RN-076 / D7 — corridas ainda avaliáveis que o próprio usuário não avaliou.
+  RATINGS_PENDENTES: '/ratings/pendentes',
 
   // Profile
   PROFILE: '/users/me',

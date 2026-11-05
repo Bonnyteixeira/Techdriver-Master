@@ -17,7 +17,10 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { UsersService } from '../users/users.service';
 import { TenantsService } from '../tenants/tenants.service';
-import { Role } from '../roles/roles.enum';
+import { Role } from '../roles/roles.enum';
+import { DiariaElegibilidadeService } from '../billing-plans/diaria-elegibilidade.service';
+
+const mockDiaria = { exigeDiariaPendente: jest.fn().mockResolvedValue(false) };
 
 const tenantAdmin = { role: Role.TENANT_ADMIN, tenantId: 'tenant-1', sub: 'u1' };
 const otherTenantAdmin = { role: Role.TENANT_ADMIN, tenantId: 'tenant-2', sub: 'u2' };
@@ -77,6 +80,7 @@ const mockDriverDocumentTypeRepo = { find: jest.fn().mockResolvedValue([]) };
 const mockVeiculoRepo = { count: jest.fn().mockResolvedValue(1) };
 // Motorista "apto" pra passar no porteiro de elegibilidade nas transições p/ ATIVO.
 const motoristaApto = { cnhNumber: '12345678900', cnhExpiry: null };
+const mockNotifications = { create: jest.fn(), notifyWithPush: jest.fn().mockResolvedValue(undefined) };
 
 const onlineSessionQbMock: any = {
   where: jest.fn(),
@@ -114,9 +118,10 @@ describe('MotoristasService', () => {
         { provide: EmailService, useValue: { boasVindas: jest.fn(), motoristaAprovado: jest.fn(), otpVerificacao: jest.fn(), corridaFinalizada: jest.fn() } },
         { provide: LgpdService, useValue: { recordConsent: jest.fn() } },
         { provide: AuditLogsService, useValue: { log: jest.fn(), findAll: jest.fn() } },
-        { provide: NotificationsService, useValue: { create: jest.fn() } },
+        { provide: NotificationsService, useValue: mockNotifications },
         { provide: UsersService, useValue: mockUsersService },
         { provide: TenantsService, useValue: mockTenantsService },
+        { provide: DiariaElegibilidadeService, useValue: mockDiaria },
       ],
     }).compile();
 
@@ -140,6 +145,22 @@ describe('MotoristasService', () => {
     mockVeiculoRepo.count.mockResolvedValue(1);
     mockUsersService.findByEmail.mockResolvedValue(null);
     mockUsersService.update.mockResolvedValue(undefined);
+    mockNotifications.notifyWithPush.mockResolvedValue(undefined);
+  });
+
+  // PUSH-05 (RN-070): antes só NotificationsService.create (in-app, sem push).
+  describe('PUSH-05 — cadastro aprovado/reprovado/bloqueado vai por push', () => {
+    it.each([
+      ['approve', MotoristaSatus.EM_ANALISE, (s: MotoristasService) => s.approve('motorista-uuid-1', tenantAdmin), 'Cadastro aprovado!'],
+      ['reprovarCadastro', MotoristaSatus.EM_ANALISE, (s: MotoristasService) => s.reprovarCadastro('motorista-uuid-1', 'CNH ilegível', undefined, tenantAdmin), 'Cadastro reprovado'],
+      ['block', MotoristaSatus.ATIVO, (s: MotoristasService) => s.block('motorista-uuid-1', 'Fraude', masterAdmin), 'Cadastro bloqueado'],
+    ])('%s dispara notifyWithPush para o userId do motorista', async (_n, status, acao, titulo) => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, ...motoristaApto, userId: 'user-mot-1', status });
+      mockRepo.update.mockResolvedValue(undefined);
+      await acao(service);
+      expect(mockNotifications.notifyWithPush).toHaveBeenCalledWith('user-mot-1', 'tenant-1', titulo, expect.any(String), 'motorista-uuid-1', 'motorista_status');
+      expect(mockNotifications.create).not.toHaveBeenCalled();
+    });
   });
 
   // ────────────────────────────────────────────
@@ -560,6 +581,24 @@ describe('MotoristasService', () => {
     });
   });
 
+  describe('RN-071 — suspenderPorDocumentoVencido', () => {
+    it('ATIVO vira DOCUMENTACAO_PENDENTE (UPDATE condicional) e sai do ar', async () => {
+      mockRepo.update.mockResolvedValue({ affected: 1 });
+      mockOnlineSessionRepo.findOne.mockResolvedValue({ id: 'sessao-1' });
+      const ok = await service.suspenderPorDocumentoVencido({ ...mockMotorista, status: MotoristaSatus.ATIVO, onlineStatus: 'ONLINE' } as any, 'Documento vencido: CNH');
+      expect(ok).toBe(true);
+      expect(mockRepo.update).toHaveBeenCalledWith({ id: 'motorista-uuid-1', status: MotoristaSatus.ATIVO }, { status: MotoristaSatus.DOCUMENTACAO_PENDENTE, suspensionReason: 'Documento vencido: CNH' });
+      expect(mockRepo.update).toHaveBeenCalledWith('motorista-uuid-1', { onlineStatus: 'OFFLINE' });
+    });
+
+    it('quem já não está ATIVO não muda', async () => {
+      mockRepo.update.mockResolvedValue({ affected: 0 });
+      const ok = await service.suspenderPorDocumentoVencido({ ...mockMotorista, onlineStatus: 'ONLINE' } as any, 'x');
+      expect(ok).toBe(false);
+      expect(mockRepo.update).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('P0-16 / TELA-05 — getAccountStatus', () => {
     it('motorista ATIVO é operacional e não tem pendências', async () => {
       mockRepo.findOne.mockResolvedValue({ ...mockMotorista, status: MotoristaSatus.ATIVO, cnhNumber: '123', onlineStatus: 'ONLINE' });
@@ -618,6 +657,32 @@ describe('MotoristasService', () => {
   });
 
   describe('setOnlineStatus', () => {
+    afterEach(() => mockDiaria.exigeDiariaPendente.mockResolvedValue(false));
+
+    // DIA-02 — o servidor recusa "ficar online" sem a diária de hoje paga.
+    it('DIA-02: modalidade por diária sem a diária de hoje paga → 403 DIARIA_PENDENTE, sem abrir sessão', async () => {
+      const driver = { role: Role.DRIVER, tenantId: 'tenant-1', sub: 'user-DONO' };
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, status: MotoristaSatus.ATIVO, userId: 'user-DONO', onlineStatus: MotoristaOnlineStatus.OFFLINE });
+      mockDiaria.exigeDiariaPendente.mockResolvedValue(true);
+
+      const err = await service.setOnlineStatus('motorista-uuid-1', MotoristaOnlineStatus.ONLINE, driver).catch((e) => e);
+
+      expect(err).toBeInstanceOf(ForbiddenException);
+      expect(err.getResponse()).toEqual(expect.objectContaining({ code: 'DIARIA_PENDENTE' }));
+      expect(mockDiaria.exigeDiariaPendente).toHaveBeenCalledWith('tenant-1', 'motorista-uuid-1');
+      expect(mockOnlineSessionRepo.create).not.toHaveBeenCalled();
+      expect(mockRepo.update).not.toHaveBeenCalledWith('motorista-uuid-1', { onlineStatus: MotoristaOnlineStatus.ONLINE });
+    });
+
+    it('DIA-02: ficar OFFLINE nunca depende da diária', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, onlineStatus: MotoristaOnlineStatus.ONLINE });
+      mockRepo.update.mockResolvedValue(undefined);
+      mockOnlineSessionRepo.findOne.mockResolvedValue(null);
+      mockDiaria.exigeDiariaPendente.mockResolvedValue(true);
+      await expect(service.setOnlineStatus('motorista-uuid-1', MotoristaOnlineStatus.OFFLINE, tenantAdmin)).resolves.toBeDefined();
+      expect(mockDiaria.exigeDiariaPendente).not.toHaveBeenCalled();
+    });
+
     it('abre uma sessão nova quando o motorista estava OFFLINE e vai para ONLINE', async () => {
       mockRepo.findOne.mockResolvedValue({ ...mockMotorista, onlineStatus: MotoristaOnlineStatus.OFFLINE });
       mockRepo.update.mockResolvedValue(undefined);

@@ -140,6 +140,78 @@ export function templateCorridaFinalizada(
     </div>`);
 }
 
+/* ─── Recibo da corrida (passageiro — P1-08 / RN-069) ────── */
+export interface ReciboEmail {
+  codigo: string;
+  finalizadoAt: Date | null;
+  origemEndereco: string;
+  destinoEndereco: string;
+  paradas: string[];
+  distanciaKm: number | null;
+  duracaoMinutos: number | null;
+  categoriaNome: string | null;
+  passageiroNome: string | null;
+  motoristaNome: string | null;
+  veiculo: { descricao: string; placa: string } | null;
+  pagamentoMetodo: string | null;
+  itens: { descricao: string; valor: number }[];
+  total: number;
+}
+
+const PAGAMENTO_LABEL: Record<string, string> = {
+  PIX: 'Pix', CARTAO_CREDITO: 'Cartão de crédito', CARTAO_DEBITO: 'Cartão de débito',
+  CARTEIRA_DIGITAL: 'Carteira digital', DINHEIRO: 'Dinheiro',
+};
+const brl = (v: number) => `${v < 0 ? '- ' : ''}R$ ${Math.abs(v).toFixed(2).replace('.', ',')}`;
+
+export function templateReciboCorrida(r: ReciboEmail): string {
+  const data = r.finalizadoAt ?? new Date();
+  const dataFmt = data.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' });
+  const horaFmt = data.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const linha = (rotulo: string, valor: string, cor = '#e5e7eb') => `
+        <tr style="border-top:1px solid #262626;">
+          <td style="padding:8px 0;color:#6b7280;font-size:13px;">${rotulo}</td>
+          <td style="padding:8px 0;color:${cor};font-size:13px;text-align:right;">${valor}</td>
+        </tr>`;
+  const trajeto = [
+    linha('Origem', escapeHtml(r.origemEndereco)),
+    ...r.paradas.map((p, i) => linha(`Parada ${i + 1}`, escapeHtml(p))),
+    linha('Destino', escapeHtml(r.destinoEndereco)),
+    linha('Data / Hora', `${dataFmt} às ${horaFmt}`),
+    r.distanciaKm != null ? linha('Distância', `${r.distanciaKm.toFixed(1).replace('.', ',')} km`) : '',
+    r.duracaoMinutos != null ? linha('Duração', `${r.duracaoMinutos} min`) : '',
+    r.categoriaNome ? linha('Categoria', escapeHtml(r.categoriaNome)) : '',
+    r.motoristaNome ? linha('Motorista', escapeHtml(r.motoristaNome)) : '',
+    r.veiculo ? linha('Veículo', `${escapeHtml(r.veiculo.descricao)} · ${escapeHtml(r.veiculo.placa)}`) : '',
+    linha('Pagamento', escapeHtml(r.pagamentoMetodo ? (PAGAMENTO_LABEL[r.pagamentoMetodo] ?? r.pagamentoMetodo) : 'Não informado')),
+  ].join('');
+  const composicao = r.itens.map((i) => linha(escapeHtml(i.descricao), brl(i.valor), i.valor < 0 ? '#34d399' : '#e5e7eb')).join('');
+
+  return base(`
+    <div class="body">
+      <p class="hi">Olá, ${escapeHtml(r.passageiroNome ?? 'passageiro')}!</p>
+      <p>Obrigado por viajar com a gente. Este é o recibo da sua corrida <strong>#${escapeHtml(r.codigo)}</strong>.</p>
+
+      <div class="kpi">
+        <div class="label">Total pago</div>
+        <div class="value">${brl(r.total)}</div>
+      </div>
+
+      <table style="width:100%;border-collapse:collapse;margin:16px 0;">${trajeto}
+      </table>
+
+      <p style="font-size:13px;color:#9ca3af;font-weight:600;margin-top:24px;">Composição do valor</p>
+      <table style="width:100%;border-collapse:collapse;margin:8px 0 16px;">${composicao}
+        <tr style="border-top:1px solid #333;">
+          <td style="padding:10px 0;color:#e5e7eb;font-size:14px;font-weight:700;">Total</td>
+          <td style="padding:10px 0;color:#e5e7eb;font-size:14px;font-weight:700;text-align:right;">${brl(r.total)}</td>
+        </tr>
+      </table>
+
+      <p style="font-size:13px;color:#6b7280;">Algo errado com o valor? Você pode contestar pelo app em Histórico › Detalhes da corrida.</p>
+    </div>`);
+}
+
 /* ─── Reset de senha ─────────────────────────────────────── */
 export function templateResetSenha(nome: string, resetUrl: string): string {
   return base(`

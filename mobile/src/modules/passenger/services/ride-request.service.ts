@@ -154,13 +154,22 @@ export const rideRequestService = {
 
 export interface RideStatusDto {
   id: string;
-  status: 'SOLICITADA' | 'BUSCANDO_MOTORISTA' | 'MOTORISTA_ACEITO' | 'MOTORISTA_A_CAMINHO' | 'MOTORISTA_CHEGOU' | 'EM_ANDAMENTO' | 'FINALIZADA' | 'CANCELADA';
+  status: 'SOLICITADA' | 'AGUARDANDO_PAGAMENTO' | 'BUSCANDO_MOTORISTA' | 'MOTORISTA_ACEITO' | 'MOTORISTA_A_CAMINHO' | 'MOTORISTA_CHEGOU' | 'EM_ANDAMENTO' | 'FINALIZADA' | 'CANCELADA';
   pagamentoStatus: 'PENDENTE' | 'APROVADO' | 'RECUSADO' | 'ESTORNADO';
   motoristasConvocados: string[] | null;
   motoristaId: string | null;
   veiculoId: string | null;
   origemLat: number | null;
   origemLng: number | null;
+  // P0-22 — "Tentar de novo" (NoDriverFoundScreen) repete a mesma rota;
+  // GET /corridas/:id já devolvia estes campos da entidade.
+  origemEndereco?: string | null;
+  destinoEndereco?: string | null;
+  destinoLat?: number | null;
+  destinoLng?: number | null;
+  paradas?: { endereco: string; lat: number | null; lng: number | null }[] | null;
+  categoriaId?: string | null;
+  pagamentoMetodo?: string | null;
   cancelamentoMotivo: string | null;
   cancelamentoDescricao: string | null;
   // Missão Enterprise Gold Final (achado M) — já vinham na entidade crua

@@ -23,7 +23,7 @@ const fotosRepo = {
   create: jest.fn((v: any) => v),
   createQueryBuilder: jest.fn(() => qb),
 };
-const veiculosService = { findOne: jest.fn() };
+const veiculosService = { findOne: jest.fn(), idDoVeiculoDoMotorista: jest.fn() };
 const storage = { upload: jest.fn(), delete: jest.fn() };
 const audit = { log: jest.fn() };
 
@@ -148,5 +148,44 @@ describe('VeiculoFotosService — galeria do veículo', () => {
     const r = await service.listar('v1', tenantA);
     expect(r.map((f) => f.tipo)).toEqual(['TRASEIRA', 'INTERNA']);
     expect(r[0]).not.toHaveProperty('url');
+  });
+
+  describe('TELA-40 — fotos pelo app do motorista', () => {
+    const motorista = { role: Role.DRIVER, tenantId: 'tenant-A', sub: 'user-motorista' };
+
+    beforeEach(() => veiculosService.idDoVeiculoDoMotorista.mockResolvedValue('v1'));
+
+    it('lista as fotos do veículo vinculado ao motorista do JWT, com o mesmo isolamento do painel', async () => {
+      fotosRepo.find.mockResolvedValue([{ id: '1', tipo: 'TRASEIRA', nome: 'a', mime: 'image/png', tamanho: 1, updatedAt: new Date() }]);
+      const r = await service.listarDoMotorista('user-motorista', motorista);
+      expect(veiculosService.idDoVeiculoDoMotorista).toHaveBeenCalledWith('user-motorista');
+      expect(veiculosService.findOne).toHaveBeenCalledWith('v1', motorista);
+      expect(r.map((f) => f.tipo)).toEqual(['TRASEIRA']);
+    });
+
+    it('envio valida a imagem pelos bytes e grava no veículo do motorista, com auditoria', async () => {
+      await expect(service.enviarDoMotorista('user-motorista', 'TRASEIRA', 'data:image/png;base64,AAAA', 'x.png', motorista))
+        .rejects.toThrow(BadRequestException);
+      expect(storage.upload).not.toHaveBeenCalled();
+
+      const r = await service.enviarDoMotorista('user-motorista', 'TRASEIRA', PNG, 'traseira.png', motorista);
+      expect(fotosRepo.create).toHaveBeenCalledWith(expect.objectContaining({ veiculoId: 'v1', tenantId: 'tenant-A', tipo: 'TRASEIRA', enviadoPor: 'user-motorista' }));
+      expect(r.tipo).toBe('TRASEIRA');
+      expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'VEHICLE_PHOTO_UPLOADED', userId: 'user-motorista' }));
+    });
+
+    it('arquivo devolve base64 e só de foto do próprio veículo', async () => {
+      qb.getOne.mockResolvedValue({ id: 'f1', provider: 'local', mime: 'image/png', url: PNG });
+      const r = await service.arquivoDoMotorista('user-motorista', 'f1', motorista);
+      expect(r.mime).toBe('image/png');
+      expect(Buffer.from(r.arquivoBase64, 'base64').subarray(0, 4).toString('hex')).toBe('89504e47');
+      expect(qb.where).toHaveBeenCalledWith(expect.any(String), { fotoId: 'f1', veiculoId: 'v1' });
+    });
+
+    it('motorista sem veículo vinculado → 404, nada é gravado', async () => {
+      veiculosService.idDoVeiculoDoMotorista.mockRejectedValue(new NotFoundException());
+      await expect(service.enviarDoMotorista('user-motorista', 'TRASEIRA', PNG, undefined, motorista)).rejects.toThrow(NotFoundException);
+      expect(storage.upload).not.toHaveBeenCalled();
+    });
   });
 });

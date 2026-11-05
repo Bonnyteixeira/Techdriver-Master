@@ -7,6 +7,7 @@ import { SettlementOutbox } from './entities/settlement-outbox.entity';
 import { Ocorrencia } from './entities/ocorrencia.entity';
 import { Rating } from '../ratings/entities/rating.entity';
 import { CorridasService } from './corridas.service';
+import { ReciboCorridaService } from './recibo-corrida.service';
 import { CorridasController } from './corridas.controller';
 import { CorridasAgendadasService } from './corridas-agendadas.service';
 import { CorridasAgendadasController } from './corridas-agendadas.controller';
@@ -46,6 +47,7 @@ import { SecurityRiskArea } from '../security/entities/security-risk-area.entity
 import { HeatmapModule } from '../heatmap/heatmap.module';
 import { GeofencesModule } from '../geofences/geofences.module';
 import { StorageModule } from '../storage/storage.module';
+import { RatingsModule } from '../ratings/ratings.module';
 
 @Module({
   imports: [
@@ -71,6 +73,7 @@ import { StorageModule } from '../storage/storage.module';
     HeatmapModule,
     GeofencesModule,
     StorageModule,
+    RatingsModule,
   ],
   // 3ª passada (red-team): os sub-controllers vêm ANTES do CorridasController —
   // `GET /corridas/:id` (ParseUUIDPipe) sombreava `GET /corridas/agendadas` e
@@ -78,7 +81,7 @@ import { StorageModule } from '../storage/storage.module';
   // devolvia 400 "uuid is expected"), deixando as duas listagens inacessíveis.
   // Falhava fechado (sem vazamento), mas as telas não carregavam.
   controllers: [CorridasAgendadasController, OcorrenciasController, CorridasController],
-  providers: [CorridasService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService, DispatchFollowUpProcessor, SettlementOutboxWorkerService, PagamentosWorkerService],
+  providers: [CorridasService, ReciboCorridaService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService, DispatchFollowUpProcessor, SettlementOutboxWorkerService, PagamentosWorkerService],
   // CorridasAgendadasService exportado para a Central de Atendimento orquestrar
   // o fluxo "Nova Solicitação" (imediata ou agendada) num único endpoint.
   exports: [CorridasService, CorridasAgendadasService],

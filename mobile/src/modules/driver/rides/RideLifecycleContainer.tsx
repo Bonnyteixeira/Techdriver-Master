@@ -210,10 +210,10 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
     }
   };
 
-  const handleAvaliar = async (score: number, comentario?: string) => {
+  const handleAvaliar = async (score: number, comentario?: string, tags?: string[]) => {
     setAvaliando(true);
     try {
-      await rideLifecycleService.avaliar(ride.corridaId, score, comentario);
+      await rideLifecycleService.avaliar(ride.corridaId, score, comentario, tags);
       finish();
     } catch {
       setAvaliando(false);
