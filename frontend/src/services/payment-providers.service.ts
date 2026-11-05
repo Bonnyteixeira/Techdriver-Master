@@ -110,6 +110,20 @@ export const METODOS_PAGAMENTO: { value: MetodoPagamento; label: string }[] = [
   { value: "TRANSFERENCIA", label: "Transferência" },
 ];
 
+// CAP-13 / MEN-09 — espelho de METODOS_POR_CONTEXTO do backend
+// (payment-router.service.ts): corrida só cartão e Pix (boleto nunca na
+// corrida, D3); mensalidade do motorista boleto e Pix. Contexto ausente =
+// sem restrição. O servidor recusa o que estiver fora daqui.
+export const METODOS_POR_CONTEXTO: Partial<Record<ContextoNegocio, MetodoPagamento[]>> = {
+  CORRIDA: ["CARTAO_CREDITO", "CARTAO_DEBITO", "PIX"],
+  MENSALIDADE: ["BOLETO", "PIX"],
+};
+
+export function metodosDoContexto(contexto: ContextoNegocio): { value: MetodoPagamento; label: string }[] {
+  const permitidos = METODOS_POR_CONTEXTO[contexto];
+  return permitidos ? METODOS_PAGAMENTO.filter((m) => permitidos.includes(m.value)) : METODOS_PAGAMENTO;
+}
+
 export interface RegraRoteamento {
   id: string;
   tenantId: string | null;
