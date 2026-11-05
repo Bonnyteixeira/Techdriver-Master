@@ -3078,7 +3078,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         tenantId: 'tenant-A', origemLat: -21.1, origemLng: -48.9, destinoLat: -21.2, destinoLng: -49.0, categoriaId: 'cat-1',
       });
 
-      expect(res.categoria).toEqual({ id: 'cat-1', name: 'Econômico', iconUrl: null });
+      expect(res.categoria).toEqual({ id: 'cat-1', name: 'Econômico', iconUrl: null, allowsScheduling: false });
       expect(res.categoria).not.toHaveProperty('baseFare');
       expect(res.categoria).not.toHaveProperty('pricePerKm');
       expect(res.categoria).not.toHaveProperty('deletedAt');

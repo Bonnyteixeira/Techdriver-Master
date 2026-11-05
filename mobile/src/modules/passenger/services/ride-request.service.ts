@@ -96,6 +96,8 @@ export const rideRequestService = {
     tenantId: string; origemLat: number; origemLng: number; destinoLat: number; destinoLng: number;
     paradas?: { lat: number; lng: number }[]; categoriaId?: string; serviceOptionIds?: string[];
     cupomCodigo?: string;
+    // RN-078 — cotação para agendar: preço do horário escolhido (ISO 8601).
+    agendadoPara?: string;
   }): Promise<RideEstimateDto> {
     const { data } = await api.post(Endpoints.CORRIDA_ESTIMAR, payload);
     return data.data;

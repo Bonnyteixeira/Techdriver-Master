@@ -3292,8 +3292,9 @@ export class CorridasService {
     // resposta pública da estimativa (baseFare/pricePerKm/taxas/flags internas/
     // deletedAt vazavam). O cálculo já vem pronto em tarifaBase/total; a tela
     // só precisa do rótulo da categoria — mesmo DTO enxuto de getOfertaPendente.
+    // RN-078 — `allowsScheduling` diz ao app se oferece "Agendar para depois".
     const categoriaResumo = categoria
-      ? { id: categoria.id, name: categoria.name, iconUrl: categoria.iconUrl ?? null }
+      ? { id: categoria.id, name: categoria.name, iconUrl: categoria.iconUrl ?? null, allowsScheduling: !!categoria.allowsScheduling }
       : null;
 
     return {

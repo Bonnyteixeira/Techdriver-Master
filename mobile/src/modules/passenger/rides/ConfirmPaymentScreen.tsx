@@ -241,6 +241,13 @@ export default function ConfirmPaymentScreen() {
 
   const { tarifaBase, totalServicos, desconto, total: totalFinal, cupomMensagem } = resumoDaCotacao(cotacao);
 
+  // RN-078 — o servidor confere de novo (allowsScheduling + antecedência).
+  const podeAgendar = !!cotacao?.categoria?.allowsScheduling;
+  const irParaAgendar = () => navigation.navigate(Routes.PASSENGER_SCHEDULE_RIDE, {
+    tenantId, origin, destination, stops, categoriaId, category, serviceOptionIds,
+    notes, cupomCodigo, selectedPayment,
+  });
+
   return (
     <ScreenBackground>
       <SafeAreaView style={s.container}>
@@ -362,6 +369,12 @@ export default function ConfirmPaymentScreen() {
             >
               {submitting ? <ActivityIndicator color={colors.black} /> : <Text style={s.submitBtnText}>Confirmar e Continuar  →</Text>}
             </TouchableOpacity>
+            {/* RN-078 — mesma corrida, para outro horário (só categoria agendável). */}
+            {podeAgendar && (
+              <TouchableOpacity style={s.scheduleBtn} onPress={irParaAgendar} disabled={submitting} activeOpacity={0.8}>
+                <Text style={s.secondaryBtnText}>Agendar para depois</Text>
+              </TouchableOpacity>
+            )}
           </View>
         )}
         {waitingPix && (
@@ -459,6 +472,10 @@ function createStyles(c: ThemeColors, theme: ThemeMode) {
       shadowColor: c.turquoise, shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.35, shadowRadius: 12, elevation: 8,
     },
     submitBtnDisabled: { opacity: 0.4 },
+    scheduleBtn: {
+      marginTop: 10, backgroundColor: c.authSurface, borderRadius: 14, borderWidth: 1, borderColor: c.authBorder,
+      paddingVertical: 13, alignItems: 'center',
+    },
     submitBtnText: { fontSize: 16, fontWeight: '700', color: c.black },
     cancelBtn: {
       backgroundColor: c.authSurface, borderRadius: 14, paddingVertical: 15, alignItems: 'center',
