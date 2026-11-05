@@ -43,6 +43,69 @@ describe('ServiceCategoriesController', () => {
     jest.clearAllMocks();
   });
 
+  describe('F2-06 — filtro serviceType do fluxo de corrida', () => {
+    const passageiro = { role: Role.PASSENGER, tenantId: 't1', sub: 'u-p' };
+    const cats = [
+      { id: 'c1', name: 'Econômico', serviceType: ServiceType.PASSENGER, vehicleType: 'CARRO', baseFare: 5, pricePerKm: 2, pricePerMinute: 0.5, minimumFare: 9, cancellationFee: 4, waitFeePerMinute: 1, allowsScheduling: true },
+      { id: 'c2', name: 'Entrega', serviceType: ServiceType.DELIVERY, vehicleType: 'MOTO', baseFare: 3, pricePerKm: 1 },
+      { id: 'c3', name: 'Moto', serviceType: ServiceType.MOTOTAXI, vehicleType: 'MOTO', baseFare: 3, pricePerKm: 1 },
+    ];
+
+    it('?serviceType=PASSENGER,MOTOTAXI esconde DELIVERY/SCHEDULED do fluxo de corrida', async () => {
+      mockService.findAll.mockResolvedValue(cats);
+      const res: any = await controller.findAll(passageiro as any, undefined, 'true', undefined, 'PASSENGER,MOTOTAXI');
+      expect(res.data.map((c: any) => c.id)).toEqual(['c1', 'c3']);
+    });
+
+    it('serviceType inválido é ignorado (sem filtro), nunca lista vazia por engano', async () => {
+      mockService.findAll.mockResolvedValue(cats);
+      const res: any = await controller.findAll(passageiro as any, undefined, 'true', undefined, 'XPTO');
+      expect(res.data).toHaveLength(3);
+    });
+  });
+
+  describe('P2-08 — papéis do app não recebem a fórmula de preço', () => {
+    const passageiro = { role: Role.PASSENGER, tenantId: 't1', sub: 'u-p' };
+    const cats = [
+      { id: 'c1', name: 'Econômico', serviceType: ServiceType.PASSENGER, vehicleType: 'CARRO', baseFare: 5, pricePerKm: 2, pricePerMinute: 0.5, minimumFare: 9, cancellationFee: 4, waitFeePerMinute: 1, allowsScheduling: true },
+      { id: 'c2', name: 'Entrega', serviceType: ServiceType.DELIVERY, vehicleType: 'MOTO', baseFare: 3, pricePerKm: 1 },
+      { id: 'c3', name: 'Moto', serviceType: ServiceType.MOTOTAXI, vehicleType: 'MOTO', baseFare: 3, pricePerKm: 1 },
+    ];
+
+    it('PASSENGER não recebe baseFare/pricePerKm/pricePerMinute/minimumFare/taxas', async () => {
+      mockService.findAll.mockResolvedValue(cats);
+      const res: any = await controller.findAll(passageiro as any, undefined, 'true', undefined);
+      for (const c of res.data) {
+        for (const campo of ['baseFare', 'pricePerKm', 'pricePerMinute', 'minimumFare', 'cancellationFee', 'waitFeePerMinute']) {
+          expect(c).not.toHaveProperty(campo);
+        }
+      }
+      expect(res.data[0]).toEqual(expect.objectContaining({ id: 'c1', name: 'Econômico', serviceType: ServiceType.PASSENGER, allowsScheduling: true }));
+    });
+
+    it('painel (TENANT_ADMIN) continua recebendo a categoria completa', async () => {
+      mockService.findAll.mockResolvedValue(cats);
+      const res: any = await controller.findAll(franqueadoT1 as any, undefined, undefined, undefined);
+      expect(res.data[0]).toHaveProperty('baseFare', 5);
+    });
+
+    it('RN-077 — o app recebe capacidade, bagagem e pet (null quando a franquia não informou)', async () => {
+      mockService.findAll.mockResolvedValue([
+        { ...cats[0], maxPassengers: 4, maxLuggage: 2, allowsPets: true },
+        cats[2],
+      ]);
+      const res: any = await controller.findAll(passageiro as any, undefined, 'true', undefined);
+      expect(res.data[0]).toEqual(expect.objectContaining({ maxPassengers: 4, maxLuggage: 2, allowsPets: true }));
+      expect(res.data[1]).toEqual(expect.objectContaining({ maxPassengers: null, maxLuggage: null, allowsPets: false }));
+    });
+
+    it('by-type também esconde preço para o app', async () => {
+      mockService.findByType.mockResolvedValue([cats[0]]);
+      const res: any = await controller.byType(ServiceType.PASSENGER, passageiro as any);
+      expect(res.data[0]).not.toHaveProperty('baseFare');
+    });
+  });
+
   describe('findAll — escopo de leitura', () => {
     it('Matriz respeita o ?tenantId= informado', async () => {
       mockService.findAll.mockResolvedValue([{ id: 'cat1' }]);

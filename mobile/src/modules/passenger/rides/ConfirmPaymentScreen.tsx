@@ -12,6 +12,8 @@ import { secureStorage } from '@core/storage/secureStore';
 import { usePassengerStore } from '../store/passenger.store';
 import { rideRequestService } from '../services/ride-request.service';
 import { RideEstimateDto, RidePaymentMethod, CustomServiceOptionDto } from '../types/rideRequest.types';
+import { paradasParaPayload } from './rideRoute';
+import { precisaNovaCotacao, erroDeCotacao, precoMudou, resumoDaCotacao } from './rideQuote';
 
 const fmtBRL = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const fmtDuration = (min: number) => {
@@ -46,19 +48,25 @@ export default function ConfirmPaymentScreen() {
     tenantId, passageiroId,
     origin, destination, stops,
     categoriaId, category, serviceOptionIds, services,
-    estimate, notes, anexos, cupomCodigo, couponDesconto,
+    estimate, notes, anexos, cupomCodigo, cupomCotado: cupomCotadoInicial,
     selectedPayment: initialPayment, paymentMethods, walletBalance,
   }: {
     tenantId: string; passageiroId: string;
     origin: LocalPoint; destination: LocalPoint; stops: LocalPoint[];
     categoriaId: string; category: { id: string; name: string } | null;
     serviceOptionIds: string[]; services: CustomServiceOptionDto[];
-    estimate: RideEstimateDto | null; notes?: string; anexos?: string[]; cupomCodigo?: string; couponDesconto: number;
+    estimate: RideEstimateDto | null; notes?: string; anexos?: string[]; cupomCodigo?: string;
+    cupomCotado?: string;
     selectedPayment: RidePaymentMethod; paymentMethods: { aceitaDinheiro: boolean; cards: { id: string; brand: string | null; last4: string | null }[] } | null;
     walletBalance: number | null;
   } = route.params;
 
   const [selectedPayment, setSelectedPayment] = useState<RidePaymentMethod>(initialPayment);
+  // RN-041 / P0-12 — cotação em uso (começa com a da tela anterior) e o cupom
+  // com que ela foi emitida. POST /corridas exige o quoteId e cobra o preço
+  // travado nele; vencida ou com outro cupom, é refeita antes de criar.
+  const [cotacao, setCotacao] = useState<RideEstimateDto | null>(estimate);
+  const [cupomCotado, setCupomCotado] = useState<string | undefined>(cupomCotadoInicial);
   const [paymentPickerOpen, setPaymentPickerOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -90,7 +98,7 @@ export default function ConfirmPaymentScreen() {
     if (category) {
       setSelectedCategory({
         id: category.id, name: category.name, description: '', iconUrl: '',
-        estimatedFare: estimate?.total ?? 0, estimatedMinutes: estimate?.tempoMin ?? 0,
+        estimatedFare: cotacao?.total ?? 0, estimatedMinutes: cotacao?.tempoMin ?? 0,
       });
     }
     setSelectedPaymentMethod(selectedPayment);
@@ -136,16 +144,55 @@ export default function ConfirmPaymentScreen() {
     return ok;
   };
 
+  // Nova cotação com os MESMOS dados da corrida que vai ser criada (inclusive
+  // o cupom — a cotação trava o preço já com o desconto).
+  const recotar = async (): Promise<RideEstimateDto> => {
+    const nova = await rideRequestService.estimateRide({
+      tenantId,
+      origemLat: origin.lat, origemLng: origin.lng, destinoLat: destination.lat, destinoLng: destination.lng,
+      paradas: stops.map((p) => ({ lat: p.lat, lng: p.lng })),
+      categoriaId, serviceOptionIds, cupomCodigo,
+    });
+    setCotacao(nova);
+    setCupomCotado(cupomCodigo);
+    return nova;
+  };
+
+  // F3-01 — a tela anterior cota SEM cupom; com cupom aplicado, refaz a
+  // cotação já ao abrir para o total exibido ser o do servidor (com o
+  // desconto que ele aceitou), nunca uma subtração feita no app.
+  const [recotando, setRecotando] = useState(false);
+  useEffect(() => {
+    if (!precisaNovaCotacao(estimate, cupomCotadoInicial, cupomCodigo)) return;
+    setRecotando(true);
+    recotar()
+      .catch(() => setError('Não foi possível atualizar o valor da corrida. Tente novamente.'))
+      .finally(() => setRecotando(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleConfirmar = async () => {
     setError(null);
     if (!(await confirmarBiometriaSeAtivado())) return;
     setSubmitting(true);
     try {
+      let emUso = cotacao;
+      if (precisaNovaCotacao(cotacao, cupomCotado, cupomCodigo)) {
+        const anterior = cotacao;
+        emUso = await recotar();
+        // Preço mudou desde o que o passageiro viu: mostra o novo e pede uma
+        // segunda confirmação — nunca cria a corrida por um valor não visto.
+        if (precoMudou(anterior, emUso)) {
+          setError(`O preço foi atualizado para ${fmtBRL(emUso.total)}. Confira e confirme novamente.`);
+          return;
+        }
+      }
       const result = await rideRequestService.createRide({
+        quoteId: emUso?.quoteId,
         tenantId, passageiroId,
         origemEndereco: origin.address, origemLat: origin.lat, origemLng: origin.lng,
         destinoEndereco: destination.address, destinoLat: destination.lat, destinoLng: destination.lng,
-        paradas: stops.map((p) => ({ address: p.address, lat: p.lat, lng: p.lng })),
+        paradas: paradasParaPayload(stops),
         categoriaId, serviceOptionIds,
         pagamentoMetodo: selectedPayment,
         observacaoPassageiro: notes,
@@ -164,6 +211,15 @@ export default function ConfirmPaymentScreen() {
 
       irParaBusca(result.id);
     } catch (err: any) {
+      if (erroDeCotacao(err)) {
+        // Cotação recusada (venceu/foi usada/divergiu) — já busca a nova para
+        // a próxima confirmação mostrar o preço certo.
+        const nova = await recotar().catch(() => null);
+        setError(nova
+          ? `A cotação expirou. Novo valor: ${fmtBRL(nova.total)}. Confirme novamente.`
+          : 'A cotação expirou. Volte e refaça a estimativa.');
+        return;
+      }
       setError(err?.response?.data?.message ?? 'Não foi possível processar o pagamento. Tente novamente.');
     } finally {
       setSubmitting(false);
@@ -183,9 +239,14 @@ export default function ConfirmPaymentScreen() {
     navigation.goBack();
   };
 
-  const totalServicos = estimate?.totalServicos ?? 0;
-  const desconto = Math.min(couponDesconto ?? 0, estimate?.total ?? 0);
-  const totalFinal = Math.max((estimate?.total ?? 0) - desconto, 0);
+  const { tarifaBase, totalServicos, desconto, total: totalFinal, cupomMensagem } = resumoDaCotacao(cotacao);
+
+  // RN-078 — o servidor confere de novo (allowsScheduling + antecedência).
+  const podeAgendar = !!cotacao?.categoria?.allowsScheduling;
+  const irParaAgendar = () => navigation.navigate(Routes.PASSENGER_SCHEDULE_RIDE, {
+    tenantId, origin, destination, stops, categoriaId, category, serviceOptionIds,
+    notes, cupomCodigo, selectedPayment,
+  });
 
   return (
     <ScreenBackground>
@@ -230,11 +291,11 @@ export default function ConfirmPaymentScreen() {
             <View style={s.summaryRowSplit}>
               <View>
                 <Text style={s.summaryLabel}>Distância</Text>
-                <Text style={s.summaryValue}>{estimate ? `${estimate.distanciaKm.toFixed(1)} km` : '—'}</Text>
+                <Text style={s.summaryValue}>{cotacao ? `${cotacao.distanciaKm.toFixed(1)} km` : '—'}</Text>
               </View>
               <View>
                 <Text style={s.summaryLabel}>Tempo</Text>
-                <Text style={s.summaryValue}>{estimate ? fmtDuration(estimate.tempoMin) : '—'}</Text>
+                <Text style={s.summaryValue}>{cotacao ? fmtDuration(cotacao.tempoMin) : '—'}</Text>
               </View>
             </View>
           </View>
@@ -243,7 +304,7 @@ export default function ConfirmPaymentScreen() {
           <View style={s.card}>
             <View style={s.summaryRow}>
               <Text style={s.summaryLabel}>Valor Base</Text>
-              <Text style={s.summaryValue}>{fmtBRL(estimate?.tarifaBase ?? 0)}</Text>
+              <Text style={s.summaryValue}>{fmtBRL(tarifaBase)}</Text>
             </View>
             {totalServicos > 0 && (
               <View style={s.summaryRow}>
@@ -257,10 +318,15 @@ export default function ConfirmPaymentScreen() {
                 <Text style={[s.summaryValue, { color: colors.success }]}>−{fmtBRL(desconto)}</Text>
               </View>
             )}
+            {!!cupomCodigo && desconto === 0 && !!cupomMensagem && !recotando && (
+              <Text style={[s.summaryLabel, { color: colors.error }]}>Cupom {cupomCodigo}: {cupomMensagem}</Text>
+            )}
             <View style={s.totalDivider} />
             <View style={s.summaryRowSplit}>
               <Text style={s.totalLabel}>Total da Corrida</Text>
-              <Text style={s.totalValue}>{fmtBRL(totalFinal)}</Text>
+              {recotando
+                ? <ActivityIndicator size="small" color={colors.turquoise} />
+                : <Text style={s.totalValue}>{fmtBRL(totalFinal)}</Text>}
             </View>
           </View>
 
@@ -296,13 +362,19 @@ export default function ConfirmPaymentScreen() {
         {!waitingPix && (
           <View style={s.footer}>
             <TouchableOpacity
-              style={[s.submitBtn, submitting && s.submitBtnDisabled]}
+              style={[s.submitBtn, (submitting || recotando) && s.submitBtnDisabled]}
               onPress={handleConfirmar}
-              disabled={submitting}
+              disabled={submitting || recotando}
               activeOpacity={0.85}
             >
               {submitting ? <ActivityIndicator color={colors.black} /> : <Text style={s.submitBtnText}>Confirmar e Continuar  →</Text>}
             </TouchableOpacity>
+            {/* RN-078 — mesma corrida, para outro horário (só categoria agendável). */}
+            {podeAgendar && (
+              <TouchableOpacity style={s.scheduleBtn} onPress={irParaAgendar} disabled={submitting} activeOpacity={0.8}>
+                <Text style={s.secondaryBtnText}>Agendar para depois</Text>
+              </TouchableOpacity>
+            )}
           </View>
         )}
         {waitingPix && (
@@ -400,6 +472,10 @@ function createStyles(c: ThemeColors, theme: ThemeMode) {
       shadowColor: c.turquoise, shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.35, shadowRadius: 12, elevation: 8,
     },
     submitBtnDisabled: { opacity: 0.4 },
+    scheduleBtn: {
+      marginTop: 10, backgroundColor: c.authSurface, borderRadius: 14, borderWidth: 1, borderColor: c.authBorder,
+      paddingVertical: 13, alignItems: 'center',
+    },
     submitBtnText: { fontSize: 16, fontWeight: '700', color: c.black },
     cancelBtn: {
       backgroundColor: c.authSurface, borderRadius: 14, paddingVertical: 15, alignItems: 'center',

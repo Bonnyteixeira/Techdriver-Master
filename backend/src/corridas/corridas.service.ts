@@ -9,6 +9,10 @@ import { janelaBuscaSeg, ondaDevida, particionarConvocados, raioDaOnda, segundos
 import { Corrida, CorridaStatus, CancelamentoMotivo, PagamentoMetodo, PagamentoStatus } from './entities/corrida.entity';
 import { CorridaMensagem, CorridaMensagemTexto, CORRIDA_MENSAGEM_LABEL } from './entities/corrida-mensagem.entity';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
+import { assertParadasDentroDoLimite } from './paradas.util';
+import { CotacaoService } from './cotacao/cotacao.service';
+import { RotaEstimativaService, estimativaLinhaReta, etaChegadaMotorista, EtaMotorista } from './cotacao/rota-estimativa.service';
+import { assertAntecedencia, lerConfigAgendamento } from './agendamento-regras';
 import { UpdateCorridaDto } from './dto/update-corrida.dto';
 import { RideOfferDto } from './dto/ride-offer.dto';
 import { RideAcceptedDto } from './dto/ride-accepted.dto';
@@ -288,6 +292,11 @@ export class CorridasService {
     // RN-036 — opcional só para os testes que montam o service sem ele; no app
     // o TenantsModule é global e sempre o fornece.
     @Optional() private readonly tenantReadiness?: TenantReadinessService,
+    // RN-041/RN-042 (Etapa 3) — opcionais pelo mesmo motivo; o CorridasModule
+    // sempre fornece os dois. Sem RotaEstimativaService a estimativa usa o
+    // fallback documentado (estimativaLinhaReta).
+    @Optional() private readonly cotacoes?: CotacaoService,
+    @Optional() private readonly rotaEstimativa?: RotaEstimativaService,
     // P1-08 — idem: recibo por e-mail ao passageiro no fechamento.
     @Optional() private readonly reciboCorridaService?: ReciboCorridaService,
   ) {}
@@ -1086,7 +1095,13 @@ export class CorridasService {
   // (WebhooksService → iniciarDespachoSeAprovado). Pagamento recusado/saldo
   // insuficiente cancela a corrida recém-criada em vez de deixá-la solta,
   // nunca despachada, pra sempre.
-  async create(dto: CreateCorridaDto, requester?: RequestingUser & { sub?: string }): Promise<Corrida> {
+  async create(
+    dto: CreateCorridaDto,
+    requester?: RequestingUser & { sub?: string },
+    // RN-078 — só para o disparo interno de agendamento do app: a cotação já
+    // foi consumida no agendamento e a corrida herda o preço travado nele.
+    interno?: { cotacaoId: string | null; valorCotado: number | null },
+  ): Promise<Corrida> {
     // CAT-03 — nunca confiar em tenantId/passageiroId do corpo.
     //  • PASSENGER: cria só a PRÓPRIA corrida, no PRÓPRIO tenant (corpo ignorado).
     //  • TENANT_ADMIN/MANAGER (atendimento): trava no próprio tenant.
@@ -1126,13 +1141,18 @@ export class CorridasService {
       await this.tenantReadiness.assertPronto(tenantId, 'PASSAGEIRO');
     }
 
+    // P0-14 — o teto de paradas vale também para quem chama create() por
+    // dentro (Central de Atendimento, agendadas), sem passar pelo DTO HTTP.
+    assertParadasDentroDoLimite(dto.paradas);
+
     // CAT-03 — a categoria precisa existir, pertencer ao tenant da corrida e
     // estar ativa (soft-deleted é automaticamente excluído pelo @DeleteDateColumn).
+    let categoriaDaCorrida: ServiceCategory | null = null;
     if (dto.categoriaId) {
-      const categoria = await this.serviceCategoriesRepository.findOne({
+      categoriaDaCorrida = await this.serviceCategoriesRepository.findOne({
         where: { id: dto.categoriaId, tenantId, active: true },
       });
-      if (!categoria) {
+      if (!categoriaDaCorrida) {
         throw new BadRequestException(
           'Categoria de corrida inválida: não existe, não pertence a esta operação ou está inativa.',
         );
@@ -1162,8 +1182,12 @@ export class CorridasService {
     // uma restrição de propósito. Checado ANTES de reservar pagamento.
     const origem = geoPonto(dto.origemLat, dto.origemLng);
     const destino = geoPonto(dto.destinoLat, dto.destinoLng);
+    // RN-043 / P0-13 — mesma checagem de cobertura da estimativa (a cotação
+    // já barrou; aqui cobre painel/atendimento/agendadas, que não cotam).
+    await this.geofenceRulesService.assertCobertura(tenantId as string, origem);
     await this.geofenceRulesService.assertPermitido(tenantId as string, dto.categoriaId ?? null, origem, 'permitirEmbarque');
     await this.geofenceRulesService.assertPermitido(tenantId as string, dto.categoriaId ?? null, destino, 'permitirDesembarque');
+    await this.assertDestinoDaCategoria(tenantId as string, categoriaDaCorrida, destino);
 
     // Cupom (fecha o ciclo funcional — auditoria de certificação 100%
     // produção): validado contra o TENANT/CATEGORIA da própria corrida,
@@ -1188,6 +1212,16 @@ export class CorridasService {
       cupomId = validacao.cupom.id;
     }
 
+    // RN-041 / P0-12 — cotação travada: o passageiro confirma o preço que viu.
+    // Conferida aqui (dona, validade, pontos/categoria/serviços/cupom) e
+    // consumida dentro da transação abaixo.
+    const cotacao = this.cotacoes
+      ? await this.cotacoes.resolverParaCriacao({
+        quoteId: dto.quoteId, exigida: requester?.role === Role.PASSENGER,
+        tenantId: tenantId as string, passageiroId: passageiroId ?? null, entrada: dto,
+      })
+      : null;
+
     // Missão Enterprise Gold (Serviços Personalizados, achado C2 — Regras
     // Operacionais) — solicitarObservacao/solicitarUpload deixam de ser só
     // um toggle salvo em JSONB sem efeito: quando algum serviço anexado
@@ -1209,7 +1243,11 @@ export class CorridasService {
     }
     const precisaConfirmacaoMotorista = servicosAnexados.some((s) => servicoExigeConfirmacaoMotorista(s));
     const precisaConfirmacaoPassageiro = servicosAnexados.some((s) => servicoExigeConfirmacaoPassageiro(s));
-    const precisaAprovacaoOperacional = servicosAnexados.some((s) => servicoExigeAprovacaoOperacional(s));
+    // COMP-F2-02 — categoria com "Exigir Aprovação Manual" (painel) entra no
+    // mesmo fluxo de aprovação operacional dos serviços: não é despachada até
+    // a operação aprovar. Antes a flag era salva e nunca lida.
+    const precisaAprovacaoOperacional = servicosAnexados.some((s) => servicoExigeAprovacaoOperacional(s))
+      || !!categoriaDaCorrida?.requiresManualApproval;
 
     // Missão Enterprise Gold Final (achado M) — `dto.anexos` chega do app como
     // data: URL (foto tirada/selecionada na hora, mesmo padrão já usado em
@@ -1272,8 +1310,12 @@ export class CorridasService {
         confirmacaoMotoristaPendente: precisaConfirmacaoMotorista,
         confirmacaoPassageiroPendente: precisaConfirmacaoPassageiro,
         aprovacaoOperacionalStatus: precisaAprovacaoOperacional ? 'PENDENTE' : 'NAO_REQUERIDA',
+        cotacaoId: cotacao?.id ?? (requester ? null : interno?.cotacaoId ?? null),
+        valorCotado: cotacao ? Number(cotacao.total) : (requester ? null : interno?.valorCotado ?? null),
       });
-      return manager.getRepository(Corrida).save(corrida);
+      const salva = await manager.getRepository(Corrida).save(corrida);
+      if (cotacao && this.cotacoes) await this.cotacoes.consumir(manager, cotacao.id, salva.id);
+      return salva;
     });
 
     // GATE FINAL (Zero Ressalvas) — avisarPassageiro produz efeito real assim
@@ -1373,6 +1415,8 @@ export class CorridasService {
   // reportada pelo motorista) — ver capturarReservaCarteira/gap documentado
   // pra cartão.
   private async valorEstimadoParaCobranca(corrida: Corrida): Promise<number> {
+    // RN-041 — corrida nascida de cotação cobra o preço travado nela.
+    if (corrida.valorCotado != null) return Number(corrida.valorCotado);
     if (corrida.origemLat == null || corrida.origemLng == null || corrida.destinoLat == null || corrida.destinoLng == null) {
       throw new BadRequestException('Origem e destino com coordenadas são obrigatórios pra processar o pagamento desta corrida.');
     }
@@ -3170,10 +3214,10 @@ export class CorridasService {
   // Tela de Solicitar Corrida (app passageiro) — estimativa ANTES de criar a
   // corrida (BR-RIDE-024: recalculada a cada mudança de categoria/serviços).
   // Reaproveita a MESMA fórmula real de tarifa (calcularTarifaPorDistancia)
-  // — nunca um cálculo local/paralelo no app. Distância em linha reta
-  // (mesmo raciocínio/limite documentado acima), somando cada trecho quando
-  // há paradas intermediárias (origem→parada1→...→destino) — sem isso, uma
-  // corrida com paradas cotaria como se elas não existissem.
+  // — nunca um cálculo local/paralelo no app. RN-042 (Etapa 3): distância e
+  // tempo pela rota real passando pelas paradas (RotaEstimativaService →
+  // Google Routes), com o fallback documentado (linha reta × fator de rota)
+  // quando a rota real não está disponível — `fonteRota` na resposta diz qual.
   async estimarCorrida(params: {
     tenantId: string; origemLat: number; origemLng: number; destinoLat: number; destinoLng: number;
     paradas?: { lat: number; lng: number }[]; categoriaId?: string; serviceOptionIds?: string[];
@@ -3183,33 +3227,55 @@ export class CorridasService {
     // limiteUsoPorUsuario aqui — a validação AUTORITATIVA (que sempre tem o
     // passageiro) acontece de novo em create()/finalizar().
     cupomCodigo?: string; passageiroId?: string;
+    // RN-078 — cotação de agendamento: preço (inclusive a dinâmica) calculado
+    // para o horário agendado, e as regras do agendamento conferidas já aqui.
+    agendadoPara?: Date | null;
   }) {
+    assertParadasDentroDoLimite(params.paradas);
+    if (params.agendadoPara) await this.assertAgendavel(params.tenantId, params.categoriaId ?? null, params.agendadoPara);
     const pontos = [
       { lat: params.origemLat, lng: params.origemLng },
       ...(params.paradas ?? []),
       { lat: params.destinoLat, lng: params.destinoLng },
     ];
-    let distanciaKm = 0;
-    for (let i = 0; i < pontos.length - 1; i++) {
-      distanciaKm += haversineKm(pontos[i].lat, pontos[i].lng, pontos[i + 1].lat, pontos[i + 1].lng);
-    }
-    distanciaKm = +distanciaKm.toFixed(1);
-    const tempoMin = kmParaMinutos(distanciaKm);
+    const rota = this.rotaEstimativa
+      ? await this.rotaEstimativa.calcular(params.tenantId, pontos)
+      : estimativaLinhaReta(pontos);
+    const { distanciaKm, tempoMin, fonteRota, polyline } = rota;
 
     // CAT-03 — mesmo na estimativa: só aceita uma categoria que exista, seja
     // do tenant informado e esteja ativa; caso contrário estima sem categoria
     // (não vaza precificação de outra franquia via categoriaId forjado).
     let categoriaIdValida: string | null = null;
+    let categoriaValida: ServiceCategory | null = null;
     if (params.categoriaId) {
       const cat = await this.serviceCategoriesRepository.findOne({
         where: { id: params.categoriaId, tenantId: params.tenantId, active: true },
       });
       if (!cat) throw new BadRequestException('Categoria de corrida inválida para esta operação.');
       categoriaIdValida = cat.id;
+      categoriaValida = cat;
     }
 
+    // RN-043 / P0-13 — cobertura obrigatória JÁ na estimativa: antes só o
+    // create checava as cercas, e o passageiro via preço (e escolhia
+    // pagamento) para um embarque que a franquia não atende. Mesmas regras
+    // de embarque/desembarque das cercas do create, para nunca cotar o que o
+    // create recusaria.
+    const origemPt = geoPonto(params.origemLat, params.origemLng);
+    const cobertura = await this.geofenceRulesService.assertCobertura(params.tenantId, origemPt);
+    await this.geofenceRulesService.assertPermitido(params.tenantId, categoriaIdValida, origemPt, 'permitirEmbarque');
+    await this.geofenceRulesService.assertPermitido(params.tenantId, categoriaIdValida, geoPonto(params.destinoLat, params.destinoLng), 'permitirDesembarque');
+    await this.assertDestinoDaCategoria(params.tenantId, categoriaValida, geoPonto(params.destinoLat, params.destinoLng));
+
     const { categoria, servicosSolicitados, tarifaBase, totalServicos, taxasAdicionais, total, acrescimoPercentual, acrescimoFixo } =
-      await this.calcularTarifaPorDistancia(params.tenantId, distanciaKm, tempoMin, categoriaIdValida, params.serviceOptionIds);
+      // F2-05 — origem/destino entram no motor: sem eles a regra dinâmica
+      // GEOGRÁFICA (escopo por raio/cerca) nunca casava na estimativa e o
+      // passageiro via um preço menor que o do fechamento.
+      await this.calcularTarifaPorDistancia(params.tenantId, distanciaKm, tempoMin, categoriaIdValida, params.serviceOptionIds, params.agendadoPara ?? new Date(), {
+        origem: { lat: params.origemLat, lng: params.origemLng },
+        destino: { lat: params.destinoLat, lng: params.destinoLng },
+      });
 
     // Cupom — o desconto incide sobre a tarifa (tarifaBase+dinâmica+
     // serviços), nunca sobre taxasAdicionais (pedágio/espera são repasses,
@@ -3235,8 +3301,9 @@ export class CorridasService {
     // resposta pública da estimativa (baseFare/pricePerKm/taxas/flags internas/
     // deletedAt vazavam). O cálculo já vem pronto em tarifaBase/total; a tela
     // só precisa do rótulo da categoria — mesmo DTO enxuto de getOfertaPendente.
+    // RN-078 — `allowsScheduling` diz ao app se oferece "Agendar para depois".
     const categoriaResumo = categoria
-      ? { id: categoria.id, name: categoria.name, iconUrl: categoria.iconUrl ?? null }
+      ? { id: categoria.id, name: categoria.name, iconUrl: categoria.iconUrl ?? null, allowsScheduling: !!categoria.allowsScheduling }
       : null;
 
     return {
@@ -3244,7 +3311,67 @@ export class CorridasService {
       tarifaBase, totalServicos, taxasAdicionais, acrescimoPercentual, acrescimoFixo,
       total: totalComDesconto,
       descontoCupom, cupomMensagem,
+      // RN-042 — de onde vieram distância/tempo; a polyline (rota real, já
+      // com as paradas) é a MESMA rota usada no preço (COMP-F2-01).
+      fonteRota, polyline,
+      // RN-043 — 'DENTRO' ou 'NAO_CONFIGURADA' (fora = 422 acima).
+      cobertura,
     };
+  }
+
+  /**
+   * COMP-F2-02 — categoria sem "Permitir Corridas Intermunicipais" só leva até
+   * onde a franquia atende: com área de atendimento desenhada (RN-043), destino
+   * fora dela = 409 CATEGORIA_SO_URBANA (na estimativa e no create; no lote
+   * vira indisponibilidade só desta categoria). Sem área
+   * configurada não há como saber o limite — nada a validar (a resposta da
+   * estimativa já declara cobertura NAO_CONFIGURADA).
+   */
+  private async assertDestinoDaCategoria(tenantId: string, categoria: ServiceCategory | null, destino: { lat: number; lng: number } | null): Promise<void> {
+    if (!categoria || categoria.allowsIntercity || !destino) return;
+    if (await this.geofenceRulesService.cobertura(tenantId, destino) !== 'FORA') return;
+    throw new ConflictException({
+      code: 'CATEGORIA_SO_URBANA',
+      message: `A categoria "${categoria.name}" não faz corridas para fora da área atendida. Escolha um destino dentro da cidade ou outra categoria.`,
+    });
+  }
+
+  /**
+   * F2-07 — tempo de chegada do motorista mais próximo de cada categoria
+   * (lista de categorias do app). Prévia: falha na consulta nunca derruba a
+   * estimativa, só deixa o ETA vazio.
+   */
+  async etaMotoristaPorCategoria(tenantId: string, origem: { lat: number; lng: number }, categoriaIds: string[]): Promise<Map<string, EtaMotorista | null>> {
+    try {
+      const ocupados = await this.motoristasOcupados(tenantId);
+      const distancias = await this.dispatchService.motoristaMaisProximoPorCategoria({
+        tenantId, origemLat: origem.lat, origemLng: origem.lng, categoriaIds, ocupados,
+      });
+      return new Map(categoriaIds.map((id) => [id, etaChegadaMotorista(distancias.get(id))]));
+    } catch (err) {
+      this.logger.warn(`ETA por categoria indisponível (tenant ${tenantId}): ${(err as Error).message}`);
+      return new Map(categoriaIds.map((id) => [id, null]));
+    }
+  }
+
+  /**
+   * RN-078 — o passageiro só agenda categoria com `allowsScheduling`, dentro da
+   * antecedência mínima/máxima da franquia (CORRIDAS_CONFIG). Erros com
+   * `code`: CATEGORIA_OBRIGATORIA_AGENDAMENTO, CATEGORIA_NAO_AGENDAVEL,
+   * AGENDAMENTO_ANTECEDENCIA.
+   */
+  async assertAgendavel(tenantId: string, categoriaId: string | null, agendadoPara: Date, agora = new Date()): Promise<ServiceCategory> {
+    if (!categoriaId) {
+      throw new BadRequestException({ message: 'Escolha a categoria para agendar a corrida.', code: 'CATEGORIA_OBRIGATORIA_AGENDAMENTO' });
+    }
+    const categoria = await this.serviceCategoriesRepository.findOne({ where: { id: categoriaId, tenantId, active: true } });
+    if (!categoria) throw new BadRequestException('Categoria de corrida inválida para esta operação.');
+    if (!categoria.allowsScheduling) {
+      throw new BadRequestException({ message: `A categoria "${categoria.name}" não aceita agendamento.`, code: 'CATEGORIA_NAO_AGENDAVEL' });
+    }
+    const settings = await this.settingsService.findAll(tenantId);
+    assertAntecedencia(agendadoPara, agora, lerConfigAgendamento(settings[CORRIDAS_CONFIG_SETTINGS_KEY]));
+    return categoria;
   }
 
   // Split 2 — Card de Oferta de Corrida. Monta o RideOfferDto completo pro

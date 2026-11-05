@@ -3,8 +3,11 @@ import { Endpoints } from '@core/api/endpoints';
 import {
   RideServiceCategoryDto, CustomServiceOptionDto, PlaceSuggestionDto, PlaceDetailsDto,
   FavoritePlaceDto, RecentDestinationDto, RideEstimateDto, RideStopPoint, CouponValidationDto,
-  RidePaymentMethod, FavoritePlaceType, WalletBalanceDto,
+  RidePaymentMethod, FavoritePlaceType, WalletBalanceDto, RideBatchEstimateItemDto,
 } from '../types/rideRequest.types';
+
+/** F2-06 — tipos de categoria que a tela de corrida imediata oferece (`?serviceType=`). */
+export const TIPOS_SERVICO_CORRIDA = 'PASSENGER,MOTOTAXI';
 
 // Tela de Solicitar Corrida — cada método aqui bate 1:1 num endpoint real
 // (auditado antes de escrever qualquer coisa, ver plano da feature).
@@ -57,8 +60,12 @@ export const rideRequestService = {
   },
 
   // ─── Categorias / Serviços Adicionais ────────────────────────────────────
-  async getServiceCategories(tenantId: string): Promise<RideServiceCategoryDto[]> {
-    const { data } = await api.get(Endpoints.SERVICE_CATEGORIES, { params: { tenantId, activeOnly: true } });
+  // F2-06 — `soCorrida`: só os tipos que o fluxo de corrida imediata atende
+  // (categorias DELIVERY/SCHEDULED/CORPORATE da franquia não aparecem na tela
+  // de pedir corrida). O filtro do Histórico continua com todas.
+  async getServiceCategories(tenantId: string, opts: { soCorrida?: boolean } = {}): Promise<RideServiceCategoryDto[]> {
+    const params = { tenantId, activeOnly: true, ...(opts.soCorrida ? { serviceType: TIPOS_SERVICO_CORRIDA } : {}) };
+    const { data } = await api.get(Endpoints.SERVICE_CATEGORIES, { params });
     return data.data;
   },
 
@@ -88,8 +95,21 @@ export const rideRequestService = {
   async estimateRide(payload: {
     tenantId: string; origemLat: number; origemLng: number; destinoLat: number; destinoLng: number;
     paradas?: { lat: number; lng: number }[]; categoriaId?: string; serviceOptionIds?: string[];
+    cupomCodigo?: string;
+    // RN-078 — cotação para agendar: preço do horário escolhido (ISO 8601).
+    agendadoPara?: string;
   }): Promise<RideEstimateDto> {
     const { data } = await api.post(Endpoints.CORRIDA_ESTIMAR, payload);
+    return data.data;
+  },
+
+  // P2-08 — lista de categorias numa chamada só (antes: um /estimar por
+  // categoria). Cada linha traz a própria cotação ou o motivo da recusa.
+  async estimateRideBatch(payload: {
+    tenantId: string; origemLat: number; origemLng: number; destinoLat: number; destinoLng: number;
+    paradas?: { lat: number; lng: number }[]; categoriaIds: string[];
+  }): Promise<RideBatchEstimateItemDto[]> {
+    const { data } = await api.post(Endpoints.CORRIDA_ESTIMAR_LOTE, payload);
     return data.data;
   },
 
@@ -104,6 +124,8 @@ export const rideRequestService = {
   // outros métodos já voltam resolvidos (cartão aprovado/recusado direto na
   // resposta via erro; dinheiro/carteira não geram Payment nenhum).
   async createRide(payload: {
+    // RN-041 — cotação da estimativa (obrigatória para o passageiro).
+    quoteId?: string;
     tenantId: string; passageiroId: string;
     origemEndereco: string; origemLat?: number; origemLng?: number;
     destinoEndereco: string; destinoLat?: number; destinoLng?: number;

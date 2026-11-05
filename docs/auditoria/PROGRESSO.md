@@ -62,7 +62,7 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | B-04 | **D5 — proxy de voz real** inexistente | RN-061 (adapter real) | Dono escolher provedor | ⏸ |
 | B-05 | **D6 — pins reais** de certificate pinning (cadeia real de `api.techdriver.com.br` em produção) | P0-24 (parte pins) | Domínio de produção servindo TLS + `npm run pins:aplicar` | ⏸ |
 | B-06 | **D9 — PostGIS indisponível.** Imagem `postgres:16-alpine` em `docker-compose.yml:16`, `docker-compose.gate6.yml:42,118`, `docker-compose.replica.yml:36`, `docker-compose.backup-observability.yml:85`. Precisa: trocar para `postgis/postgis:16-3.5-alpine` (mesmo major 16 e mesma libc musl → o volume de dados existente continua compatível; validar antes com backup), conferir o provedor gerenciado de produção (`infra/`) quanto à extensão `postgis`, e migration `CREATE EXTENSION IF NOT EXISTS postgis` rodando com o papel migrator (exige privilégio de criar extensão). **Fallback sem trocar imagem:** `cube` + `earthdistance` (já disponíveis) com índice GIST em `ll_to_earth(lat,lng)` e `earth_box` + `earth_distance` — mesma semântica de `ST_DWithin` para raio em metros | P0-08 (parte PostGIS), item D9 | Troca de imagem aprovada pelo orquestrador (mudança de infra) — o agente-dispatch implementa atrás de interface e escolhe o fallback se a troca não for aprovada | ⏸ parcial — Etapa 4 (ffbd5e3): interface `BuscaProximidade` com PostGIS (`ST_DWithin` + GIST) e fallback `cube`+`earthdistance` (padrão, migration 1700000241000 com GIST em `ll_to_earth`); `DESPACHO_BUSCA_PROXIMIDADE=postgis` só depois da troca de imagem (não feita) |
-| B-07 | **Google Directions/Routes:** existe `GOOGLE_MAPS_API_KEY` (global e por tenant) em `settings` e `EXPO_PUBLIC_MAPS_API_KEY` no `mobile/.env`, mas não foi verificado se a API Directions/Routes está habilitada nessa chave (testar exige chamada paga) | P0-12, RN-042, P0-10, F5-02 (ETA) | Agente-precificacao testa uma rota; se a API não estiver habilitada, implementa com fallback documentado e marca ⏸ | ⬜ a verificar |
+| B-07 | **Google Directions/Routes:** existe `GOOGLE_MAPS_API_KEY` (global e por tenant) em `settings` e `EXPO_PUBLIC_MAPS_API_KEY` no `mobile/.env`, mas não foi verificado se a API Directions/Routes está habilitada nessa chave (testar exige chamada paga) | P0-12, RN-042, P0-10, F5-02 (ETA) | Agente-precificacao testa uma rota; se a API não estiver habilitada, implementa com fallback documentado e marca ⏸ | ✅ verificado em 2026-11-03 (Etapa 3): uma chamada a `routes.googleapis.com/directions/v2:computeRoutes` com a chave do projeto (`EXPO_PUBLIC_MAPS_API_KEY`) devolveu rota real (5,2 km / 733 s); a Directions legada também responde `OK`. A chave em `settings` (global/tenant) não pôde ser conferida no dia (Postgres local em recuperação) — se ela não tiver a Routes habilitada, a estimativa cai no fallback declarado em `fonteRota` |
 | B-08 | **Sem usuários PASSENGER/DRIVER no banco de dev** (só 2 MASTER_ADMIN e 1 TENANT_ADMIN). Os e2e de corrida precisam criar fixtures (tenant ATIVO, categoria, motorista ATIVO com veículo, passageiro) via API/banco | Etapas 2–7 e 9 (e2e) | Primeiro agente que precisar cria um helper de fixtures em `backend/test/e2e/helpers/` | ⬜ |
 
 ---
@@ -82,9 +82,9 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P0-09 | C | Fechamento atômico: trava FINALIZADA, valores e outbox na mesma transação (`svc:2004` × `svc:2221-2247`) | 6 | P0 | 6 | ⬜ | RN-063, F6-02 | | |
 | P0-10 | C | Valor final pelo trajeto real (tracking) em vez da estimativa (`RideLifecycleContainer.tsx:192-193`) | 6 | P0 | 6 | ⬜ | RN-042, F6-02, F6-03, T-05 | | |
 | P0-11 | C | Ajuste estimativa → final no gateway (pré-autorização/captura ou complemento/estorno parcial) (`pay:346-354`) | 3/6 | P0 | 6 | ⬜ (e2e ⏸ B-01) | RN-048, F3-07, F6-04 | | |
-| P0-12 | C | Cotação com `quote_id`, TTL e preço travado + rota real (Directions) no preço (`svc:2939-2944`, `svc:63-64`, `svc:2989-2994`) | 2 | P0 | 3 | ⬜ (B-07) | RN-041, RN-042, F2-01, F2-09, F3-01 | | |
-| P0-13 | C | Cobertura obrigatória já na estimativa + estado "fora da área" no app | 2 | P0 | 3 | ⬜ | RN-043, F2-10, F2-11 | | |
-| P0-14 | C | Contrato de paradas (`address` × `endereco`) + máximo de 3 paradas validado no backend + paradas na polyline | 1 | P0 | 3 | ⬜ | F1-01, DOC-23 | | |
+| P0-12 | C | Cotação com `quote_id`, TTL e preço travado + rota real (Directions) no preço (`svc:2939-2944`, `svc:63-64`, `svc:2989-2994`) | 2 | P0 | 3 | ✅ | RN-041, RN-042, F2-01, F2-09, F3-01 | 3a322bc | backend/src/corridas/cotacao/cotacao.service.spec.ts › CotacaoService (RN-041) (9); cotacao.controller.spec.ts › POST /corridas/estimar (4); rota-estimativa.service.spec.ts › RN-042 (5); tracking/maps.service.spec.ts › computeRoute (4); corridas.service.spec.ts › create — cotação travada (6); mobile/src/modules/passenger/rides/rideQuote.test.ts › RN-041 (6) |
+| P0-13 | C | Cobertura obrigatória já na estimativa + estado "fora da área" no app | 2 | P0 | 3 | ✅ | RN-043, F2-10, F2-11 | c1c4911 | backend/src/geofences/geofence-cobertura.spec.ts › RN-043 (5); corridas.service.spec.ts › estimarCorrida — cobertura obrigatória (4); mobile/src/modules/passenger/rides/estimateError.test.ts › P0-13 (4) |
+| P0-14 | C | Contrato de paradas (`address` × `endereco`) + máximo de 3 paradas validado no backend + paradas na polyline | 1 | P0 | 3 | ✅ | F1-01, DOC-23 | fc326ff | backend/src/corridas/dto/paradas-contrato.spec.ts › P0-14 (5); mobile/src/modules/passenger/rides/rideRoute.test.ts › P0-14 (6) |
 | P0-15 | C | Tratar `mfaRequired`, `mfaSetupRequired` e `passwordChangeRequired` no login do app (hoje grava `undefined` como token) | 0 | P0 | 1 | ✅ | F0-01, TELA-01, TELA-02 | f32e7b9 | mobile/src/core/auth/auth.service.test.ts › P0-15 — etapas do login (8) |
 | P0-16 | C | Bloqueio do app por status do motorista + estado online vindo do servidor (`app.store.ts:50`, `HomeScreen.tsx:590-595`) | 0/4 | P0 | 1 | ✅ | RN-037, F0-05, F4-07, TELA-05 | f33531f | backend/src/motoristas/motoristas.service.spec.ts › P0-16 (saída forçada do ar, getAccountStatus); mobile/src/modules/driver/account-status/driverAccountStatus.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › motorista não ATIVO não fica online |
 | P0-17 | C | GPS e alerta de oferta em segundo plano (TaskManager, foreground service, `ACCESS_BACKGROUND_LOCATION`, full-screen intent, som em loop) | 0/4 | P0 | 5 | ⬜ | RN-072, F0-09, F4-08, T-10, TELA-07 | | |
@@ -114,8 +114,8 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P1-12 | A | CNH no autocadastro; OTP de telefone; termos versionados; remover tenant padrão no cadastro | 0 | P1 | 1 | ✅ (OTP WhatsApp pronto; entrega real ⏸ B-03) | RN-038, RN-039, RN-040, F0-06 | — | filhos |
 | P1-13 | A | Prontidão do tenant (RN-036); corrida imediata verifica `tenant.status`; tela "serviço indisponível" | 0 | P1 | 1 | ✅ | RN-036, F0-08, TELA-09, TELA-10 | — | filhos |
 | P1-14 | A | Push de aprovação, documentos e saque; job de vencimento; reenvio reabre a análise | 8 | P1 | 7 | ✅ | RN-071, PUSH-05, PUSH-06, PUSH-07 | 2aeb1c0, d3c0dc4, 8474266, aec2440 | filhos RN-071, PUSH-05, PUSH-06, PUSH-07 ✅ |
-| P1-15 | A | Pin de embarque arrastável; agendamento pelo passageiro; ETA real por categoria | 1/2 | P1 | 3 | ⬜ | TELA-12, RN-078, F2-07 | | |
-| P1-16 | A | Dinâmica geográfica na estimativa; filtro `serviceType`; erros de estimativa visíveis | 2 | P1 | 3 | ⬜ | F2-05, F2-06, F2-08 | | |
+| P1-15 | A | Pin de embarque arrastável; agendamento pelo passageiro; ETA real por categoria | 1/2 | P1 | 3 | ✅ | TELA-12, RN-078, F2-07 | ↪ filhos | ↪ TELA-12, RN-078, F2-07 |
+| P1-16 | A | Dinâmica geográfica na estimativa; filtro `serviceType`; erros de estimativa visíveis | 2 | P1 | 3 | ✅ | F2-05, F2-06, F2-08 | ↪ filhos | ↪ F2-05, F2-06, F2-08 |
 | P1-17 | A | Modo offline (NetInfo, fila para chegar/iniciar/finalizar; 409 de finalizar tratado como sucesso) | T | P1 | 5 | ⬜ | T-03, F6-01 | | |
 
 ## P2 — evolução (9 linhas do plano)
@@ -126,10 +126,10 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P2-02 | D | Alteração de destino com novo preço | 5 | P2 | 5 | ⬜ | ↪ RN-062 | | |
 | P2-03 | C | Compartilhar viagem (link público com token, sem PII além do necessário, expira no fim da corrida) | 5 | P2 | 5 | ⬜ | F5-16, TELA-29 | | |
 | P2-04 | A | Gorjeta e tags de avaliação; fonte única da nota do passageiro | 7 | P2 | 7 | ⏸ | RN-067, F7-03, F7-05 | 108f971, 5dd6b64, 4bd824a | filhos F7-03 ✅, F7-05 ✅, RN-067 ⏸ (Pix/cartão da gorjeta) |
-| P2-05 | A | Capacidade, pet e bagagem na categoria; `includedDistanceKm`/`includedTimeMinutes`; dinâmica por demanda | 2 | P2 | 3 | ⬜ | RN-077, F2-03, F2-12 | | |
+| P2-05 | A | Capacidade, pet e bagagem na categoria; `includedDistanceKm`/`includedTimeMinutes`; dinâmica por demanda | 2 | P2 | 3 | ✅ | RN-077, F2-03, F2-12 | ↪ filhos | ↪ RN-077, F2-03, F2-12 |
 | P2-06 | D | Alternância de perfil passageiro ↔ motorista | 0 | P2 | 1 | ✅ (↪ RN-075) | ↪ RN-075 | 0999ebd | ↪ |
 | P2-07 | A | Taxa de aceitação e desempenho no app; fotos do veículo; detecção de cidade por GPS | 8/0 | P2 | 7/1 | ✅ | RN-074, TELA-40, COMP-F0-01 | ff2e236, daa0466, 868ca85 | filhos RN-074, TELA-40, COMP-F0-01 ✅ |
-| P2-08 | C | Endpoint de estimativa em lote (substitui N chamadas a `/estimar`); esconder campos de preço em `GET /service-categories` para papéis de app | 2 | P2 | 3 | ⬜ | F2-06 | | |
+| P2-08 | C | Endpoint de estimativa em lote (substitui N chamadas a `/estimar`); esconder campos de preço em `GET /service-categories` para papéis de app | 2 | P2 | 3 | ✅ | F2-06 | 49bca19 | backend/src/corridas/cotacao/cotacao.controller.spec.ts › POST /corridas/estimar/lote (4); service-categories.controller.spec.ts › P2-08 — papéis do app não recebem a fórmula de preço (3); mobile/src/modules/passenger/rides/categoryEstimates.test.ts › P2-08 (2) |
 | P2-09 | A | Restringir a chave do Maps; revisar `allowBackup`; categorias de suporte com escopo de tenant | T | P2 | 1 | ✅ código / ⏸ console Google (T-07) | T-07, T-01 | — | filhos |
 
 ## Regras de negócio novas RN-036..RN-078 (43)
@@ -143,10 +143,10 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | RN-038 | C | OTP de telefone obrigatório no cadastro — **WhatsApp por padrão** (D4 revisada), SMS opcional; telefone único por tenant; `SmsProvider` + adapter de log em dev | 0 | P1 | 1 | ✅ (entrega real ⏸ B-03: sem instância WhatsApp conectada) | P1-12, F0-02, TELA-03, TELA-04 | 17a40fc, 5fbe2f7, a234d27, 56ec338 | backend/src/phone-verification/phone-verification.service.spec.ts › D4 revisada sem integração 503 / falha do provedor descarta o código; backend/src/phone-verification/canal/otp-canal.spec.ts (Evolution/Z-API/Meta, escopo franquia→Matriz, código fora do log); mobile/src/modules/shared/phone-otp/phoneOtp.test.ts › canal WhatsApp; backend/test/e2e/etapa1-acesso.e2e-spec.ts › 503 OTP_CHANNEL_NOT_CONFIGURED |
 | RN-039 | C | CNH obrigatória no autocadastro (número, categoria, validade) — hoje `assertDriverEligibility` exige e o cadastro não coleta | 0 | P1 | 1 | ✅ | P1-12, F0-04 | 5b94429 | backend/src/driver-registration/driver-registration.service.spec.ts › RN-039 (4); mobile/src/modules/driver-registration/validations/cnh.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › CNH vencida / CNH gravada |
 | RN-040 | C | Termos versionados servidos pelo backend; novo aceite a cada versão; consentimento LGPD em todos os cadastros | 0 | P1 | 1 | ✅ | P0-23, F0-10, TELA-08 | 7fdca06 | backend/src/legal-terms/legal-terms.service.spec.ts (12); mobile/src/modules/shared/legal-terms/legalTerms.service.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › termos versionados / reaceite |
-| RN-041 | D | Cotação travada `quote_id` (2–5 min), consumida no create, rejeita expirada ou de outro passageiro | 2 | P0 | 3 | ⬜ | ↪ P0-12 | | |
-| RN-042 | A | Distância e tempo por rota real na estimativa e no fechamento, com fallback documentado | 2/6 | P0 | 3/6 | ⬜ | P0-12 (estimativa), P0-10 (fechamento) | | |
-| RN-043 | D | Cobertura obrigatória validada já na estimativa | 2 | P0 | 3 | ⬜ | ↪ P0-13 | | |
-| RN-044 | C | Precedência de tarifa categoria × PricingRule (`category-pricing.engine.ts:100,108-110`); franquia de km/min incluída; multiplicador da cerca (`Geofence.multiplicadorTarifa`) | 2 | P1 | 3 | ⬜ | F2-03, F2-04, F2-05 | | |
+| RN-041 | D | Cotação travada `quote_id` (2–5 min), consumida no create, rejeita expirada ou de outro passageiro | 2 | P0 | 3 | ✅ | ↪ P0-12 | ↪ | ↪ |
+| RN-042 | A | Distância e tempo por rota real na estimativa e no fechamento, com fallback documentado | 2/6 | P0 | 3/6 | 🔄 estimativa ✅ (P0-12); fechamento ⬜ (P0-10, Etapa 6) | P0-12 (estimativa), P0-10 (fechamento) | | |
+| RN-043 | D | Cobertura obrigatória validada já na estimativa | 2 | P0 | 3 | ✅ | ↪ P0-13 | ↪ | ↪ |
+| RN-044 | C | Precedência de tarifa categoria × PricingRule (`category-pricing.engine.ts:100,108-110`); franquia de km/min incluída; multiplicador da cerca (`Geofence.multiplicadorTarifa`) | 2 | P1 | 3 | ✅ | F2-03, F2-04, F2-05 | 74eec3e | backend/src/pricing-engine/category-pricing.engine.spec.ts › RN-044 (6); backend/src/geofences/geofence-multiplicador.spec.ts › RN-044 (5); corridas.service.spec.ts (mock do motor alinhado à nova precedência) |
 | RN-045 | C | Métodos de pagamento por franquia (`enabledPaymentMethods`) e `aceitaDinheiro` validados no create | 3 | P1 | 2 | ⬜ | P1-10, F3-03, COMP-F3-02 | | |
 | RN-046 | D | Pix com expiração no servidor, job e devolução automática | 3 | P0 | 2 | ⬜ | ↪ P0-07 | | |
 | RN-047 | C | Classificação de erro do gateway: recusa definitiva → RECUSADO (P0-04); erro incerto → conciliação, **sem failover** | 3 | P1 | 2 | ⬜ (e2e ⏸ B-01) | P0-04, P1-11 | | |
@@ -179,8 +179,8 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | RN-074 | C | Taxa de aceitação do motorista: fórmula definida, endpoint e card no app | 8 | P2 | 7 | ✅ | P2-07, F8-05, TELA-39 | daa0466 | backend/src/corridas/corridas.service.spec.ts › RN-074 — desempenho do motorista (getDesempenhoComoMotorista); mobile/src/modules/driver/performance/performance.service.test.ts › RN-074 |
 | RN-075 | C | Alternância de perfil: mesma conta com dois papéis (D8) + troca de contexto | 0 | P2 | 1 | ✅ | D8, P2-06, F0-03, TELA-11 | 0999ebd | backend/src/auth/perfis.service.spec.ts (6); backend/src/driver-registration/driver-registration.service.spec.ts › RN-075 (3); mobile/src/modules/shared/profiles/profiles.service.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › RN-075 troca de perfil |
 | RN-076 | C | Avaliação pendente: pulável com lembrete na próxima abertura (D7); motorista pode avaliar depois | 7 | P1 | 7 | ✅ | D7, F7-06, TELA-37 | 343e566 | backend/src/ratings/ratings.service.spec.ts › RN-076 / D7 — avaliações pendentes (3); mobile/src/modules/shared/ratings/pendingRatings.test.ts (3) |
-| RN-077 | C | Atributos da categoria (capacidade, pet, bagagem) + filtro `serviceType` no fluxo de corrida | 2 | P2 | 3 | ⬜ | P2-05, F2-06, F2-12, TELA-15 | | |
-| RN-078 | C | Agendamento: antecedência mín./máx., `allowsScheduling`, preço travado, PASSENGER liberado em `corridas-agendadas.controller.ts` | 1 | P1 | 3 | ⬜ | P1-15, F1-03, F1-04, TELA-13, TELA-14 | | |
+| RN-077 | C | Atributos da categoria (capacidade, pet, bagagem) + filtro `serviceType` no fluxo de corrida | 2 | P2 | 3 | ✅ | P2-05, F2-06, F2-12, TELA-15 | 57d376d | backend/src/service-categories/dto/create-service-category.dto.spec.ts › RN-077 (2); service-categories.controller.spec.ts › RN-077 (1); mobile/src/modules/passenger/rides/categoryAttributes.test.ts › RN-077 (2) |
+| RN-078 | C | Agendamento: antecedência mín./máx., `allowsScheduling`, preço travado, PASSENGER liberado em `corridas-agendadas.controller.ts` | 1 | P1 | 3 | ✅ | P1-15, F1-03, F1-04, TELA-13, TELA-14 | 4803a46, 66c6e44 | backend/src/corridas/agendamento-regras.spec.ts › RN-078 (4); corridas.service.spec.ts › estimarCorrida — agendamento (RN-078); corridas-agendadas.service.spec.ts › RN-078; corridas-agendadas.controller.spec.ts › RN-078; mobile/src/modules/passenger/scheduling/agendamento.test.ts › RN-078 (6) |
 
 ## Telas faltantes (40 rotas)
 
@@ -197,10 +197,10 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | TELA-09 | C | `SERVICE_UNAVAILABLE` (franquia indisponível) | Passageiro | P1 | 1 | ✅ | P1-13, F0-08 | c849a02 | mobile/src/modules/shared/service-unavailable/serviceAvailability.test.ts |
 | TELA-10 | C | `CHANGE_CITY` | Passageiro | P1 | 1 | ✅ | P1-13, F0-08 | c849a02 | mobile/src/modules/shared/service-unavailable/serviceAvailability.test.ts; mobile/src/modules/onboarding/location/cityByGps.test.ts |
 | TELA-11 | D | `SWITCH_PROFILE` | Ambos | P2 | 1 | ✅ (↪ RN-075) | ↪ RN-075 | 0999ebd | ↪ |
-| TELA-12 | C | `PASSENGER_PICKUP_ADJUST` (pin arrastável + reverse geocode) | Passageiro | P1 | 3 | ⬜ | P1-15, F1-02 | | |
-| TELA-13 | D | `PASSENGER_SCHEDULE_RIDE` | Passageiro | P1 | 3 | ⬜ | ↪ RN-078 | | |
-| TELA-14 | D | `PASSENGER_SCHEDULED_RIDES` | Passageiro | P1 | 3 | ⬜ | ↪ RN-078 | | |
-| TELA-15 | D | `PASSENGER_CATEGORY_DETAIL` | Passageiro | P2 | 3 | ⬜ | ↪ RN-077 | | |
+| TELA-12 | C | `PASSENGER_PICKUP_ADJUST` (pin arrastável + reverse geocode) | Passageiro | P1 | 3 | ✅ | P1-15, F1-02 | 8ca5bb3 | mobile/src/modules/passenger/rides/pickupAdjust.test.ts › TELA-12 (4) |
+| TELA-13 | D | `PASSENGER_SCHEDULE_RIDE` | Passageiro | P1 | 3 | ✅ | ↪ RN-078 | ↪ | ↪ |
+| TELA-14 | D | `PASSENGER_SCHEDULED_RIDES` | Passageiro | P1 | 3 | ✅ | ↪ RN-078 | ↪ | ↪ |
+| TELA-15 | D | `PASSENGER_CATEGORY_DETAIL` | Passageiro | P2 | 3 | ✅ | ↪ RN-077 | ↪ | ↪ |
 | TELA-16 | C | `PASSENGER_SELECT_CARD` (escolher qual cartão) | Passageiro | P1 | 2 | ⬜ | P1-10, F3-02 | | |
 | TELA-17 | D | `PASSENGER_ADD_CARD_SECURE` | Passageiro | P0 | 2 | ⬜ | ↪ P0-01 | | |
 | TELA-18 | D | `PASSENGER_PIX_PAYMENT` (contagem do servidor e retomada) | Passageiro | P0 | 2 | ⬜ | ↪ P0-07 | | |
@@ -351,33 +351,33 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 
 | ID | Tipo | Etapa (status auditoria) — o que falta | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
-| F1-01 | D | Paradas intermediárias (🟡 quebrado) | P0 | 3 | ⬜ | ↪ P0-14 | | |
-| F1-02 | D | Ajuste do embarque, pin arrastável (❌) | P1 | 3 | ⬜ | ↪ TELA-12 | | |
-| F1-03 | D | Agendamento, app (❌) | P1 | 3 | ⬜ | ↪ RN-078 | | |
-| F1-04 | D | Agendamento, backend (🟡): liberar PASSENGER, `allowsScheduling`, antecedência | P1 | 3 | ⬜ | ↪ RN-078 | | |
+| F1-01 | D | Paradas intermediárias (🟡 quebrado) | P0 | 3 | ✅ | ↪ P0-14 | ↪ | ↪ |
+| F1-02 | D | Ajuste do embarque, pin arrastável (❌) | P1 | 3 | ✅ | ↪ TELA-12 | ↪ | ↪ |
+| F1-03 | D | Agendamento, app (❌) | P1 | 3 | ✅ | ↪ RN-078 | ↪ | ↪ |
+| F1-04 | D | Agendamento, backend (🟡): liberar PASSENGER, `allowsScheduling`, antecedência | P1 | 3 | ✅ | ↪ RN-078 | ↪ | ↪ |
 
 ### Fase 2 — Cálculo e cotação (8 🟡 + 3 ❌)
 
 | ID | Tipo | Etapa (status auditoria) — o que falta | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
-| F2-01 | D | Rota usada no preço (🟡): haversine a 30 km/h → `MapsService.getRoute` | P0 | 3 | ⬜ | ↪ P0-12 | | |
-| F2-02 | D | Bandeirada/km/min/mínimo (🟡): `includedDistanceKm`/`includedTimeMinutes` ignorados | P2 | 3 | ⬜ | ↪ F2-12 | | |
-| F2-03 | D | Tarifa por categoria (🟡): uma `PricingRule` ativa iguala todas as categorias | P1 | 3 | ⬜ | ↪ RN-044 | | |
-| F2-04 | D | Tarifa dinâmica (🟡) — parte multiplicador da cerca | P1 | 3 | ⬜ | ↪ RN-044 | | |
-| F2-05 | C | Tarifa dinâmica (🟡): regra geográfica fora da estimativa (`svc:2959`) | P1 | 3 | ⬜ | P1-16 | | |
-| F2-06 | C | Tela de categorias (🟡): não filtra `serviceType` (DELIVERY/SCHEDULED aparecem) | P1 | 3 | ⬜ | P1-16, RN-077, P2-08 | | |
-| F2-07 | C | ETA por categoria (🟡): mostra duração da viagem, não chegada do motorista | P1 | 3 | ⬜ | P1-15, B-07 | | |
-| F2-08 | C | Nenhuma categoria disponível (🟡): erro de estimativa ignorado (`RideRequestScreen.tsx:277,320`) | P1 | 3 | ⬜ | P1-16 | | |
-| F2-09 | D | Cotação com ID e validade (❌) | P0 | 3 | ⬜ | ↪ P0-12 | | |
-| F2-10 | D | Fora da cobertura, backend (🟡) | P0 | 3 | ⬜ | ↪ P0-13 | | |
-| F2-11 | D | Fora da cobertura, app (❌) | P0 | 3 | ⬜ | ↪ P0-13 | | |
-| F2-12 | C | Capacidade, pet e bagagem (❌) + franquia de km/min incluída + dinâmica por demanda | P2 | 3 | ⬜ | RN-077, P2-05, DOC-02 | | |
+| F2-01 | D | Rota usada no preço (🟡): haversine a 30 km/h → `MapsService.getRoute` | P0 | 3 | ✅ | ↪ P0-12 | ↪ | ↪ |
+| F2-02 | D | Bandeirada/km/min/mínimo (🟡): `includedDistanceKm`/`includedTimeMinutes` ignorados | P2 | 3 | ✅ (franquia de km/min no motor, junto com RN-044) | ↪ F2-12 | ↪ RN-044 | ↪ RN-044 |
+| F2-03 | D | Tarifa por categoria (🟡): uma `PricingRule` ativa iguala todas as categorias | P1 | 3 | ✅ | ↪ RN-044 | ↪ | ↪ |
+| F2-04 | D | Tarifa dinâmica (🟡) — parte multiplicador da cerca | P1 | 3 | ✅ | ↪ RN-044 | ↪ | ↪ |
+| F2-05 | C | Tarifa dinâmica (🟡): regra geográfica fora da estimativa (`svc:2959`) | P1 | 3 | ✅ | P1-16 | 06d4aec | backend/src/corridas/corridas.service.spec.ts › estimarCorrida — dinâmica geográfica (F2-05) (1) |
+| F2-06 | C | Tela de categorias (🟡): não filtra `serviceType` (DELIVERY/SCHEDULED aparecem) | P1 | 3 | ✅ | P1-16, RN-077, P2-08 | a1bdcf2 | backend/src/service-categories/service-categories.controller.spec.ts › F2-06 — filtro serviceType do fluxo de corrida (2) |
+| F2-07 | C | ETA por categoria (🟡): mostra duração da viagem, não chegada do motorista | P1 | 3 | ✅ | P1-15, B-07 | a223eee | backend/src/dispatch/dispatch.service.spec.ts › motoristaMaisProximoPorCategoria (F2-07) (3); corridas/cotacao/cotacao.controller.spec.ts › F2-07 (2); corridas/cotacao/rota-estimativa.service.spec.ts › etaChegadaMotorista (F2-07) (2); mobile/src/modules/passenger/rides/categoryEstimates.test.ts › F2-07 (1) |
+| F2-08 | C | Nenhuma categoria disponível (🟡): erro de estimativa ignorado (`RideRequestScreen.tsx:277,320`) | P1 | 3 | ✅ | P1-16 | efa1bfd | mobile/src/modules/passenger/rides/categoryEstimates.test.ts › F2-08 — erro de estimativa por categoria visível (1); estimateError.test.ts › P0-13 (4) (parte :277) |
+| F2-09 | D | Cotação com ID e validade (❌) | P0 | 3 | ✅ | ↪ P0-12 | ↪ | ↪ |
+| F2-10 | D | Fora da cobertura, backend (🟡) | P0 | 3 | ✅ | ↪ P0-13 | ↪ | ↪ |
+| F2-11 | D | Fora da cobertura, app (❌) | P0 | 3 | ✅ | ↪ P0-13 | ↪ | ↪ |
+| F2-12 | C | Capacidade, pet e bagagem (❌) + franquia de km/min incluída + dinâmica por demanda | P2 | 3 | ✅ | RN-077, P2-05, DOC-02 | 3fd1b78 (demanda); capacidade/pet/bagagem ↪ RN-077; franquia km/min ↪ RN-044 | backend/src/dynamic-fares/dynamic-fares.service.spec.ts › F2-12 dinâmica por demanda (5) |
 
 ### Fase 3 — Aceite e pagamento (11 🟡 + 6 ❌)
 
 | ID | Tipo | Etapa (status auditoria) — o que falta | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
-| F3-01 | C | Confirmar categoria e valor (🟡): total com cupom calculado no app → usar o total do servidor/quote | P1 | 3 | ⬜ | P0-12 | | |
+| F3-01 | C | Confirmar categoria e valor (🟡): total com cupom calculado no app → usar o total do servidor/quote | P1 | 3 | ✅ | P0-12 | 1b9a0f8 | mobile/src/modules/passenger/rides/rideQuote.test.ts › F3-01 — total com cupom vem do servidor (3) |
 | F3-02 | C | Seleção da forma de pagamento (🟡): cartão habilitado sem cartão; escolher qual cartão; cobrança usa sempre o principal (`pay:256`) | P1 | 2 | ⬜ | P1-10, TELA-16 | | |
 | F3-03 | D | Métodos configurados por franquia (❌) | P1 | 2 | ⬜ | ↪ RN-045 | | |
 | F3-04 | C | Cadastro/gestão de cartões, interface (🟡): listar, excluir e definir principal sobre o cartão salvo pelo provider resolvido (CAP-03) | P0 | 2 | ⬜ | P0-01 | | |
@@ -497,11 +497,11 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | COMP-F0-01 | C | Detecção de cidade por GPS no onboarding (PRD) | P2 | 1 | ✅ | P2-07, DOC-14 | ff2e236 | mobile/src/modules/onboarding/location/cityByGps.test.ts (6) |
 | COMP-F0-02 | C | Passageiro nasce ATIVO sem verificação (resolver junto com OTP) | P1 | 1 | ✅ | RN-038 | 17a40fc | backend/src/passenger-registration/passenger-registration.service.spec.ts › RN-038 (2) |
 | COMP-F0-03 | D | Tela explicativa antes do pedido de notificações | P1 | 1 | ✅ (↪ TELA-06) | ↪ TELA-06 | 7d9ede8 | ↪ |
-| COMP-F1-01 | C | `showsUserLocation={false}` (`HomeMap.tsx:300`) | P2 | 3 | ⬜ | — | | |
-| COMP-F1-02 | C | Atalhos Casa/Trabalho na Home | P2 | 3 | ⬜ | — | | |
-| COMP-F1-03 | C | Places Autocomplete restrito à área da franquia | P2 | 3 | ⬜ | P0-13 | | |
-| COMP-F2-01 | C | Distância exibida e polyline de fontes diferentes | P1 | 3 | ⬜ | P0-12 | | |
-| COMP-F2-02 | C | `requiresManualApproval`/`allowsIntercity` não aplicados na validação da categoria | P2 | 3 | ⬜ | — | | |
+| COMP-F1-01 | C | `showsUserLocation={false}` (`HomeMap.tsx:300`) | P2 | 3 | ✅ | — | 76bb5df | mobile/src/modules/passenger/home/userLocation.test.ts › COMP-F1-01 (2) |
+| COMP-F1-02 | C | Atalhos Casa/Trabalho na Home | P2 | 3 | ✅ | — | 688fe35 | mobile/src/modules/passenger/home/homeShortcuts.test.ts › COMP-F1-02 (2) |
+| COMP-F1-03 | C | Places Autocomplete restrito à área da franquia | P2 | 3 | ✅ | P0-13 | 4911e24 | backend/src/tracking/maps.service.spec.ts › placesAutocomplete — COMP-F1-03 (2); common/geo/geo.util.spec.ts › retanguloDasCercas (COMP-F1-03) (3) |
+| COMP-F2-01 | C | Distância exibida e polyline de fontes diferentes | P1 | 3 | ✅ | P0-12 | 86f7fdc | mobile/src/modules/passenger/rides/rideRoute.test.ts › COMP-F2-01 — linha do mapa e distância da mesma fonte (2) |
+| COMP-F2-02 | C | `requiresManualApproval`/`allowsIntercity` não aplicados na validação da categoria | P2 | 3 | ✅ | — | f0a17c7 | backend/src/corridas/corridas.service.spec.ts › COMP-F2-02 (4) |
 | COMP-F3-01 | D | Pix em dry-run gera QR quebrado | P0 | 2 | ⬜ | ↪ P0-02 | | |
 | COMP-F3-02 | D | Dinheiro não valida `aceitaDinheiro` | P1 | 2 | ⬜ | ↪ RN-045 | | |
 | COMP-F3-03 | C | Carteira inexistente gera erro engolido na reserva | P1 | 2 | ⬜ | — | | |
@@ -540,7 +540,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | DOC-20 | C | Premissa "RN-001 (modelo de cobrança)" inexistente no doc; código cita RN-MON-001/002 | P2 | 8 | ⬜ | DOC-01 | | |
 | DOC-21 | C | D9: documentar arquitetura oficial (TypeORM + `tenant_id` + RLS, dispatch PostGIS/fallback) em `doc/` e corrigir menções a Prisma / schema-per-tenant / Redis SETNX / raio 5→10→15 | P1 | 8 | ⬜ | D9, B-06 | | |
 | DOC-22 | C | Novos `FLOW`/`API`/`FINANCIAL`/`REALTIME`/`EVENTS` refletindo o estado pós-Etapas 1–7 | P1 | 8 | ⬜ | — | | |
-| DOC-23 | D | Comentário "Nenhum fluxo do passageiro envia paradas" (`create-corrida.dto.ts:6-8`) | P0 | 3 | ⬜ | ↪ P0-14 | | |
+| DOC-23 | D | Comentário "Nenhum fluxo do passageiro envia paradas" (`create-corrida.dto.ts:6-8`) | P0 | 3 | ✅ | ↪ P0-14 | ↪ | ↪ |
 
 ---
 
@@ -611,5 +611,6 @@ node docs/auditoria/contar-progresso.mjs
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 0 | 2026-11-01 | main | 0 err | 0 err/19 warn | 3574/3575 (AN-01) | — | 0 err | 1/1 | ok (show/run) | 3/3 | n/a | linha de base |
 | 1 | 2026-11-01 | fix/etapa-1-acesso-seguranca → main (merge --no-ff) | 0 err | 0 err/19 warn | **3673/3673** (248 suítes; AN-01 passou na suíte completa) | ok | 0 err | **66/66** (13 suítes) | 4 migrations (192000–195000): run → revert ×4 → run, show 197 [X] | **22/22** (2 suítes; 19 novos da Etapa 1) | prebuild Android temporário ok (allowBackup=false); iOS não roda em Windows; check-android-resources ok; expo install --check só AN-02 | 20/21 C ✅, P0-24 ⏸ parcial (pins B-05); RN-038 adapter SMS real ⏸ B-03; T-07 console Google ⏸; AN-06..08 |
+| 3 | 2026-11-05 | fix/etapa-3-precificacao-r2 (worktree; main aeee300 mergeada na branch; **sem merge na main/push**, aguardando o orquestrador) | 0 err | 0 err/19 warn | **3953/3953** (262 suítes, `--maxWorkers=2`) | ok | 0 err | **156/156** (36 suítes) | não rodado | não rodado | n/a | Fecha a Etapa 3: P0-12/13/14, RN-041..044, RN-077, RN-078 (backend+app), TELA-12..15, F2-05..08, F2-12 (dinâmica por demanda), F3-01, COMP-F1-01..03, COMP-F2-01/02, P2-08; RN-042 só a parte do fechamento fica para a Etapa 6 (P0-10). G7 (migrations 1700000230000–233000) e G8 (e2e) não rodados nesta rodada: Postgres do Docker compartilhado com outro agente em paralelo — rodar no portão de integração. Sem mudança nativa (G9 n/a). Lint do painel nos arquivos tocados: 0 erros (warnings pré-existentes). |
 | 4 | 2026-11-05 | fix/etapa-4-dispatch-v2 (sem merge/push — aguardando o orquestrador) | 0 err | 0 err/19 warn | **3722/3722** (249 suítes, `--maxWorkers=2`) | ok | 0 err | **81/81** (17 suítes) | ok — 1700000240000/241000/242000 run, revert só da 242000, run, `show` [X] | parcial: `test/e2e/etapa4-despacho-pg.e2e-spec.ts` **7/7** (Postgres real, CorridasService real); e2e via API não rodado — exigiria rebuild do `techdriver_backend` compartilhado com outras etapas | n/a (sem mudança nativa) | painel `tsc` 0 err (status AGUARDANDO_PAGAMENTO nos mapas); PostGIS ⏸ B-06 (fallback cube+earthdistance ativo); AN-11 (era AN-09 na branch; renumerado no merge) |
 | 7 | 2026-11-05 | fix/etapa-7-pos-corrida (worktree; **sem merge**, aguardando o orquestrador) | 0 err | 0 err/19 warn | **3783/3783** (251 suítes, `--maxWorkers=2`) | não rodado | 0 err | **98/98** (23 suítes; na worktree sob `.claude/` o jest do mobile precisa de `--testMatch="**/src/**/*.test.ts?(x)"` — o glob padrão ignora diretório com ponto) | não rodado: banco compartilhado com worktrees paralelas (migrations 1700000272000–275000 pendentes; aplicar/reverter só na hora do merge) | não rodado | n/a (sem mudança nativa) | C da etapa ✅, exceto RN-067 ⏸ parcial (gorjeta Pix/cartão depende de CAP-01/03/04/08 + B-01); RN-070/F8-04 aguardam PUSH-01..04 de outras etapas |

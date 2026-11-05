@@ -18,6 +18,8 @@ export interface DynamicFareFormValues {
   prioridade: number;
   geofenceIds: string[];
   geoEscopo: 'QUALQUER' | 'ORIGEM' | 'DESTINO' | 'ORIGEM_OU_DESTINO';
+  // F2-12 — só aplica com demanda alta (pedidos aguardando ÷ motoristas online). null = sempre.
+  demandaMinima: number | null;
 }
 
 export interface DynamicFareFormProps {
@@ -40,6 +42,7 @@ const DEFAULT_FORM: DynamicFareFormValues = {
   prioridade: 0,
   geofenceIds: [],
   geoEscopo: 'QUALQUER',
+  demandaMinima: null,
 };
 
 function formatCurrency(value: number) {
@@ -211,7 +214,8 @@ const DynamicFareForm: React.FC<DynamicFareFormProps> = ({ initialValue, onSubmi
 
     setLoading(true);
     try {
-      await onSubmit(form);
+      // F2-12 — campo vazio (0) = não depende de demanda.
+      await onSubmit({ ...form, demandaMinima: form.demandaMinima || null });
     } catch (err) {
       const anyErr = err as { response?: { data?: { message?: string | string[] } }; message?: string };
       const apiMessage = anyErr?.response?.data?.message;
@@ -288,6 +292,17 @@ const DynamicFareForm: React.FC<DynamicFareFormProps> = ({ initialValue, onSubmi
             {form.geoEscopo !== 'QUALQUER' && (
               <p className="text-[11px] text-amber-400">Vincule as cercas em <b>Cercas Geográficas</b> — sem cerca resolvível a regra não aplica.</p>
             )}
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Demanda mínima (pedidos por motorista)</label>
+            <NumberInput
+              value={form.demandaMinima}
+              onChange={(n) => handleChange('demandaMinima', n || null)}
+              placeholder="Sempre aplicar"
+              className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none transition focus:border-blue-500"
+            />
+            <p className="text-[11px] text-neutral-500">Em branco, a regra vale sempre no dia/horário. Preenchido (ex.: 1,5), só vale quando há pelo menos esse número de pedidos aguardando motorista (últimos 15 min) para cada motorista online da operação. Não vale para agendamentos.</p>
           </div>
 
           <div className="space-y-1.5 sm:col-span-2">

@@ -315,20 +315,7 @@ describe('CorridasController', () => {
     });
   });
 
-  describe('estimar (C-07)', () => {
-    it('PASSENGER: tenantId do corpo é ignorado, usa o do JWT', async () => {
-      mockCorridasService.estimarCorrida.mockResolvedValue({ total: 10 });
-      await controller.estimar({ tenantId: 'tenant-OUTRO', origemLat: 1, origemLng: 1, destinoLat: 2, destinoLng: 2 } as any, passenger as any);
-      expect(mockCorridasService.estimarCorrida).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 'tenant-A' }));
-    });
-
-    it('MASTER_ADMIN: pode escolher o tenant pelo corpo', async () => {
-      mockCorridasService.estimarCorrida.mockResolvedValue({ total: 10 });
-      const master = { role: Role.MASTER_ADMIN, tenantId: undefined, sub: 'm1' };
-      await controller.estimar({ tenantId: 'tenant-Z', origemLat: 1, origemLng: 1, destinoLat: 2, destinoLng: 2 } as any, master as any);
-      expect(mockCorridasService.estimarCorrida).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 'tenant-Z' }));
-    });
-  });
+  // estimar (C-07) mudou para CotacaoController — ver cotacao/cotacao.controller.spec.ts.
 
   describe('update', () => {
     it('atualiza a corrida repassando o requester (P-03: escopo de tenant)', async () => {

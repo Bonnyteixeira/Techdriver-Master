@@ -137,6 +137,13 @@ const VisualizarCategoria: React.FC = () => {
         <InfoCard label="Interestadual" value={category.allowsInterstate ? 'Permitido' : 'Não permitido'} />
         <InfoCard label="Aprovação manual" value={category.requiresManualApproval ? 'Sim' : 'Não'} />
       </SectionCard>
+
+      {/* CAPACIDADE E COMODIDADES (RN-077) */}
+      <SectionCard title="Capacidade e Comodidades">
+        <InfoCard label="Passageiros" value={category.maxPassengers ? `até ${category.maxPassengers}` : 'Não informado'} />
+        <InfoCard label="Bagagens" value={category.maxLuggage ? `até ${category.maxLuggage}` : 'Não informado'} />
+        <InfoCard label="Pet" value={category.allowsPets ? 'Aceita' : 'Não aceita'} />
+      </SectionCard>
     </div>
   );
 };

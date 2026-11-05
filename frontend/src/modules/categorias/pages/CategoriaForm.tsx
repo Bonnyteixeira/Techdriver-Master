@@ -6,6 +6,7 @@ import { cn } from '../../../lib/utils';
 import GlobalHelp from '../../../components/help/GlobalHelp';
 import { ServiceType, serviceCategoriesService, CategoryFareSimulation } from '../../../services/service-categories.service';
 import { useCarregamento } from '../../../hooks/useCarregamento';
+import NumberInput from '../../../components/ui/number-input';
 
 export type VehicleType =
   | 'CARRO'
@@ -38,6 +39,10 @@ export interface CategoryFormValues {
   allowsIntercity: boolean;
   allowsInterstate: boolean;
   requiresManualApproval: boolean;
+  // RN-077 — o que o passageiro vê antes de pedir (null = não informado).
+  maxPassengers: number | null;
+  maxLuggage: number | null;
+  allowsPets: boolean;
 }
 
 export interface CategoryFormProps {
@@ -79,6 +84,9 @@ export const DEFAULT_FORM: CategoryFormValues = {
   allowsIntercity: false,
   allowsInterstate: false,
   requiresManualApproval: false,
+  maxPassengers: null,
+  maxLuggage: null,
+  allowsPets: false,
 };
 
 function formatCurrency(value: number) {
@@ -197,7 +205,7 @@ const CategoryForm: React.FC<CategoryFormProps> = ({ initialValue, onSubmit, onC
     return Object.keys(nextErrors).length === 0;
   };
 
-  const handleChange = (field: keyof CategoryFormValues, value: string | boolean | number) => {
+  const handleChange = (field: keyof CategoryFormValues, value: string | boolean | number | null) => {
     setForm((prev) => ({ ...prev, [field]: value }));
     setErrors((prev) => ({ ...prev, [field]: undefined }));
   };
@@ -245,7 +253,8 @@ const CategoryForm: React.FC<CategoryFormProps> = ({ initialValue, onSubmit, onC
     }
     setLoading(true);
     try {
-      await onSubmit(form);
+      // RN-077 — campo vazio (0) = não informado.
+      await onSubmit({ ...form, maxPassengers: form.maxPassengers || null, maxLuggage: form.maxLuggage || null });
     } finally {
       // Sem isto, um erro no onSubmit deixava o botão preso em "Salvando…"
       // pra sempre, sem feedback. O tratamento do erro em si é da tela pai.
@@ -489,7 +498,31 @@ const CategoryForm: React.FC<CategoryFormProps> = ({ initialValue, onSubmit, onC
         </div>
       </section>
 
-      {/* SEÇÃO 06 — CONFIGURAÇÕES OPERACIONAIS */}
+      {/* SEÇÃO 06 — CAPACIDADE E COMODIDADES (RN-077) */}
+      <section className="bg-neutral-900 border border-neutral-800 rounded-xl p-5">
+        <SectionHeader
+          title="Capacidade e Comodidades"
+          description="O que o passageiro vê no app antes de escolher a categoria."
+          tooltip="Deixe em branco o que não quiser informar — o app não mostra nada nesse caso."
+        />
+
+        <div className="grid gap-4 mt-5 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="space-y-1.5">
+            <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Passageiros (máx.)</label>
+            <NumberInput decimal={false} value={form.maxPassengers} onChange={(n) => handleChange('maxPassengers', n)} placeholder="Não informado" className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-white outline-none transition focus:border-blue-500" />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Bagagens (máx.)</label>
+            <NumberInput decimal={false} value={form.maxLuggage} onChange={(n) => handleChange('maxLuggage', n)} placeholder="Não informado" className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-white outline-none transition focus:border-blue-500" />
+          </div>
+          <label className="flex items-center justify-between gap-3 self-end rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-300 transition hover:border-blue-500">
+            <span>Aceita pet</span>
+            <Switch checked={form.allowsPets} onCheckedChange={(checked) => handleChange('allowsPets', checked)} />
+          </label>
+        </div>
+      </section>
+
+      {/* SEÇÃO 07 — CONFIGURAÇÕES OPERACIONAIS */}
       <section className="bg-neutral-900 border border-neutral-800 rounded-xl p-5">
         <SectionHeader
           title="Configurações Operacionais"

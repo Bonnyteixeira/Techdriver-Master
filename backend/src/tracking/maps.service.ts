@@ -17,6 +17,16 @@ export interface GetRouteOptions {
   withTraffic?: boolean;
 }
 
+/** Rota real calculada pelo Google (Routes API) — ver computeRoute(). */
+export interface RotaReal {
+  distanceKm: number;
+  durationMinutes: number;
+  polyline: string | null;
+}
+
+const ROUTES_TIMEOUT_MS = 4000;
+const ROUTES_DESABILITADA_MEMO_MS = 10 * 60 * 1000;
+
 export interface GeocodeResult {
   lat: number;
   lng: number;
@@ -61,10 +71,14 @@ export class MapsService {
   // escopo global) tem prioridade sobre a variável de ambiente — é o que o MASTER_ADMIN
   // efetivamente edita em runtime, sem precisar reiniciar o backend. GOOGLE_MAPS_API_KEY
   // no .env continua funcionando como fallback para quem prefere configurar só por env.
-  private async resolveApiKey(): Promise<string> {
-    const settings = await this.settingsService.findAll(null).catch(() => ({}) as Record<string, string>);
+  // `tenantId` (opcional): a franquia pode sobrepor a chave global com a
+  // própria (SettingsService.findAll mescla global + tenant).
+  private async resolveApiKey(tenantId?: string | null): Promise<string> {
+    const settings = await this.settingsService.findAll(tenantId ?? null).catch(() => ({}) as Record<string, string>);
     return settings.GOOGLE_MAPS_API_KEY || this.envApiKey;
   }
+
+  private readonly routesDesabilitada = new Map<string, number>();
 
   async getRoute(
     originLat: number, originLng: number,
@@ -95,6 +109,61 @@ export class MapsService {
     } catch (err) {
       this.logger.error('Google Directions error:', err.message);
       return this.haversineRoute(originLat, originLng, destLat, destLng);
+    }
+  }
+
+  // P0-12 / RN-042 — rota real com paradas para a ESTIMATIVA de preço. Usa a
+  // Routes API (computeRoutes, com `intermediates`) — sucessora da Directions
+  // "legada" de getRoute() acima, que o Google não habilita mais em projeto
+  // novo (B-07: Routes verificada habilitada na chave do projeto em
+  // 2026-11-03). Diferente de getRoute(),
+  // NUNCA devolve haversine disfarçado de rota: sem chave, API desabilitada ou
+  // erro → `null`, e quem chama aplica o fallback documentado e o declara na
+  // resposta (RotaEstimativaService). PERMISSION_DENIED fica memorizado por
+  // 10 min por chave, pra não pagar uma ida ao Google em toda estimativa.
+  async computeRoute(pontos: { lat: number; lng: number }[], tenantId?: string | null): Promise<RotaReal | null> {
+    if (pontos.length < 2) return null;
+    const apiKey = await this.resolveApiKey(tenantId);
+    if (!apiKey) return null;
+    const bloqueadaAte = this.routesDesabilitada.get(apiKey);
+    if (bloqueadaAte && bloqueadaAte > Date.now()) return null;
+    const ll = (p: { lat: number; lng: number }) => ({ location: { latLng: { latitude: p.lat, longitude: p.lng } } });
+    try {
+      const res = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': apiKey,
+          'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline',
+        },
+        body: JSON.stringify({
+          origin: ll(pontos[0]),
+          destination: ll(pontos[pontos.length - 1]),
+          intermediates: pontos.slice(1, -1).map(ll),
+          travelMode: 'DRIVE',
+          languageCode: 'pt-BR',
+        }),
+        signal: AbortSignal.timeout(ROUTES_TIMEOUT_MS),
+      });
+      const data = await res.json() as any;
+      if (!res.ok || !data.routes?.length) {
+        const status = data?.error?.status ?? res.status;
+        if (status === 'PERMISSION_DENIED' || res.status === 403) {
+          this.routesDesabilitada.set(apiKey, Date.now() + ROUTES_DESABILITADA_MEMO_MS);
+        }
+        this.logger.warn(`Google Routes indisponível (${status}) — estimativa cai no fallback documentado`);
+        return null;
+      }
+      const r = data.routes[0];
+      const segundos = Number(String(r.duration ?? '0s').replace(/s$/, '')) || 0;
+      return {
+        distanceKm: Number(r.distanceMeters ?? 0) / 1000,
+        durationMinutes: Math.ceil(segundos / 60),
+        polyline: r.polyline?.encodedPolyline ?? null,
+      };
+    } catch (err) {
+      this.logger.warn(`Google Routes erro: ${(err as Error).message} — estimativa cai no fallback documentado`);
+      return null;
     }
   }
 
@@ -193,14 +262,22 @@ export class MapsService {
   // location+radius (prioriza resultados perto do passageiro, sem
   // restringir a busca só a essa área). Sem fallback — sem chave/sem cota,
   // volta lista vazia (mesmo espírito de getNearbyGasStations acima).
-  async placesAutocomplete(input: string, sessionToken: string, lat?: number, lng?: number): Promise<PlaceSuggestion[]> {
+  // COMP-F1-03 — `restricao` (retângulo da área da franquia) vira
+  // `locationrestriction`: sugestão fora da área nem aparece. Sem ela, só o
+  // viés pela posição do passageiro (como antes).
+  async placesAutocomplete(
+    input: string, sessionToken: string, lat?: number, lng?: number,
+    restricao?: { sul: number; oeste: number; norte: number; leste: number } | null,
+  ): Promise<PlaceSuggestion[]> {
     const apiKey = await this.resolveApiKey();
     if (!apiKey || !input.trim()) return [];
     try {
       const params = new URLSearchParams({
         input, key: apiKey, language: 'pt-BR', components: 'country:br', sessiontoken: sessionToken,
       });
-      if (lat != null && lng != null) {
+      if (restricao) {
+        params.set('locationrestriction', `rectangle:${restricao.sul},${restricao.oeste}|${restricao.norte},${restricao.leste}`);
+      } else if (lat != null && lng != null) {
         params.set('location', `${lat},${lng}`);
         params.set('radius', '30000');
       }

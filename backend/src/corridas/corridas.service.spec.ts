@@ -1,9 +1,11 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { getQueueToken } from '@nestjs/bullmq';
-import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { CorridasService } from './corridas.service';
 import { TenantReadinessService } from '../tenants/tenant-readiness.service';
+import { CotacaoService } from './cotacao/cotacao.service';
+import { RotaEstimativaService, estimativaLinhaReta } from './cotacao/rota-estimativa.service';
 import { DISPATCH_FOLLOWUP_QUEUE } from '../queue/queue.module';
 import { deterministicUuid } from '../common/utils/deterministic-uuid.util';
 import { Corrida, CorridaStatus, CancelamentoMotivo, PagamentoMetodo, PagamentoStatus } from './entities/corrida.entity';
@@ -147,14 +149,17 @@ const mockPricingEngine = {
     const totalServicos = +servicosSolicitados
       .reduce((a: number, s: any) => a + Number(s.config?.precificacao?.valor ?? 0), 0)
       .toFixed(2);
-    const ruleFare = await mockPricingService.calculateFare(tenantId, distanceKm, timeMin);
+    // RN-044 — categoria precificada primeiro; PricingRule só sem preço próprio.
+    const precificada = !!category && [category.baseFare, category.pricePerKm, category.pricePerMinute, category.minimumFare]
+      .some((v: unknown) => (Number(v) || 0) > 0);
+    const ruleFare = precificada ? null : await mockPricingService.calculateFare(tenantId, distanceKm, timeMin);
     let tarifaBase = 0;
-    if (ruleFare != null) tarifaBase = ruleFare;
-    else if (category)
+    if (precificada)
       tarifaBase = +Math.max(
         Number(category.baseFare || 0) + distanceKm * Number(category.pricePerKm || 0) + timeMin * Number(category.pricePerMinute || 0),
         Number(category.minimumFare || 0),
       ).toFixed(2);
+    else if (ruleFare != null) tarifaBase = ruleFare;
     const pct = await mockDynamicFaresService.calcularAcrescimoTotal(tenantId, new Date(), category?.id ?? null);
     const fixo = (mockDynamicFaresService.__fixo as number | undefined) ?? 0;
     const taxasAdicionais = +((tarifaBase * (pct / 100)) + fixo).toFixed(2);
@@ -166,7 +171,7 @@ const mockPricingEngine = {
       totalServicos,
       total: +(tarifaBase + taxasAdicionais + totalServicos).toFixed(2),
       servicosSolicitados,
-      breakdown: { fonte: ruleFare != null ? 'PRICING_RULE' : category ? 'CATEGORY' : 'NONE', baseFare: 0, distanceCharge: 0, timeCharge: 0, minimumApplied: false },
+      breakdown: { fonte: precificada ? 'CATEGORY' : ruleFare != null ? 'PRICING_RULE' : 'NONE', baseFare: 0, distanceCharge: 0, timeCharge: 0, minimumApplied: false },
     };
   }),
 };
@@ -215,6 +220,8 @@ const mockMarketingService = {
 };
 const mockGeofenceRulesService = {
   assertPermitido: jest.fn().mockResolvedValue(undefined),
+  assertCobertura: jest.fn().mockResolvedValue('NAO_CONFIGURADA'),
+  cobertura: jest.fn().mockResolvedValue('NAO_CONFIGURADA'),
   cercaBloqueadora: jest.fn().mockResolvedValue(null),
   invalidar: jest.fn(),
 };
@@ -233,6 +240,10 @@ const mockMetricsService = { startDispatchResolve: jest.fn(() => jest.fn()), obs
 // CorridasService.create); os testes existentes nunca mandam anexos, então
 // o mock nunca precisa resolver de verdade.
 const mockStorageService = { upload: jest.fn() };
+// RN-041/RN-042 (Etapa 3) — cotação travada e rota da estimativa. Por padrão
+// nenhuma cotação (fluxos pré-existentes) e rota pelo fallback documentado.
+const mockCotacoes = { resolverParaCriacao: jest.fn().mockResolvedValue(null), consumir: jest.fn().mockResolvedValue(undefined) };
+const mockRotaEstimativa = { calcular: jest.fn() };
 
 describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
   let service: CorridasService;
@@ -277,6 +288,8 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         { provide: MetricsService, useValue: mockMetricsService },
         { provide: StorageService, useValue: mockStorageService },
         { provide: TenantReadinessService, useValue: mockTenantReadiness },
+        { provide: CotacaoService, useValue: mockCotacoes },
+        { provide: RotaEstimativaService, useValue: mockRotaEstimativa },
       ],
     }).compile();
 
@@ -284,6 +297,9 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     jest.clearAllMocks();
     // TD-M16: re-arma a transação fake e o findOne de "corrida ativa" (null).
     mockCorridaTxFindOne.mockResolvedValue(null);
+    mockCotacoes.resolverParaCriacao.mockResolvedValue(null);
+    mockCotacoes.consumir.mockResolvedValue(undefined);
+    mockRotaEstimativa.calcular.mockImplementation(async (_t: string, pontos: any[]) => estimativaLinhaReta(pontos));
     mockCorridasRepo.manager.transaction.mockImplementation(async (cb: any) => cb({
       query: mockTxQuery,
       getRepository: (entity: any) => {
@@ -759,6 +775,21 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         expect(mockDispatchService.resolve).not.toHaveBeenCalled();
       });
 
+      it('COMP-F2-02 — categoria com "Exigir Aprovação Manual" nasce PENDENTE e não despacha (flag antes ignorada)', async () => {
+        mockCustomServicesRepo.find.mockResolvedValue([{ id: 'srv-1', nome: 'Comum', config: {} }]);
+        mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-1', tenantId: 'tenant-A', active: true, requiresManualApproval: true, allowsIntercity: true });
+        const dto = dtoComServico({ categoriaId: 'cat-1' });
+        const saved = { ...dto, id: 'new-1', status: CorridaStatus.SOLICITADA, aprovacaoOperacionalStatus: 'PENDENTE' };
+        mockCorridasRepo.create.mockReturnValue(saved);
+        mockCorridasRepo.save.mockResolvedValue(saved);
+        mockCorridasRepo.findOne.mockResolvedValue(saved);
+
+        await service.create(dto);
+
+        expect(mockCorridasRepo.create).toHaveBeenCalledWith(expect.objectContaining({ aprovacaoOperacionalStatus: 'PENDENTE' }));
+        expect(mockDispatchService.resolve).not.toHaveBeenCalled();
+      });
+
       it('sem nenhum toggle de regras, comportamento idêntico ao de hoje (zero regressão)', async () => {
         mockCustomServicesRepo.find.mockResolvedValue([{ id: 'srv-1', nome: 'Comum', config: {} }]);
         const dto = dtoComServico();
@@ -942,7 +973,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       });
       mockDispatchService.getGerais.mockResolvedValue({ tempoPadraoAceiteSeg: 15 });
       mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-1', name: 'Carlos Silva', rating: 4.9, totalRides: 124 });
-      mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-go', name: 'GO', iconUrl: null, baseFare: 5, pricePerKm: 1.8, pricePerMinute: 0.25, minimumFare: 8 });
+      mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-go', name: 'GO', iconUrl: null, baseFare: 0, pricePerKm: 0, pricePerMinute: 0, minimumFare: 0 }); // RN-044 — categoria sem preço próprio: vale a PricingRule (28)
       mockServiceCategoriesRepo.find.mockResolvedValue([
         { id: 'cat-go', name: 'GO', iconUrl: null },
         { id: 'cat-black', name: 'BLACK', iconUrl: null },
@@ -1476,7 +1507,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         origemLat: -21.1376, origemLng: -48.9764, destinoLat: -21.14, destinoLng: -48.98,
       });
       mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-1', name: 'Carlos Silva', rating: 4.9, totalRides: 124, phone: '11999998888' });
-      mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-go', name: 'GO', iconUrl: null, baseFare: 5, pricePerKm: 1.8, pricePerMinute: 0.25, minimumFare: 8 });
+      mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-go', name: 'GO', iconUrl: null, baseFare: 0, pricePerKm: 0, pricePerMinute: 0, minimumFare: 0 }); // RN-044 — categoria sem preço próprio: vale a PricingRule (28)
       mockPricingService.calculateFare.mockResolvedValue(28);
 
       const aceita = await service.getCorridaAceita('user-1');
@@ -2905,6 +2936,182 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     });
   });
 
+  describe('create — cotação travada (RN-041 / P0-12)', () => {
+    const corpo = {
+      origemEndereco: 'A', origemLat: -21.13, origemLng: -48.97, destinoEndereco: 'B', destinoLat: -21.15, destinoLng: -48.99,
+      categoriaId: undefined, quoteId: '33333333-3333-4333-8333-333333333333',
+    } as any;
+    const passageiro = { role: Role.PASSENGER, sub: 'user-x', tenantId: 'tenant-real' } as any;
+
+    beforeEach(() => {
+      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-real', tenantId: 'tenant-real' });
+      const saved = { id: 'new-q', status: CorridaStatus.SOLICITADA, tenantId: 'tenant-real', passageiroId: 'pass-real' };
+      mockCorridasRepo.create.mockImplementation((v: any) => ({ ...v, id: 'new-q' }));
+      mockCorridasRepo.save.mockImplementation(async (v: any) => v);
+      mockCorridasRepo.findOne.mockResolvedValue(saved);
+    });
+
+    it('PASSENGER: exige cotação e a confere contra o tenant/passageiro do JWT e a corrida pedida', async () => {
+      await service.create(corpo, passageiro);
+      expect(mockCotacoes.resolverParaCriacao).toHaveBeenCalledWith(expect.objectContaining({
+        quoteId: corpo.quoteId, exigida: true, tenantId: 'tenant-real', passageiroId: 'pass-real', entrada: corpo,
+      }));
+    });
+
+    it('PASSENGER sem quoteId / cotação vencida: nada é criado', async () => {
+      mockCotacoes.resolverParaCriacao.mockRejectedValueOnce(new BadRequestException({ code: 'COTACAO_EXPIRADA', message: 'x' }));
+      await expect(service.create(corpo, passageiro)).rejects.toThrow(BadRequestException);
+      expect(mockCorridasRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('painel/atendimento: cotação não é obrigatória', async () => {
+      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'p1', tenantId: 'tenant-A' });
+      await service.create({ ...corpo, quoteId: undefined, tenantId: 'tenant-A', passageiroId: 'p1' }, tenantAdmin as any);
+      expect(mockCotacoes.resolverParaCriacao).toHaveBeenCalledWith(expect.objectContaining({ exigida: false }));
+    });
+
+    it('grava cotacaoId/valorCotado e consome a cotação NA MESMA transação da corrida', async () => {
+      mockCotacoes.resolverParaCriacao.mockResolvedValueOnce({ id: 'q-1', total: 37.9 });
+      await service.create(corpo, passageiro);
+      expect(mockCorridasRepo.create).toHaveBeenCalledWith(expect.objectContaining({ cotacaoId: 'q-1', valorCotado: 37.9 }));
+      expect(mockCotacoes.consumir).toHaveBeenCalledWith(expect.objectContaining({ getRepository: expect.any(Function) }), 'q-1', 'new-q');
+    });
+
+    it('consumo concorrente (outra corrida levou a cotação): 409 e a corrida não sai da transação', async () => {
+      mockCotacoes.resolverParaCriacao.mockResolvedValueOnce({ id: 'q-1', total: 37.9 });
+      mockCotacoes.consumir.mockRejectedValueOnce(new ConflictException({ code: 'COTACAO_JA_USADA', message: 'x' }));
+      await expect(service.create(corpo, passageiro)).rejects.toThrow(ConflictException);
+      expect(mockDispatchService.resolve).not.toHaveBeenCalled();
+    });
+
+    it('cartão cobra o preço TRAVADO na cotação, não um recálculo', async () => {
+      mockCotacoes.resolverParaCriacao.mockResolvedValueOnce({ id: 'q-1', total: 37.9 });
+      mockPricingService.calculateFare.mockResolvedValue(999); // recálculo daria outro valor
+      mockCorridasRepo.findOne.mockResolvedValue({
+        id: 'new-q', tenantId: 'tenant-real', passageiroId: 'pass-real', status: CorridaStatus.SOLICITADA,
+        origemLat: -21.13, origemLng: -48.97, destinoLat: -21.15, destinoLng: -48.99, valorCotado: 37.9, cotacaoId: 'q-1',
+      });
+      mockPaymentsService.create.mockResolvedValue({ status: 'APROVADO' });
+      await service.create({ ...corpo, pagamentoMetodo: PagamentoMetodo.CARTAO_CREDITO }, passageiro);
+      expect(mockPaymentsService.create).toHaveBeenCalledWith(expect.objectContaining({ amount: 37.9 }));
+    });
+  });
+
+  describe('estimarCorrida — cobertura obrigatória (RN-043 / P0-13)', () => {
+    const corpo = { tenantId: 'tenant-A', origemLat: -21.1, origemLng: -48.9, destinoLat: -21.2, destinoLng: -49.0 };
+
+    it('origem fora da área da franquia: 422 já na estimativa, sem calcular preço', async () => {
+      mockGeofenceRulesService.assertCobertura.mockRejectedValueOnce(new UnprocessableEntityException({ code: 'FORA_DA_AREA_DE_COBERTURA', message: 'x' }));
+      await expect(service.estimarCorrida(corpo)).rejects.toBeInstanceOf(UnprocessableEntityException);
+      expect(mockGeofenceRulesService.assertCobertura).toHaveBeenCalledWith('tenant-A', { lat: -21.1, lng: -48.9 });
+      expect(mockPricingService.calculateFare).not.toHaveBeenCalled();
+    });
+
+    it('cerca "sem embarque" na origem também barra a estimativa (não cota o que o create recusaria)', async () => {
+      mockGeofenceRulesService.assertPermitido.mockRejectedValueOnce(new ConflictException('sem embarque'));
+      await expect(service.estimarCorrida(corpo)).rejects.toBeInstanceOf(ConflictException);
+      expect(mockGeofenceRulesService.assertPermitido).toHaveBeenCalledWith('tenant-A', null, { lat: -21.1, lng: -48.9 }, 'permitirEmbarque');
+    });
+
+    it('a resposta declara a situação da cobertura', async () => {
+      mockPricingService.calculateFare.mockResolvedValue(30);
+      mockDynamicFaresService.calcularAcrescimoTotal.mockResolvedValue(0);
+      mockGeofenceRulesService.assertCobertura.mockResolvedValueOnce('DENTRO');
+      await expect(service.estimarCorrida(corpo)).resolves.toMatchObject({ cobertura: 'DENTRO' });
+    });
+
+    it('create também exige cobertura (painel/atendimento/agendadas não passam pela cotação)', async () => {
+      mockGeofenceRulesService.assertCobertura.mockRejectedValueOnce(new UnprocessableEntityException({ code: 'FORA_DA_AREA_DE_COBERTURA', message: 'x' }));
+      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'p1', tenantId: 'tenant-A' });
+      await expect(service.create({
+        origemEndereco: 'A', origemLat: -21.1, origemLng: -48.9, destinoEndereco: 'B', destinoLat: -21.2, destinoLng: -49.0,
+        tenantId: 'tenant-A', passageiroId: 'p1',
+      } as any, tenantAdmin as any)).rejects.toBeInstanceOf(UnprocessableEntityException);
+      expect(mockCorridasRepo.save).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('COMP-F2-02 — categoria sem corridas intermunicipais', () => {
+    const corpo = { tenantId: 'tenant-A', origemLat: -21.1, origemLng: -48.9, destinoLat: -22.9, destinoLng: -43.2, categoriaId: 'cat-1' };
+
+    it('destino fora da área atendida: 409 CATEGORIA_SO_URBANA já na estimativa', async () => {
+      mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-1', name: 'Moto', tenantId: 'tenant-A', active: true, allowsIntercity: false });
+      mockGeofenceRulesService.cobertura.mockResolvedValueOnce('FORA');
+      await expect(service.estimarCorrida(corpo)).rejects.toMatchObject({ response: expect.objectContaining({ code: 'CATEGORIA_SO_URBANA' }) });
+      expect(mockGeofenceRulesService.cobertura).toHaveBeenCalledWith('tenant-A', { lat: -22.9, lng: -43.2 });
+    });
+
+    it('categoria intermunicipal ou área não configurada: não barra', async () => {
+      mockPricingService.calculateFare.mockResolvedValue(30);
+      mockDynamicFaresService.calcularAcrescimoTotal.mockResolvedValue(0);
+      mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-1', name: 'Exec', tenantId: 'tenant-A', active: true, allowsIntercity: true });
+      await expect(service.estimarCorrida(corpo)).resolves.toBeDefined();
+      expect(mockGeofenceRulesService.cobertura).not.toHaveBeenCalled();
+      mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-1', name: 'Moto', tenantId: 'tenant-A', active: true, allowsIntercity: false });
+      mockGeofenceRulesService.cobertura.mockResolvedValueOnce('NAO_CONFIGURADA');
+      await expect(service.estimarCorrida(corpo)).resolves.toBeDefined();
+    });
+
+    it('create também barra (painel/atendimento não passam pela cotação)', async () => {
+      mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-1', name: 'Moto', tenantId: 'tenant-A', active: true, allowsIntercity: false });
+      mockGeofenceRulesService.cobertura.mockResolvedValueOnce('FORA');
+      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'p1', tenantId: 'tenant-A' });
+      await expect(service.create({
+        origemEndereco: 'A', origemLat: -21.1, origemLng: -48.9, destinoEndereco: 'B', destinoLat: -22.9, destinoLng: -43.2,
+        tenantId: 'tenant-A', passageiroId: 'p1', categoriaId: 'cat-1',
+      } as any, tenantAdmin as any)).rejects.toBeInstanceOf(ConflictException);
+      expect(mockCorridasRepo.save).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('estimarCorrida — dinâmica geográfica (F2-05)', () => {
+    it('manda origem e destino ao motor (regra dinâmica por área casa já na estimativa)', async () => {
+      mockPricingService.calculateFare.mockResolvedValue(40);
+      mockDynamicFaresService.calcularAcrescimoTotal.mockResolvedValue(0);
+      await service.estimarCorrida({ tenantId: 'tenant-A', origemLat: -21.1, origemLng: -48.9, destinoLat: -21.2, destinoLng: -49.0 });
+      expect(mockPricingEngine.computeFare).toHaveBeenCalledWith(expect.objectContaining({
+        origem: { lat: -21.1, lng: -48.9 }, destino: { lat: -21.2, lng: -49.0 },
+      }));
+    });
+  });
+
+  describe('RN-078 — estimativa de agendamento e assertAgendavel', () => {
+    const daqui = (min: number) => new Date(Date.now() + min * 60_000);
+
+    it('categoria sem allowsScheduling: 400 CATEGORIA_NAO_AGENDAVEL (já na estimativa)', async () => {
+      mockServiceCategoriesRepo.findOne.mockResolvedValueOnce({ id: 'cat-1', name: 'Moto', tenantId: 'tenant-A', active: true, allowsScheduling: false });
+      await expect(service.assertAgendavel('tenant-A', 'cat-1', daqui(120)))
+        .rejects.toMatchObject({ response: expect.objectContaining({ code: 'CATEGORIA_NAO_AGENDAVEL' }) });
+    });
+
+    it('sem categoria: 400 CATEGORIA_OBRIGATORIA_AGENDAMENTO; categoria de outro tenant: 400', async () => {
+      await expect(service.assertAgendavel('tenant-A', null, daqui(120)))
+        .rejects.toMatchObject({ response: expect.objectContaining({ code: 'CATEGORIA_OBRIGATORIA_AGENDAMENTO' }) });
+      mockServiceCategoriesRepo.findOne.mockResolvedValueOnce(null);
+      await expect(service.assertAgendavel('tenant-A', 'cat-de-B', daqui(120))).rejects.toBeInstanceOf(BadRequestException);
+      expect(mockServiceCategoriesRepo.findOne).toHaveBeenLastCalledWith({ where: { id: 'cat-de-B', tenantId: 'tenant-A', active: true } });
+    });
+
+    it('antecedência configurada pela franquia (CORRIDAS_CONFIG) vale', async () => {
+      mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-1', name: 'Executivo', tenantId: 'tenant-A', active: true, allowsScheduling: true });
+      mockSettingsService.findAll.mockResolvedValueOnce({ CORRIDAS_CONFIG: JSON.stringify({ agendamentoAntecedenciaMinimaMinutos: 90 }) });
+      await expect(service.assertAgendavel('tenant-A', 'cat-1', daqui(60)))
+        .rejects.toMatchObject({ response: expect.objectContaining({ code: 'AGENDAMENTO_ANTECEDENCIA' }) });
+      mockSettingsService.findAll.mockResolvedValueOnce({});
+      await expect(service.assertAgendavel('tenant-A', 'cat-1', daqui(60))).resolves.toMatchObject({ id: 'cat-1' });
+    });
+
+    it('estimativa com agendadoPara: preço (e dinâmica) calculado para o horário agendado', async () => {
+      mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-1', name: 'Executivo', tenantId: 'tenant-A', active: true, allowsScheduling: true });
+      mockSettingsService.findAll.mockResolvedValue({});
+      const quando = daqui(24 * 60);
+      await service.estimarCorrida({
+        tenantId: 'tenant-A', origemLat: -21.1, origemLng: -48.9, destinoLat: -21.2, destinoLng: -49.0, categoriaId: 'cat-1', agendadoPara: quando,
+      });
+      expect(mockPricingEngine.computeFare).toHaveBeenCalledWith(expect.objectContaining({ at: quando }));
+    });
+  });
+
   describe('estimarCorrida — C-07 (não vaza a entidade ServiceCategory)', () => {
     it('devolve categoria enxuta { id, name, iconUrl }, sem baseFare/pricePerKm/deletedAt', async () => {
       const catCompleta = {
@@ -2920,7 +3127,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         tenantId: 'tenant-A', origemLat: -21.1, origemLng: -48.9, destinoLat: -21.2, destinoLng: -49.0, categoriaId: 'cat-1',
       });
 
-      expect(res.categoria).toEqual({ id: 'cat-1', name: 'Econômico', iconUrl: null });
+      expect(res.categoria).toEqual({ id: 'cat-1', name: 'Econômico', iconUrl: null, allowsScheduling: false });
       expect(res.categoria).not.toHaveProperty('baseFare');
       expect(res.categoria).not.toHaveProperty('pricePerKm');
       expect(res.categoria).not.toHaveProperty('deletedAt');

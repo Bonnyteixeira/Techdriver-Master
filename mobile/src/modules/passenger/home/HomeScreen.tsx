@@ -14,6 +14,8 @@ import PassengerMenu from './PassengerMenu';
 import HomeMap, { HomeMapHandle, NearbyDriver } from './HomeMap';
 import BiometricActivationModal from '@modules/auth/biometric/BiometricActivationModal';
 import { lembreteDaAbertura } from '@modules/shared/ratings/pendingRatings';
+import { favoritesService } from '../favorites/favorites.service';
+import { atalhosDaHome, AtalhoDestino } from './homeShortcuts';
 
 // Reconsulta os carrinhos próximos a cada 15s enquanto a Home está montada —
 // suficiente pra "sentir" movimento sem martelar o backend (sem polling
@@ -200,6 +202,9 @@ function createStyles(c: ThemeColors) {
     // retângulo com ícone solto de antes — mais próximo do padrão premium
     // dos grandes apps de mobilidade.
     searchWrap: { position: 'absolute', left: 16, right: 16, bottom: 32, zIndex: 6 },
+    shortcutRow: { flexDirection: 'row', gap: 8, marginBottom: 10 },
+    shortcutChip: { backgroundColor: c.authBg, borderRadius: 18, borderWidth: 1, borderColor: c.authBorder, paddingHorizontal: 16, paddingVertical: 8 },
+    shortcutText: { fontSize: 13, fontWeight: '700', color: c.text },
     searchBar: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -291,6 +296,19 @@ export default function HomeScreen() {
     if (passengerProfile) return;
     passengerService.getMe().then(setPassengerProfile).catch(() => {});
   }, [passengerProfile, setPassengerProfile]);
+
+  // COMP-F1-02 — atalhos Casa/Trabalho (dos Favoritos salvos), recarregados
+  // ao voltar para a Home (o passageiro pode ter acabado de salvar um).
+  const [atalhos, setAtalhos] = useState<AtalhoDestino[]>([]);
+  useFocusEffect(
+    useCallback(() => {
+      favoritesService.list().then((l) => setAtalhos(atalhosDaHome(l))).catch(() => {});
+    }, []),
+  );
+  const irParaAtalho = (a: AtalhoDestino) => {
+    favoritesService.registrarUso(a.id).catch(() => {});
+    navigation.navigate(Routes.PASSENGER_RIDE_REQUEST, { atalhoDestino: a.destino });
+  };
 
   // Centro provisório da cidade da franquia (geocodificada) — pra Home abrir
   // na área operacional real em vez de coordenadas genéricas, mesmo padrão
@@ -428,6 +446,15 @@ export default function HomeScreen() {
 
       {/* ── Único input: Para onde vamos? ── */}
       <SafeAreaView edges={['bottom']} style={styles.searchWrap}>
+        {atalhos.length > 0 && (
+          <View style={styles.shortcutRow}>
+            {atalhos.map((a) => (
+              <TouchableOpacity key={a.id} style={styles.shortcutChip} onPress={() => irParaAtalho(a)} activeOpacity={0.85}>
+                <Text style={styles.shortcutText}>{a.rotulo}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
         <TouchableOpacity
           style={styles.searchBar}
           onPress={() => navigation.navigate(Routes.PASSENGER_RIDE_REQUEST)}

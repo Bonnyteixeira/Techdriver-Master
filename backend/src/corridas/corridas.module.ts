@@ -44,11 +44,15 @@ import { SecurityRiskArea } from '../security/entities/security-risk-area.entity
 import { HeatmapModule } from '../heatmap/heatmap.module';
 import { GeofencesModule } from '../geofences/geofences.module';
 import { StorageModule } from '../storage/storage.module';
+import { CorridaCotacao } from './cotacao/corrida-cotacao.entity';
+import { CotacaoService } from './cotacao/cotacao.service';
+import { RotaEstimativaService } from './cotacao/rota-estimativa.service';
+import { CotacaoController } from './cotacao/cotacao.controller';
 import { RatingsModule } from '../ratings/ratings.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Corrida, CorridaMensagem, Motorista, Passageiro, Veiculo, ServiceCategory, CustomService, CorridaAgendada, Ocorrencia, User, Rating, SecurityRiskArea, SettlementOutbox]),
+    TypeOrmModule.forFeature([Corrida, CorridaMensagem, Motorista, Passageiro, Veiculo, ServiceCategory, CustomService, CorridaAgendada, Ocorrencia, User, Rating, SecurityRiskArea, SettlementOutbox, CorridaCotacao]),
     PricingRulesModule,
     PricingEngineModule,
     BillingPlansModule,
@@ -76,8 +80,8 @@ import { RatingsModule } from '../ratings/ratings.module';
   // `GET /corridas/ocorrencias` (casava "agendadas"/"ocorrencias" como :id e
   // devolvia 400 "uuid is expected"), deixando as duas listagens inacessíveis.
   // Falhava fechado (sem vazamento), mas as telas não carregavam.
-  controllers: [CorridasAgendadasController, OcorrenciasController, CorridasController],
-  providers: [CorridasService, ReciboCorridaService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService, DispatchFollowUpProcessor, SettlementOutboxWorkerService],
+  controllers: [CorridasAgendadasController, OcorrenciasController, CotacaoController, CorridasController],
+  providers: [CorridasService, ReciboCorridaService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService, DispatchFollowUpProcessor, SettlementOutboxWorkerService, CotacaoService, RotaEstimativaService],
   // CorridasAgendadasService exportado para a Central de Atendimento orquestrar
   // o fluxo "Nova Solicitação" (imediata ou agendada) num único endpoint.
   exports: [CorridasService, CorridasAgendadasService],

@@ -83,9 +83,10 @@ export class TrackingController {
     @Query('sessionToken') sessionToken: string,
     @Query('lat') lat?: string,
     @Query('lng') lng?: string,
+    @CurrentUser() user?: RequestingUser,
   ) {
     exigirParametros({ input, sessionToken });
-    const data = await this.trackingService.placesAutocomplete(input, sessionToken, lat ? +lat : undefined, lng ? +lng : undefined);
+    const data = await this.trackingService.placesAutocomplete(input, sessionToken, lat ? +lat : undefined, lng ? +lng : undefined, user?.tenantId ?? null);
     return { success: true, data };
   }
 

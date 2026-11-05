@@ -108,6 +108,17 @@ export class ServiceCategory {
   @Column({ name: 'max_weight_kg', type: 'decimal', precision: 8, scale: 2, nullable: true })
   maxWeightKg: number;
 
+  // RN-077 — o que o passageiro vê antes de pedir (migration 1700000232000).
+  // NULL = não informado pela franquia.
+  @Column({ name: 'max_passengers', type: 'int', nullable: true })
+  maxPassengers: number | null;
+
+  @Column({ name: 'max_luggage', type: 'int', nullable: true })
+  maxLuggage: number | null;
+
+  @Column({ name: 'allows_pets', default: false })
+  allowsPets: boolean;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

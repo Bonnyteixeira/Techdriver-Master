@@ -71,6 +71,13 @@ export const Routes = {
   PASSENGER_RIDE_COMPLETED: 'PassengerRideCompleted',
   // P0-22 / TELA-21 — fim da janela de despacho sem aceite.
   PASSENGER_NO_DRIVER_FOUND: 'PassengerNoDriverFound',
+  // TELA-15 / RN-077 — detalhe da categoria (capacidade, bagagem, pet).
+  PASSENGER_CATEGORY_DETAIL: 'PassengerCategoryDetail',
+  // TELA-12 — ajuste do ponto de embarque (pin arrastável + reverse geocode).
+  PASSENGER_PICKUP_ADJUST: 'PassengerPickupAdjust',
+  // RN-078 / TELA-13 e TELA-14 — agendar corrida e corridas agendadas.
+  PASSENGER_SCHEDULE_RIDE: 'PassengerScheduleRide',
+  PASSENGER_SCHEDULED_RIDES: 'PassengerScheduledRides',
   PASSENGER_NOTIFICATIONS: 'PassengerNotifications',
   PASSENGER_NOTIFICATION_DETAIL: 'PassengerNotificationDetail',
   PASSENGER_HISTORY: 'PassengerHistory',

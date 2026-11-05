@@ -9,6 +9,7 @@ import { Motorista } from '../motoristas/entities/motorista.entity';
 import { SettingsModule } from '../settings/settings.module';
 import { EventsModule } from '../events/events.module';
 import { RideEventsModule } from '../ride-events/ride-events.module';
+import { GeofencesModule } from '../geofences/geofences.module';
 
 // Card 02 — só o repositório de Corrida é importado aqui (via
 // TypeOrmModule.forFeature), nunca CorridasModule/CorridasService — evitaria
@@ -17,7 +18,7 @@ import { RideEventsModule } from '../ride-events/ride-events.module';
   // Hardening M-08: só o repositório de Motorista é importado (forFeature),
   // pra resolver o motorista pelo JWT em POST /tracking/location — nunca
   // MotoristasModule/Service (evita ciclo de módulos).
-  imports: [TypeOrmModule.forFeature([Location, Corrida, Motorista]), SettingsModule, EventsModule, RideEventsModule],
+  imports: [TypeOrmModule.forFeature([Location, Corrida, Motorista]), SettingsModule, EventsModule, RideEventsModule, GeofencesModule],
   controllers: [TrackingController],
   providers: [TrackingService, MapsService],
   exports: [TrackingService, MapsService],

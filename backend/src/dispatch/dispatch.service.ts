@@ -333,6 +333,51 @@ export class DispatchService {
     }
   }
 
+  // ─── F2-07 — motorista mais próximo por categoria (ETA de chegada) ──────
+  // Para a lista de categorias do app: a distância (km) do motorista ONLINE
+  // mais próximo de cada categoria (veículo ATIVO da categoria, motorista
+  // ATIVO, não ocupado, ping recente), dentro do raio máximo efetivo da
+  // categoria. É uma prévia — o despacho real (resolve) aplica todas as
+  // exceções na hora do pedido. Sem motorista no raio → null (o app mostra
+  // "sem motoristas por perto", nunca um tempo inventado). Sem o provider de
+  // proximidade (testes unitários do motor) devolve tudo null.
+  async motoristaMaisProximoPorCategoria(params: {
+    tenantId: string; origemLat: number; origemLng: number; categoriaIds: string[]; ocupados: Set<string>;
+  }): Promise<Map<string, number | null>> {
+    const resultado = new Map<string, number | null>(params.categoriaIds.map((id) => [id, null]));
+    if (!this.buscaProximidade || params.categoriaIds.length === 0) return resultado;
+
+    const veiculos = await this.veiculoRepo.find({
+      where: { tenantId: params.tenantId, status: VeiculoStatus.ATIVO, serviceCategoryId: In(params.categoriaIds) },
+    });
+    const motoristaIds = [...new Set(veiculos.map((v) => v.motoristaId))].filter((id) => !params.ocupados.has(id));
+    if (motoristaIds.length === 0) return resultado;
+    const motoristas = await this.motoristaRepo.find({
+      where: { id: In(motoristaIds), tenantId: params.tenantId, status: In(STATUS_APTOS) },
+    });
+    const aptos = new Set(motoristas.filter((m) => disponivelPeloStatusOnline(m.onlineStatus, true)).map((m) => m.id));
+    if (aptos.size === 0) return resultado;
+
+    const raios = new Map<string, number>(await Promise.all(params.categoriaIds.map(async (id) =>
+      [id, (await this.resolveEffectiveDispatchConfig(params.tenantId, id)).raioMaximoKm] as [string, number])));
+    const distancias = await this.buscaProximidade.distanciasNoRaio({
+      tenantId: params.tenantId, lat: params.origemLat, lng: params.origemLng,
+      raioKm: Math.max(...raios.values()), motoristaIds: [...aptos], desde: new Date(Date.now() - ONLINE_POR_PING_MS),
+    }).catch((err: Error) => {
+      this.logger.warn(`Prévia de proximidade por categoria falhou (${this.buscaProximidade?.nome}): ${err.message}`);
+      return new Map<string, number>();
+    });
+
+    for (const v of veiculos) {
+      if (!v.serviceCategoryId || !aptos.has(v.motoristaId)) continue;
+      const km = distancias.get(v.motoristaId);
+      if (km == null || km > (raios.get(v.serviceCategoryId) ?? 0)) continue;
+      const atual = resultado.get(v.serviceCategoryId);
+      if (atual == null || km < atual) resultado.set(v.serviceCategoryId, km);
+    }
+    return resultado;
+  }
+
   // ─── Matching real (Gate Enterprise) ────────────────────────────────────
   // `resolve()` é o motor de fato: busca motoristas elegíveis (status ATIVO +
   // ping recente via TrackingService, salvo exigeOnline=false + sem bloqueio

@@ -1,8 +1,10 @@
 import { Controller, Get, Post, Patch, Delete, Body, Param, Query, Req, UseGuards, ParseUUIDPipe, HttpCode, HttpStatus } from '@nestjs/common';
 import type { Request } from 'express';
-import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { ApiTags, ApiBearerAuth, ApiQuery, ApiOperation } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { CorridasAgendadasService } from './corridas-agendadas.service';
 import { CreateCorridaAgendadaDto } from './dto/create-corrida-agendada.dto';
+import { AgendarCorridaPassageiroDto } from './dto/agendar-corrida-passageiro.dto';
 import { UpdateCorridaAgendadaDto } from './dto/update-corrida-agendada.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -28,6 +30,45 @@ export class CorridasAgendadasController {
     // RBAC Closure Audit (item 3 §10): helper único fail-CLOSED — papel de
     // franquia sem tenant vinculado agora recebe 403 em vez de "escopo de rede".
     return resolveTenantScope(user, tenantIdParam);
+  }
+
+  // ─── RN-078 — agendamento pelo passageiro (app) ──────────────────────────
+  // Rotas próprias do PASSAGEIRO (o @Roles do método substitui o da classe):
+  // passageiro e tenant sempre do JWT, só os próprios agendamentos. Declaradas
+  // antes das rotas com `:id` (ordem de rota do Nest).
+
+  @Get('minhas')
+  @Roles(Role.PASSENGER)
+  @ApiOperation({ summary: 'Agendamentos do passageiro logado' })
+  async listarMinhas(@CurrentUser() user: { role: Role; tenantId?: string | null; sub: string }) {
+    const data = await this.svc.listarDoPassageiro(user);
+    return { success: true, data };
+  }
+
+  @Post('minhas')
+  @Roles(Role.PASSENGER)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @ApiOperation({ summary: 'Agendar corrida (cotação com agendadoPara obrigatória — preço travado)' })
+  async agendarMinha(
+    @Body() dto: AgendarCorridaPassageiroDto,
+    @CurrentUser() user: { role: Role; tenantId?: string | null; sub: string },
+    @Req() req: Request,
+  ) {
+    const data = await this.svc.criarPeloPassageiro(dto, user, req.ip);
+    return { success: true, message: 'Corrida agendada', data };
+  }
+
+  @Delete('minhas/:id')
+  @Roles(Role.PASSENGER)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Cancelar um agendamento do próprio passageiro' })
+  async cancelarMinha(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: { role: Role; tenantId?: string | null; sub: string },
+    @Req() req: Request,
+  ) {
+    const data = await this.svc.cancelarPeloPassageiro(id, user, req.ip);
+    return { success: true, message: 'Agendamento cancelado', data };
   }
 
   @Get()

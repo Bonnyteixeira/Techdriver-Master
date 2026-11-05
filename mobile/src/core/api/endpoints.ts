@@ -161,6 +161,10 @@ export const Endpoints = {
   // backend/src/corridas/corridas.controller.ts.
   CORRIDAS: '/corridas',
   CORRIDA_ESTIMAR: '/corridas/estimar',
+  CORRIDA_ESTIMAR_LOTE: '/corridas/estimar/lote',
+  // RN-078 — agendamentos do próprio passageiro (corridas-agendadas.controller.ts).
+  CORRIDAS_AGENDADAS_MINHAS: '/corridas/agendadas/minhas',
+  CORRIDA_AGENDADA_MINHA: (id: string) => `/corridas/agendadas/minhas/${id}`,
   SERVICE_CATEGORIES: '/service-categories',
   PASSENGER_AVAILABLE_SERVICES: '/passengers/me/available-services',
   PASSENGER_FAVORITE_PLACES: '/passengers/me/favorite-places',
