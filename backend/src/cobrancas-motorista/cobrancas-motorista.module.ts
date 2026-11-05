@@ -6,10 +6,13 @@ import { DriverBillingPlan } from '../billing-plans/entities/driver-billing-plan
 import { DriverDailyPayment } from '../billing-plans/entities/driver-daily-payment.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { BillingPlansModule } from '../billing-plans/billing-plans.module';
+import { DiariaElegibilidadeService } from '../billing-plans/diaria-elegibilidade.service';
 import { PaymentsModule } from '../payments/payments.module';
 import { PaymentProvidersModule } from '../payment-providers/payment-providers.module';
+import { EventsModule } from '../events/events.module';
 import { CobrancasMotoristaService } from './cobrancas-motorista.service';
 import { CobrancasMotoristaWorkerService } from './cobrancas-motorista-worker.service';
+import { CobrancasMotoristaController } from './cobrancas-motorista.controller';
 
 // Etapa 2 — cobranças do motorista (mensalidade por parcela, diária por Pix)
 // pelo Motor de Roteamento. Sem dependência de Corridas: CorridasModule e
@@ -21,8 +24,10 @@ import { CobrancasMotoristaWorkerService } from './cobrancas-motorista-worker.se
     BillingPlansModule,
     PaymentsModule,
     PaymentProvidersModule,
+    EventsModule,
   ],
-  providers: [CobrancasMotoristaService, CobrancasMotoristaWorkerService],
+  controllers: [CobrancasMotoristaController],
+  providers: [CobrancasMotoristaService, CobrancasMotoristaWorkerService, DiariaElegibilidadeService],
   exports: [CobrancasMotoristaService],
 })
 export class CobrancasMotoristaModule {}

@@ -48,6 +48,16 @@ export class DiariaElegibilidadeService {
     return new Set(linhas.map((l) => l.id));
   }
 
+  /** DIA-01 — "hoje" no fuso do tenant (mesma regra do despacho), calculado no Postgres. */
+  async hoje(tenantId: string): Promise<string> {
+    const [linha]: { d: string }[] = await this.dataSource.query(
+      `SELECT to_char((now() AT TIME ZONE COALESCE(
+         (SELECT timezone FROM tenant_locales WHERE tenant_id = $1 LIMIT 1), 'America/Sao_Paulo'))::date, 'YYYY-MM-DD') AS d`,
+      [tenantId],
+    );
+    return linha.d;
+  }
+
   async exigeDiariaPendente(tenantId: string, motoristaId: string): Promise<boolean> {
     return (await this.semDiariaPagaHoje(tenantId, [motoristaId])).has(motoristaId);
   }

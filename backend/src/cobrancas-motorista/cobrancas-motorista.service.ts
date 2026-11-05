@@ -9,7 +9,10 @@ import { PaymentsService, EfeitoPagamento } from '../payments/payments.service';
 import { Payment, PaymentMethod, PaymentStatus, ReferenciaPagamento } from '../payments/entities/payment.entity';
 import { PaymentRouterService } from '../payment-providers/payment-router.service';
 import { ContextoNegocio, MetodoPagamento } from '../payment-providers/entities/payment-routing-rule.entity';
-import { TOLERANCIA_INADIMPLENCIA_DIAS } from '../billing-plans/billing-plans.service';
+import { BillingPlansService, TOLERANCIA_INADIMPLENCIA_DIAS } from '../billing-plans/billing-plans.service';
+import { DriverDailyPayment, DiariaStatus } from '../billing-plans/entities/driver-daily-payment.entity';
+import { DiariaElegibilidadeService } from '../billing-plans/diaria-elegibilidade.service';
+import { EventsGateway } from '../events/events.gateway';
 
 // Nova tentativa de gerar a cobrança de uma parcela depois de um erro de
 // configuração (ex.: franquia ainda sem regra MENSALIDADE/BOLETO).
@@ -36,6 +39,24 @@ export interface ParcelaVisao {
   pendencia: string | null;
 }
 
+/** Diária de hoje como o app do motorista a vê (DIA-01). */
+export interface DiariaVisao {
+  referenceDate: string;
+  /** A modalidade do motorista cobra diária (DAILY_FEE/HYBRID — mesma regra do DIA-02). */
+  exigeDiaria: boolean;
+  valor: number | null;
+  status: DiariaStatus | null;
+  pagamentoStatus: PaymentStatus | null;
+  liberacaoAutomatica: boolean;
+  pixPayload: string | null;
+  pixQrCode: string | null;
+  pixExpiraEm: Date | null;
+}
+
+export function liberacaoAutomatica(plan: Pick<DriverBillingPlan, 'paymentConfig'> | null | undefined): boolean {
+  return (plan?.paymentConfig as { liberacaoAutomatica?: boolean } | null)?.liberacaoAutomatica === true;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 //  Cobranças do motorista pelo Motor de Roteamento (Etapa 2):
 //   • MEN-03 / MEN-08 — a cobrança de cada parcela da mensalidade (boleto ou
@@ -58,7 +79,119 @@ export class CobrancasMotoristaService {
     @InjectRepository(Motorista) private readonly motoristaRepo: Repository<Motorista>,
     private readonly paymentsService: PaymentsService,
     private readonly router: PaymentRouterService,
+    @InjectRepository(DriverDailyPayment) private readonly diariaRepo: Repository<DriverDailyPayment>,
+    private readonly billingPlans: BillingPlansService,
+    private readonly elegibilidade: DiariaElegibilidadeService,
+    private readonly events: EventsGateway,
   ) {}
+
+  /** Motorista do usuário do JWT (sempre pelo `sub`, nunca por id vindo do cliente). */
+  async motoristaDoUsuario(userId: string): Promise<Motorista> {
+    const motorista = await this.motoristaRepo.findOne({ where: { userId } });
+    if (!motorista) throw new NotFoundException('Perfil de motorista não encontrado');
+    return motorista;
+  }
+
+  // ─── DIA-01 — diária por Pix com liberação automática ──────────────────
+  /** Plano que rege a diária do motorista (o dele; senão o principal da franquia — mesma regra do DIA-02). */
+  private async planoDaDiaria(motorista: Motorista): Promise<DriverBillingPlan | null> {
+    return (await this.billingPlans.findPlanForDriver(motorista.id)) ?? (await this.billingPlans.findActivePlan(motorista.tenantId));
+  }
+
+  /** Diária de hoje (fuso do tenant) como o app a vê. */
+  async diariaDeHoje(userId: string): Promise<DiariaVisao> {
+    const motorista = await this.motoristaDoUsuario(userId);
+    const plan = await this.planoDaDiaria(motorista);
+    const referenceDate = await this.elegibilidade.hoje(motorista.tenantId);
+    const exige = plan?.billingType === BillingType.DAILY_FEE || plan?.billingType === BillingType.HYBRID;
+    const diaria = await this.diariaRepo.findOne({ where: { driverId: motorista.id, tenantId: motorista.tenantId, referenceDate } });
+    const payment = diaria ? (await this.paymentsService.findPorReferencia(ReferenciaPagamento.DIARIA, [diaria.id]))[0] ?? null : null;
+    return this.visaoDiaria(referenceDate, exige, plan, diaria, payment);
+  }
+
+  /**
+   * DIA-01 — gera (ou devolve a viva) a cobrança Pix da diária de HOJE pelo
+   * roteador (MENSALIDADE/PIX). Valor = `plan.value` do servidor; uma diária
+   * por motorista por dia (UNIQUE driver_id+reference_date).
+   */
+  async gerarPixDiaria(userId: string): Promise<DiariaVisao> {
+    const motorista = await this.motoristaDoUsuario(userId);
+    const plan = await this.planoDaDiaria(motorista);
+    if (!plan || (plan.billingType !== BillingType.DAILY_FEE && plan.billingType !== BillingType.HYBRID)) {
+      throw new BadRequestException('A sua modalidade não cobra diária.');
+    }
+    const valor = Number(plan.value);
+    if (!(valor > 0)) throw new BadRequestException('A franquia ainda não definiu o valor da diária.');
+    const referenceDate = await this.elegibilidade.hoje(motorista.tenantId);
+    const onde = { driverId: motorista.id, tenantId: motorista.tenantId, referenceDate };
+    let diaria = await this.diariaRepo.findOne({ where: onde });
+    if (!diaria) {
+      try {
+        diaria = await this.diariaRepo.save(this.diariaRepo.create({ ...onde, value: valor, status: DiariaStatus.PENDENTE, paidAt: null }));
+      } catch (err: any) {
+        if (err?.code !== '23505') throw err;
+        diaria = (await this.diariaRepo.findOne({ where: onde }))!;
+      }
+    }
+    if (diaria.status === DiariaStatus.PAGA) return this.diariaDeHoje(userId);
+    const payment = await this.paymentsService.cobrarMotorista({
+      referenciaTipo: ReferenciaPagamento.DIARIA, referenciaId: diaria.id, tenantId: motorista.tenantId, driverId: motorista.id,
+      valor: Number(diaria.value), metodo: PaymentMethod.PIX, vencimento: new Date(),
+      descricao: `Diária ${referenceDate}`,
+      cliente: { name: motorista.name, document: motorista.cpf ?? undefined, email: motorista.email ?? undefined },
+    });
+    return this.visaoDiaria(referenceDate, true, plan, diaria, payment);
+  }
+
+  private visaoDiaria(
+    referenceDate: string, exige: boolean, plan: DriverBillingPlan | null, diaria: DriverDailyPayment | null, payment: Payment | null,
+  ): DiariaVisao {
+    const viva = !!payment && payment.status === PaymentStatus.PENDENTE;
+    return {
+      referenceDate,
+      exigeDiaria: exige,
+      valor: diaria ? Number(diaria.value) : exige && plan ? Number(plan.value) : null,
+      status: diaria?.status ?? null,
+      pagamentoStatus: payment?.status ?? null,
+      liberacaoAutomatica: liberacaoAutomatica(plan),
+      pixPayload: viva ? payment!.pixPayload ?? null : null,
+      pixQrCode: viva ? payment!.pixQrCode ?? null : null,
+      pixExpiraEm: viva ? payment!.pixExpiraEm ?? null : null,
+    };
+  }
+
+  /**
+   * DIA-01 — Pix da diária confirmado pelo gateway (webhook assinado ou
+   * consulta). Com `liberacaoAutomatica=true` a diária vira PAGA na hora (o
+   * DIA-02 libera o motorista) e o app recebe o evento WS, sem ação humana;
+   * com `false` fica aguardando a aprovação manual no painel (o pagamento já
+   * aparece APROVADO para a franquia conferir).
+   */
+  private async aplicarEfeitoDiaria(ef: EfeitoPagamento): Promise<void> {
+    if (ef.status !== PaymentStatus.APROVADO) return;
+    const diaria = await this.diariaRepo.findOne({ where: { id: ef.referenciaId! } });
+    if (!diaria) return;
+    const motorista = await this.motoristaRepo.findOne({ where: { id: diaria.driverId, tenantId: diaria.tenantId } });
+    if (!motorista) return;
+    const automatica = liberacaoAutomatica(await this.planoDaDiaria(motorista));
+    let liberado = false;
+    if (automatica) {
+      const claim = await this.diariaRepo.update(
+        { id: diaria.id, status: In([DiariaStatus.PENDENTE, DiariaStatus.ATRASADA]) },
+        { status: DiariaStatus.PAGA, paidAt: new Date() },
+      );
+      if (!claim.affected) return; // reentrega: já liberado antes
+      liberado = true;
+    }
+    if (motorista.userId) {
+      this.events.notifyUser(motorista.userId, 'driver.diaria.confirmada', {
+        diariaId: diaria.id, referenceDate: diaria.referenceDate, liberado,
+        mensagem: liberado
+          ? 'Diária confirmada, você está liberado para receber corridas.'
+          : 'Pix da diária recebido. A franquia vai liberar você em instantes.',
+      });
+    }
+  }
 
   /**
    * MEN-08 — gera (ou devolve a viva) a cobrança da parcela. Idempotente: a
@@ -134,6 +267,16 @@ export class CobrancasMotoristaService {
     return n;
   }
 
+  /** MEN-05/MEN-10 — o próprio motorista gera (ou reabre) a cobrança de UMA parcela dele. */
+  async gerarCobrancaParcelaDoMotorista(userId: string, parcelaId: string): Promise<ParcelaVisao> {
+    const motorista = await this.motoristaDoUsuario(userId);
+    const parcela = await this.parcelaRepo.findOne({ where: { id: parcelaId, driverId: motorista.id, tenantId: motorista.tenantId } });
+    if (!parcela) throw new NotFoundException('Parcela não encontrada');
+    await this.gerarCobrancaParcela(parcela.id);
+    const visao = await this.parcelasDoMotorista(motorista.id, motorista.tenantId);
+    return visao.find((v) => v.id === parcela.id)!;
+  }
+
   /** Visão das parcelas de um motorista, com os dados da cobrança (boleto/Pix). */
   async parcelasDoMotorista(driverId: string, tenantId: string): Promise<ParcelaVisao[]> {
     const parcelas = await this.parcelaRepo.find({ where: { driverId, tenantId }, order: { ciclo: 'DESC', numero: 'ASC' }, take: 48 });
@@ -164,9 +307,11 @@ export class CobrancasMotoristaService {
    */
   async aplicarEfeitos(efeitos: EfeitoPagamento[]): Promise<void> {
     for (const ef of efeitos) {
-      if (ef.referenciaTipo !== ReferenciaPagamento.MENSALIDADE || !ef.referenciaId) continue;
+      if (!ef.referenciaId) continue;
+      if (ef.referenciaTipo !== ReferenciaPagamento.MENSALIDADE && ef.referenciaTipo !== ReferenciaPagamento.DIARIA) continue;
       try {
-        await this.aplicarEfeitoParcela(ef);
+        if (ef.referenciaTipo === ReferenciaPagamento.DIARIA) await this.aplicarEfeitoDiaria(ef);
+        else await this.aplicarEfeitoParcela(ef);
       } catch (err) {
         this.logger.warn(`Efeito ${ef.status} na parcela ${ef.referenciaId} falhou: ${(err as Error).message}`);
       }

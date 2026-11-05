@@ -35,8 +35,22 @@ function montar(planoCfg: Record<string, unknown> | null = null) {
   const router: any = {
     resolverCadeiaObrigatoria: jest.fn().mockResolvedValue([{ tenantPaymentProvider: { id: 'gw-1', custoBoleto: '3.49' } }]),
   };
-  const service = new CobrancasMotoristaService(parcelaRepo, subRepo, planRepo, motoristaRepo, paymentsService, router);
-  return { service, parcelaRepo, subRepo, paymentsService, router };
+  const diariaRepo: any = {
+    findOne: jest.fn().mockResolvedValue(null),
+    create: jest.fn((x) => x),
+    save: jest.fn(async (x) => ({ id: 'dia-1', ...x })),
+    update: jest.fn().mockResolvedValue({ affected: 1 }),
+  };
+  const billingPlans: any = {
+    findPlanForDriver: jest.fn().mockResolvedValue(null),
+    findActivePlan: jest.fn().mockResolvedValue({ id: 'plan-d', billingType: BillingType.DAILY_FEE, value: 45, paymentConfig: { liberacaoAutomatica: true } }),
+  };
+  const elegibilidade: any = { hoje: jest.fn().mockResolvedValue('2026-11-05') };
+  const events: any = { notifyUser: jest.fn() };
+  const service = new CobrancasMotoristaService(
+    parcelaRepo, subRepo, planRepo, motoristaRepo, paymentsService, router, diariaRepo, billingPlans, elegibilidade, events,
+  );
+  return { service, parcelaRepo, subRepo, paymentsService, router, diariaRepo, billingPlans, elegibilidade, events, motoristaRepo };
 }
 
 describe('CobrancasMotoristaService', () => {
@@ -94,6 +108,83 @@ describe('CobrancasMotoristaService', () => {
       expect(parcelaRepo.find).toHaveBeenCalledWith(expect.objectContaining({ where: { driverId: 'mot-1', tenantId: 'tenant-A' } }));
       expect(visao[0]).toMatchObject({ boletoUrl: 'https://gw/b/1', boletoLinhaDigitavel: expect.stringContaining('34191'), pendencia: null });
       expect(visao[1]).toMatchObject({ boletoUrl: null, pendencia: expect.stringContaining('MENSALIDADE/BOLETO') });
+    });
+  });
+
+  describe('DIA-01 — diária por Pix com liberação automática', () => {
+    const motoristaDoJwt = { id: 'mot-1', userId: 'user-1', tenantId: 'tenant-A', name: 'Ana', cpf: '12345678900', email: 'ana@x.com' };
+    const efDiaria = (status: PaymentStatus) => ({
+      paymentId: 'pay-d', referenciaTipo: ReferenciaPagamento.DIARIA, referenciaId: 'dia-1', rideId: null, tenantId: 'tenant-A',
+      passengerId: null, driverId: 'mot-1', status, anterior: PaymentStatus.PENDENTE, valor: 45,
+    });
+
+    it('gera o Pix da diária de HOJE (fuso do tenant) pelo roteador com o valor do plano no servidor', async () => {
+      const { service, paymentsService, diariaRepo, motoristaRepo, elegibilidade } = montar();
+      motoristaRepo.findOne.mockResolvedValue(motoristaDoJwt);
+      paymentsService.cobrarMotorista.mockResolvedValue({ id: 'pay-d', status: PaymentStatus.PENDENTE, pixPayload: '000201pix', pixQrCode: 'b64', pixExpiraEm: new Date() });
+
+      const visao = await service.gerarPixDiaria('user-1');
+
+      expect(motoristaRepo.findOne).toHaveBeenCalledWith({ where: { userId: 'user-1' } });
+      expect(elegibilidade.hoje).toHaveBeenCalledWith('tenant-A');
+      expect(diariaRepo.save).toHaveBeenCalledWith(expect.objectContaining({ driverId: 'mot-1', tenantId: 'tenant-A', referenceDate: '2026-11-05', value: 45, status: 'PENDENTE' }));
+      expect(paymentsService.cobrarMotorista).toHaveBeenCalledWith(expect.objectContaining({
+        referenciaTipo: ReferenciaPagamento.DIARIA, referenciaId: 'dia-1', valor: 45, metodo: PaymentMethod.PIX,
+      }));
+      expect(visao).toMatchObject({ referenceDate: '2026-11-05', exigeDiaria: true, valor: 45, pixPayload: '000201pix', liberacaoAutomatica: true });
+    });
+
+    it('diária já paga hoje não gera outro Pix', async () => {
+      const { service, paymentsService, diariaRepo, motoristaRepo } = montar();
+      motoristaRepo.findOne.mockResolvedValue(motoristaDoJwt);
+      diariaRepo.findOne.mockResolvedValue({ id: 'dia-1', value: 45, status: 'PAGA', referenceDate: '2026-11-05' });
+      await service.gerarPixDiaria('user-1');
+      expect(paymentsService.cobrarMotorista).not.toHaveBeenCalled();
+    });
+
+    it('corrida concorrente criando a mesma diária (23505) reaproveita a linha do UNIQUE', async () => {
+      const { service, paymentsService, diariaRepo, motoristaRepo } = montar();
+      motoristaRepo.findOne.mockResolvedValue(motoristaDoJwt);
+      diariaRepo.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'dia-9', value: 45, status: 'PENDENTE' });
+      diariaRepo.save.mockRejectedValueOnce({ code: '23505' });
+      paymentsService.cobrarMotorista.mockResolvedValue({ id: 'pay-d', status: PaymentStatus.PENDENTE });
+      await service.gerarPixDiaria('user-1');
+      expect(paymentsService.cobrarMotorista).toHaveBeenCalledWith(expect.objectContaining({ referenciaId: 'dia-9' }));
+    });
+
+    it('modalidade sem diária (comissão) é recusada', async () => {
+      const { service, billingPlans, motoristaRepo } = montar();
+      motoristaRepo.findOne.mockResolvedValue(motoristaDoJwt);
+      billingPlans.findActivePlan.mockResolvedValue({ billingType: BillingType.COMMISSION, value: 20 });
+      await expect(service.gerarPixDiaria('user-1')).rejects.toThrow('não cobra diária');
+    });
+
+    it('Pix confirmado + liberacaoAutomatica=true → diária PAGA e evento WS ao motorista, sem ação humana', async () => {
+      const { service, diariaRepo, motoristaRepo, events } = montar();
+      diariaRepo.findOne.mockResolvedValue({ id: 'dia-1', tenantId: 'tenant-A', driverId: 'mot-1', referenceDate: '2026-11-05', status: 'PENDENTE' });
+      motoristaRepo.findOne.mockResolvedValue(motoristaDoJwt);
+      await service.aplicarEfeitos([efDiaria(PaymentStatus.APROVADO)]);
+      expect(diariaRepo.update).toHaveBeenCalledWith(expect.objectContaining({ id: 'dia-1' }), expect.objectContaining({ status: 'PAGA', paidAt: expect.any(Date) }));
+      expect(events.notifyUser).toHaveBeenCalledWith('user-1', 'driver.diaria.confirmada', expect.objectContaining({ liberado: true }));
+    });
+
+    it('liberacaoAutomatica=false → diária segue aguardando a aprovação manual no painel', async () => {
+      const { service, diariaRepo, motoristaRepo, events, billingPlans } = montar();
+      billingPlans.findActivePlan.mockResolvedValue({ billingType: BillingType.DAILY_FEE, value: 45, paymentConfig: { liberacaoAutomatica: false } });
+      diariaRepo.findOne.mockResolvedValue({ id: 'dia-1', tenantId: 'tenant-A', driverId: 'mot-1', referenceDate: '2026-11-05', status: 'PENDENTE' });
+      motoristaRepo.findOne.mockResolvedValue(motoristaDoJwt);
+      await service.aplicarEfeitos([efDiaria(PaymentStatus.APROVADO)]);
+      expect(diariaRepo.update).not.toHaveBeenCalled();
+      expect(events.notifyUser).toHaveBeenCalledWith('user-1', 'driver.diaria.confirmada', expect.objectContaining({ liberado: false }));
+    });
+
+    it('webhook duplicado da diária não emite o evento de novo', async () => {
+      const { service, diariaRepo, motoristaRepo, events } = montar();
+      diariaRepo.findOne.mockResolvedValue({ id: 'dia-1', tenantId: 'tenant-A', driverId: 'mot-1', status: 'PAGA' });
+      diariaRepo.update.mockResolvedValue({ affected: 0 });
+      motoristaRepo.findOne.mockResolvedValue(motoristaDoJwt);
+      await service.aplicarEfeitos([efDiaria(PaymentStatus.APROVADO)]);
+      expect(events.notifyUser).not.toHaveBeenCalled();
     });
   });
 
