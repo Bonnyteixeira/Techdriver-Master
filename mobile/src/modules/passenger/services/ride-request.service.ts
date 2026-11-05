@@ -94,8 +94,8 @@ export const rideRequestService = {
   },
 
   // ─── Cupom ────────────────────────────────────────────────────────────────
-  async validateCoupon(codigo: string, passageiroId: string, valorCorrida?: number): Promise<CouponValidationDto> {
-    const { data } = await api.post(Endpoints.CUPOM_VALIDAR, { codigo, passageiroId, valorCorrida });
+  async validateCoupon(codigo: string, passageiroId: string, valorCorrida?: number, categoriaId?: string): Promise<CouponValidationDto> {
+    const { data } = await api.post(Endpoints.CUPOM_VALIDAR, { codigo, passageiroId, valorCorrida, categoriaId });
     return data.data;
   },
 

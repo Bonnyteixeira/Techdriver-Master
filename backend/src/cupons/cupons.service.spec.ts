@@ -4,6 +4,7 @@ import { ConflictException, ForbiddenException, NotFoundException } from '@nestj
 import { CuponsService, RequestingUser } from './cupons.service';
 import { Cupom, CupomStatus, TipoDesconto } from './entities/cupom.entity';
 import { CupomUso } from './entities/cupom-uso.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { Role } from '../roles/roles.enum';
 
 // RN-QA-006 + TD-A02/TD-B05: isolamento multi-tenant obrigatório e consumo
@@ -47,6 +48,8 @@ const mockUsosRepo = {
   save: jest.fn((v: any) => Promise.resolve({ id: 'uso-1', ...v })),
 };
 
+const mockPassageirosRepo = { findOne: jest.fn().mockResolvedValue({ id: 'pass-do-jwt' }) };
+
 const makeCupom = (tenantId: string | null, overrides: Partial<Cupom> = {}): Partial<Cupom> => ({
   id: `cupom-${tenantId ?? 'global'}`,
   tenantId,
@@ -71,6 +74,7 @@ describe('CuponsService', () => {
         CuponsService,
         { provide: getRepositoryToken(Cupom), useValue: mockRepo },
         { provide: getRepositoryToken(CupomUso), useValue: mockUsosRepo },
+        { provide: getRepositoryToken(Passageiro), useValue: mockPassageirosRepo },
       ],
     }).compile();
 
@@ -234,6 +238,29 @@ describe('CuponsService', () => {
       mockQB.getOne.mockResolvedValue(makeCupom('tenant-A', { tipoDesconto: TipoDesconto.VALOR_FIXO, valorDesconto: 500 }));
       const result = await service.validar({ codigo: 'DESC10', passageiroId: 'p1', valorCorrida: 30 }, { role: Role.PASSENGER, tenantId: 'tenant-A' });
       expect(result.desconto).toBe(30);
+    });
+
+    // F3-15 — a prévia dizia "válido" para cupom de outra categoria e para
+    // quem já tinha esgotado o limite por usuário; a corrida recusava depois.
+    it('F3-15 — cupom de outra categoria é recusado já na prévia', async () => {
+      mockQB.getOne.mockResolvedValue(makeCupom('tenant-A', { categoriaId: 'cat-premium' } as any));
+      const result = await service.validar(
+        { codigo: 'DESC10', passageiroId: 'p1', valorCorrida: 50, categoriaId: 'cat-economico' },
+        { sub: 'u1', role: Role.PASSENGER, tenantId: 'tenant-A' },
+      );
+      expect(result).toMatchObject({ valido: false, mensagem: 'Cupom não é válido para a categoria desta corrida' });
+    });
+
+    it('F3-15 — limite por usuário conferido pelo passageiro do JWT (não pelo passageiroId do corpo)', async () => {
+      mockQB.getOne.mockResolvedValue(makeCupom('tenant-A', { limiteUsoPorUsuario: 1 } as any));
+      mockUsosRepo.count.mockResolvedValueOnce(1);
+      const result = await service.validar(
+        { codigo: 'DESC10', passageiroId: 'outra-pessoa', valorCorrida: 50 },
+        { sub: 'u1', role: Role.PASSENGER, tenantId: 'tenant-A' },
+      );
+      expect(mockPassageirosRepo.findOne).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: 'u1', tenantId: 'tenant-A' } }));
+      expect(mockUsosRepo.count).toHaveBeenCalledWith({ where: { cupomId: expect.any(String), passageiroId: 'pass-do-jwt' } });
+      expect(result).toMatchObject({ valido: false, mensagem: 'Você já utilizou este cupom o número máximo de vezes permitido' });
     });
   });
 

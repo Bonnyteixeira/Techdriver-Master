@@ -429,7 +429,9 @@ export default function RideRequestScreen() {
     setCouponLoading(true);
     try {
       const passenger = await passengerService.getMe();
-      const result = await rideRequestService.validateCoupon(couponCode.trim().toUpperCase(), passenger.id, estimate?.total);
+      // F3-15 — a categoria escolhida vai junto: cupom de outra categoria é
+      // recusado já na prévia (o servidor também confere o limite por usuário).
+      const result = await rideRequestService.validateCoupon(couponCode.trim().toUpperCase(), passenger.id, estimate?.total, selectedCategoryId ?? undefined);
       setCouponResult(result);
     } catch {
       setCouponResult({ valido: false, desconto: 0, mensagem: 'Não foi possível validar o cupom agora.' });
