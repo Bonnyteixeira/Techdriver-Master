@@ -120,6 +120,11 @@ export function destinoAposSolicitar(pagamento: { status: string } | null | unde
   return pagamento?.status === 'RECUSADO' ? 'FALHA' : 'BUSCA';
 }
 
+/** F3-13 / TELA-20 — depois da nova tentativa: recusou de novo fica na tela de falha; o resto segue. */
+export function aposNovaTentativa(p: Pick<PagamentoCorridaDto, 'status'>): 'BUSCA' | 'RECUSADO' {
+  return p.status === 'RECUSADO' ? 'RECUSADO' : 'BUSCA';
+}
+
 /** F3-16 — etapa "Pagamento validado" com o status REAL (antes era fixa). */
 export function etapaPagamento(metodo: RidePaymentMethod | null | undefined, status: StatusPagamento | null | undefined): {
   concluida: boolean; label: string;
