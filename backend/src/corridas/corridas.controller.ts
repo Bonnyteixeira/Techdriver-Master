@@ -656,6 +656,19 @@ export class CorridasController {
     return { success: true, message: 'Corrida removida do seu histórico' };
   }
 
+  // RN-055 — taxa que o cancelamento cobraria agora (o app mostra antes de
+  // confirmar). Mesma posse do cancelar.
+  @Get(':id/taxa-cancelamento')
+  @Roles(Role.PASSENGER, Role.DRIVER, Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Taxa de cancelamento da corrida agora (categoria, status e tempo desde o aceite)' })
+  async taxaCancelamento(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: RequestingUser & { sub: string },
+  ) {
+    const data = await this.corrService.consultarTaxaCancelamento(id, user);
+    return { success: true, data };
+  }
+
   @Patch(':id/cancelar')
   @Roles(Role.PASSENGER, Role.DRIVER, Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
   @ApiOperation({ summary: 'Cancelar corrida — PASSENGER só a própria, DRIVER só a atribuída, admin no tenant' })

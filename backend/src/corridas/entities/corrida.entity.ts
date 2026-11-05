@@ -354,6 +354,15 @@ export class Corrida {
   @Column({ name: 'multa_cancelamento_motivo', type: 'text', nullable: true })
   multaCancelamentoMotivo: string | null;
 
+  // RN-055 / RN-057 — taxa de cancelamento/no-show da categoria, calculada no
+  // servidor (cancelamento-politica.ts): o valor devido e quanto o saldo da
+  // carteira do passageiro cobriu (o cobrado é repassado ao motorista).
+  @Column({ name: 'taxa_cancelamento', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
+  taxaCancelamento: number | null;
+
+  @Column({ name: 'taxa_cancelamento_cobrada', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
+  taxaCancelamentoCobrada: number | null;
+
   // GATE FINAL (Zero Ressalvas) — Segurança & Risco, ressalva 01. Resultado da
   // avaliação da(s) SecurityRiskArea que cobrem `origemLat/Lng` NO MOMENTO da
   // criação (CorridasService.create → resolveRiskAreaContext), nunca

@@ -2,7 +2,7 @@ import { Role } from '../roles/roles.enum';
 import { CancelamentoMotivo, CorridaStatus } from './entities/corrida.entity';
 
 // ─────────────────────────────────────────────────────────────────────────────
-//  Etapa 5 — regras puras do cancelamento (RN-056).
+//  Etapa 5 — regras puras do cancelamento, do no-show e da espera (RN-055..058).
 //  Sem I/O: o CorridasService lê corrida/categoria/configuração e decide aqui,
 //  e os testes cobrem cada regra sem montar o service.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -44,4 +44,69 @@ export const STATUS_REDESPACHO = [
 
 export function deveRedespachar(motivo: CancelamentoMotivo, status: CorridaStatus): boolean {
   return motivo === CancelamentoMotivo.MOTORISTA_CANCELOU && STATUS_REDESPACHO.includes(status);
+}
+
+const arred = (v: number) => Math.round(v * 100) / 100;
+
+export interface TaxaCancelamento {
+  cobravel: boolean;
+  valor: number;
+  /** Fim da janela gratuita (ISO) quando ainda há motorista a caminho. */
+  gratisAte: string | null;
+  motivo: string;
+}
+
+// RN-055 — taxa de cancelamento do passageiro por categoria. Grátis antes de
+// haver motorista e dentro de `freeCancellationMinutes` contados do aceite;
+// depois disso (ou com o motorista já no local) cobra `cancellationFee`.
+export function calcularTaxaCancelamento(p: {
+  status: CorridaStatus;
+  aceitoAt: Date | null;
+  agora: Date;
+  cancellationFee: number | null | undefined;
+  freeCancellationMinutes: number | null | undefined;
+}): TaxaCancelamento {
+  const valor = arred(Math.max(0, Number(p.cancellationFee) || 0));
+  const gratis = (motivo: string, gratisAte: string | null = null): TaxaCancelamento => ({ cobravel: false, valor: 0, gratisAte, motivo });
+  if ([CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA].includes(p.status)) return gratis('Ainda sem motorista designado');
+  if (!STATUS_REDESPACHO.includes(p.status)) return gratis('Corrida não pode ser cancelada no status atual');
+  if (valor <= 0) return gratis('Categoria sem taxa de cancelamento');
+  if (p.status === CorridaStatus.MOTORISTA_CHEGOU) return { cobravel: true, valor, gratisAte: null, motivo: 'Motorista já está no local de embarque' };
+  const minutosGratis = Math.max(0, Number(p.freeCancellationMinutes) || 0);
+  const inicio = p.aceitoAt ?? p.agora;
+  const fim = new Date(inicio.getTime() + minutosGratis * 60_000);
+  if (p.agora < fim) return gratis('Dentro do tempo de cancelamento gratuito', fim.toISOString());
+  return { cobravel: true, valor, gratisAte: fim.toISOString(), motivo: 'Fora do tempo de cancelamento gratuito' };
+}
+
+// RN-057/058 — tolerância de espera: a da categoria quando configurada, senão
+// o "tempo de espera gratuito" do tenant (Painel > Corridas > Configurações) —
+// a mesma que o app do motorista mostra no contador.
+export function toleranciaEsperaMin(toleranciaCategoria: number | null | undefined, padraoTenant: number): number {
+  const cat = Number(toleranciaCategoria);
+  return Number.isFinite(cat) && cat > 0 ? cat : padraoTenant;
+}
+
+// RN-057 — no-show só depois da tolerância, com a espera aberta no servidor.
+export function noShowLiberadoEm(waitingStartedAt: Date | null, toleranciaMin: number): Date | null {
+  if (!waitingStartedAt) return null;
+  return new Date(waitingStartedAt.getTime() + toleranciaMin * 60_000);
+}
+
+// RN-058 — taxa de espera: minutos inteiros além da tolerância × valor/min da
+// categoria, limitados a `maxWaitMinutes` (0 = sem limite).
+export function calcularTaxaEspera(p: {
+  waitingStartedAt: Date | null;
+  embarqueAt: Date;
+  toleranciaMin: number;
+  valorPorMinuto: number | null | undefined;
+  maxMinutos: number | null | undefined;
+}): { minutosCobrados: number; valor: number } {
+  const porMin = Math.max(0, Number(p.valorPorMinuto) || 0);
+  if (!p.waitingStartedAt || porMin <= 0) return { minutosCobrados: 0, valor: 0 };
+  const esperados = Math.floor((p.embarqueAt.getTime() - p.waitingStartedAt.getTime()) / 60_000);
+  let minutos = Math.max(0, esperados - p.toleranciaMin);
+  const max = Math.max(0, Number(p.maxMinutos) || 0);
+  if (max > 0) minutos = Math.min(minutos, max);
+  return { minutosCobrados: minutos, valor: arred(minutos * porMin) };
 }

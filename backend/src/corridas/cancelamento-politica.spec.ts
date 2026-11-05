@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { montarComMocks } from '../../test/unit/fabrica-de-mocks';
 import { CorridasService } from './corridas.service';
@@ -9,7 +9,9 @@ import { EventsGateway } from '../events/events.gateway';
 import { RideEventsService } from '../ride-events/ride-events.service';
 import { DispatchService } from '../dispatch/dispatch.service';
 import { Role } from '../roles/roles.enum';
-import { deveRedespachar, motivosPermitidos } from './cancelamento-politica';
+import { calcularTaxaCancelamento, deveRedespachar, motivosPermitidos } from './cancelamento-politica';
+import { ServiceCategory } from '../service-categories/entities/service-category.entity';
+import { WalletsService } from '../wallets/wallets.service';
 
 const corrida = (over: Partial<Corrida> = {}): Corrida => ({
   id: 'c1', tenantId: 't1', passageiroId: 'p1', motoristaId: 'm1', status: CorridaStatus.MOTORISTA_A_CAMINHO,
@@ -77,5 +79,51 @@ describe('RN-056 — motivo por papel e redespacho', () => {
     for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
     const busca = mock(DispatchService).resolve.mock.calls[0]?.[0];
     expect([...busca.excluirIds]).toEqual(['m0', 'm1']);
+  });
+});
+
+describe('RN-055 — taxa de cancelamento por categoria', () => {
+  const base = { aceitoAt: new Date('2026-11-03T10:00:00Z'), cancellationFee: 7.5, freeCancellationMinutes: 2 };
+
+  it('grátis sem motorista, dentro da janela e em categoria sem taxa', () => {
+    expect(calcularTaxaCancelamento({ ...base, status: CorridaStatus.BUSCANDO_MOTORISTA, agora: new Date('2026-11-03T10:30:00Z') }).cobravel).toBe(false);
+    const dentro = calcularTaxaCancelamento({ ...base, status: CorridaStatus.MOTORISTA_A_CAMINHO, agora: new Date('2026-11-03T10:01:00Z') });
+    expect(dentro).toMatchObject({ cobravel: false, valor: 0, gratisAte: '2026-11-03T10:02:00.000Z' });
+    expect(calcularTaxaCancelamento({ ...base, cancellationFee: 0, status: CorridaStatus.MOTORISTA_CHEGOU, agora: new Date() }).cobravel).toBe(false);
+  });
+
+  it('cobra a taxa da categoria fora da janela ou com o motorista no local', () => {
+    expect(calcularTaxaCancelamento({ ...base, status: CorridaStatus.MOTORISTA_A_CAMINHO, agora: new Date('2026-11-03T10:03:00Z') }))
+      .toMatchObject({ cobravel: true, valor: 7.5 });
+    expect(calcularTaxaCancelamento({ ...base, status: CorridaStatus.MOTORISTA_CHEGOU, agora: new Date('2026-11-03T10:00:30Z') }))
+      .toMatchObject({ cobravel: true, valor: 7.5 });
+  });
+
+  it('cancelamento do passageiro fora da janela grava a taxa, debita a carteira e repassa ao motorista (antes: sem taxa nenhuma)', async () => {
+    const { servico, repo, mock } = await montar();
+    repo.findOne.mockResolvedValue(corrida({ aceitoAt: new Date(Date.now() - 10 * 60_000), categoriaId: 'cat1', pagamentoMetodo: 'DINHEIRO' as any }));
+    mock(getRepositoryToken(ServiceCategory)).findOne.mockResolvedValue({ id: 'cat1', cancellationFee: 6, freeCancellationMinutes: 3 });
+    mock(WalletsService).debitarSaldoInterno.mockResolvedValue(6);
+    mock(WalletsService).creditSettlement.mockResolvedValue(null);
+    jest.spyOn(servico as any, 'resolvePassageiroPeloUsuario').mockResolvedValue({ id: 'p1' });
+
+    await servico.cancelar('c1', CancelamentoMotivo.PASSAGEIRO_CANCELOU, undefined, passageiro);
+
+    const [, patch] = repo.update.mock.calls[0];
+    expect(patch).toMatchObject({ status: CorridaStatus.CANCELADA, taxaCancelamento: 6 });
+    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+    expect(mock(WalletsService).debitarSaldoInterno).toHaveBeenCalledWith('p1', 6, expect.stringContaining('Taxa de cancelamento'), 't1');
+    expect(repo.update).toHaveBeenCalledWith('c1', { taxaCancelamentoCobrada: 6 });
+    expect(mock(WalletsService).creditSettlement).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'm1', amount: 6 }));
+  });
+
+  it('consulta devolve o mesmo cálculo e respeita a posse', async () => {
+    const { servico, repo, mock } = await montar();
+    repo.findOne.mockResolvedValue(corrida({ aceitoAt: new Date(), categoriaId: 'cat1' }));
+    mock(getRepositoryToken(ServiceCategory)).findOne.mockResolvedValue({ id: 'cat1', cancellationFee: 6, freeCancellationMinutes: 3 });
+    jest.spyOn(servico as any, 'resolvePassageiroPeloUsuario').mockResolvedValue({ id: 'p1' });
+    await expect(servico.consultarTaxaCancelamento('c1', passageiro)).resolves.toMatchObject({ cobravel: false });
+    jest.spyOn(servico as any, 'resolvePassageiroPeloUsuario').mockResolvedValue({ id: 'outro' });
+    await expect(servico.consultarTaxaCancelamento('c1', passageiro)).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

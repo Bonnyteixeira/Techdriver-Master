@@ -6,7 +6,7 @@ import { Queue } from 'bullmq';
 import { Brackets, In, Repository, SelectQueryBuilder } from 'typeorm';
 import { DISPATCH_FOLLOWUP_QUEUE } from '../queue/queue.module';
 import { Corrida, CorridaStatus, CancelamentoMotivo, PagamentoMetodo, PagamentoStatus } from './entities/corrida.entity';
-import { STATUS_REDESPACHO, deveRedespachar, motivosPermitidos } from './cancelamento-politica';
+import { STATUS_REDESPACHO, TaxaCancelamento, calcularTaxaCancelamento, deveRedespachar, motivosPermitidos } from './cancelamento-politica';
 import { CorridaMensagem, CorridaMensagemTexto, CORRIDA_MENSAGEM_LABEL } from './entities/corrida-mensagem.entity';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
 import { UpdateCorridaDto } from './dto/update-corrida.dto';
@@ -2667,32 +2667,7 @@ export class CorridasService {
     requester?: RequestingUser & { sub?: string },
   ): Promise<Corrida> {
     const corrida = await this.findOne(id);
-
-    // Hardening P-04: antes esta rota não tinha @Roles, @CurrentUser nem
-    // escopo de tenant — qualquer usuário autenticado cancelava QUALQUER
-    // corrida (disparando estorno de pagamento). Agora: PASSENGER só a
-    // própria, DRIVER só a atribuída, admin travado no tenant, Matriz global.
-    let cancelledBy: string | null = null;
-    let cancelledByRole: string | null = null;
-    if (requester) {
-      cancelledBy = requester.sub ?? null;
-      cancelledByRole = requester.role ?? null;
-      if (requester.role === Role.PASSENGER) {
-        if (!requester.sub) throw new ForbiddenException('Sessão inválida');
-        const passageiro = await this.resolvePassageiroPeloUsuario(requester.sub);
-        if (corrida.passageiroId !== passageiro.id) {
-          throw new ForbiddenException('Você só pode cancelar a sua própria corrida');
-        }
-      } else if (requester.role === Role.DRIVER) {
-        if (!requester.sub) throw new ForbiddenException('Sessão inválida');
-        const motorista = await this.motoristasRepository.findOne({ where: { userId: requester.sub } });
-        if (!motorista || corrida.motoristaId !== motorista.id) {
-          throw new ForbiddenException('Você só pode cancelar a corrida atribuída a você');
-        }
-      } else if (!MASTER_ROLES.includes(requester.role)) {
-        assertTenantAccess(corrida.tenantId, requester);
-      }
-    }
+    const { cancelledBy, cancelledByRole } = await this.assertPodeCancelar(corrida, requester);
 
     const isCancelable = [
       CorridaStatus.SOLICITADA,
@@ -2721,6 +2696,12 @@ export class CorridasService {
     // disparavam RIDE_CANCELLED / notificação / reversão de pagamento em
     // duplicidade. Mesmo padrão de finalizar()/iniciar().
     const canceladoAt = new Date();
+    // RN-055 — a taxa do passageiro é decidida aqui, pelo status e pelo tempo
+    // desde o aceite, com os valores da categoria; o cliente não informa nada.
+    const taxa = motivo === CancelamentoMotivo.PASSAGEIRO_CANCELOU
+      ? await this.taxaCancelamentoDaCorrida(corrida, canceladoAt)
+      : null;
+    const taxaDevida = taxa?.cobravel ? taxa.valor : null;
     const claim = await this.corridasRepository.update(
       { id, status: In([
         CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA, CorridaStatus.MOTORISTA_ACEITO,
@@ -2731,11 +2712,53 @@ export class CorridasService {
         cancelamentoMotivo: motivo,
         cancelamentoDescricao: descricao,
         canceladoAt,
+        ...(taxaDevida ? { taxaCancelamento: taxaDevida } : {}),
       },
     );
     if (!claim.affected) {
       throw new ConflictException('Corrida não pode ser cancelada no status atual — o estado mudou');
     }
+    return this.aposCancelamento(corrida, motivo, descricao, canceladoAt, cancelledBy, cancelledByRole, taxaDevida);
+  }
+
+  // Hardening P-04: antes esta rota não tinha @Roles, @CurrentUser nem
+  // escopo de tenant — qualquer usuário autenticado cancelava QUALQUER
+  // corrida (disparando estorno de pagamento). Agora: PASSENGER só a
+  // própria, DRIVER só a atribuída, admin travado no tenant, Matriz global.
+  // Também guarda a consulta da taxa (RN-055) — mesma posse.
+  private async assertPodeCancelar(
+    corrida: Corrida, requester?: RequestingUser & { sub?: string },
+  ): Promise<{ cancelledBy: string | null; cancelledByRole: string | null }> {
+    let cancelledBy: string | null = null;
+    let cancelledByRole: string | null = null;
+    if (requester) {
+      cancelledBy = requester.sub ?? null;
+      cancelledByRole = requester.role ?? null;
+      if (requester.role === Role.PASSENGER) {
+        if (!requester.sub) throw new ForbiddenException('Sessão inválida');
+        const passageiro = await this.resolvePassageiroPeloUsuario(requester.sub);
+        if (corrida.passageiroId !== passageiro.id) {
+          throw new ForbiddenException('Você só pode cancelar a sua própria corrida');
+        }
+      } else if (requester.role === Role.DRIVER) {
+        if (!requester.sub) throw new ForbiddenException('Sessão inválida');
+        const motorista = await this.motoristasRepository.findOne({ where: { userId: requester.sub } });
+        if (!motorista || corrida.motoristaId !== motorista.id) {
+          throw new ForbiddenException('Você só pode cancelar a corrida atribuída a você');
+        }
+      } else if (!MASTER_ROLES.includes(requester.role)) {
+        assertTenantAccess(corrida.tenantId, requester);
+      }
+    }
+    return { cancelledBy, cancelledByRole };
+  }
+
+  // Efeitos de um cancelamento já gravado (UPDATE condicional venceu).
+  private async aposCancelamento(
+    corrida: Corrida, motivo: CancelamentoMotivo, descricao: string | undefined, canceladoAt: Date,
+    cancelledBy: string | null, cancelledByRole: string | null, taxaDevida: number | null,
+  ): Promise<Corrida> {
+    const id = corrida.id;
     // P-04: trilha de auditoria — quem/qual papel/quando. `cancelledBy`/
     // `cancelledByRole` vão pro rastro em ride_events (SECURITY_EVENT), sem
     // coluna nova. `ride.cancelled` (minúsculo) mantido — é o nome que o mobile
@@ -2743,7 +2766,7 @@ export class CorridasService {
     this.eventsGateway.broadcastToRide(id, 'ride.cancelled', { corridaId: id, motivo, descricao: descricao ?? null });
     void this.rideEventsService.registrar({
       rideId: id, tenantId: corrida.tenantId, event: 'RIDE_CANCELLED',
-      metadata: { motivo, descricao: descricao ?? null, cancelledBy, cancelledByRole, canceladoAt: canceladoAt.toISOString() },
+      metadata: { motivo, descricao: descricao ?? null, cancelledBy, cancelledByRole, canceladoAt: canceladoAt.toISOString(), taxaCancelamento: taxaDevida },
     });
     void this.rideEventsService.registrar({
       rideId: id, tenantId: corrida.tenantId, event: 'SECURITY_EVENT',
@@ -2751,10 +2774,13 @@ export class CorridasService {
     }).catch(() => {});
     // Reversão do pagamento (libera reserva da Carteira / estorna cartão já
     // cobrado / cancela cobrança Pix pendente) — best-effort, nunca desfaz o
-    // cancelamento já persistido acima se a reversão falhar.
-    void this.reverterPagamento(corrida).catch((err) =>
-      this.logger.warn(`Reversão de pagamento falhou pra corrida ${id}: ${(err as Error).message}`),
-    );
+    // cancelamento já persistido acima se a reversão falhar. RN-055/057: a
+    // taxa devida é cobrada DEPOIS da reversão (a reserva da Carteira volta
+    // ao saldo antes do débito da taxa).
+    void this.reverterPagamento(corrida)
+      .catch((err) => this.logger.warn(`Reversão de pagamento falhou pra corrida ${id}: ${(err as Error).message}`))
+      .then(() => (taxaDevida ? this.cobrarTaxaCancelamento(corrida, taxaDevida, motivo) : undefined))
+      .catch((err) => this.logger.warn(`Cobrança da taxa de cancelamento falhou pra corrida ${id}: ${(err as Error).message}`));
     // Missão Enterprise Gold (achado C2 — Regras Operacionais,
     // `aplicarMulta`/`permitirCancelamentoSemMulta`) — só quando o
     // CANCELAMENTO É do passageiro (cobrar multa de um cancelamento por
@@ -2809,6 +2835,44 @@ export class CorridasService {
       }
     }
     return canceladas;
+  }
+
+  // RN-055 — o que o app mostra antes de confirmar o cancelamento: mesma
+  // função que o cancelar() aplica, então o valor exibido é o cobrado.
+  async consultarTaxaCancelamento(id: string, requester: RequestingUser & { sub?: string }): Promise<TaxaCancelamento> {
+    const corrida = await this.findOne(id);
+    await this.assertPodeCancelar(corrida, requester);
+    return this.taxaCancelamentoDaCorrida(corrida, new Date());
+  }
+
+  private async taxaCancelamentoDaCorrida(corrida: Corrida, agora: Date): Promise<TaxaCancelamento> {
+    const categoria = corrida.categoriaId
+      ? await this.serviceCategoriesRepository.findOne({ where: { id: corrida.categoriaId, tenantId: corrida.tenantId } })
+      : null;
+    return calcularTaxaCancelamento({
+      status: corrida.status, aceitoAt: corrida.aceitoAt ?? null, agora,
+      cancellationFee: categoria?.cancellationFee, freeCancellationMinutes: categoria?.freeCancellationMinutes,
+    });
+  }
+
+  // RN-055 / RN-057 — cobra a taxa devida do saldo da carteira do passageiro
+  // (mesmo débito da multa de serviços, nunca deixa saldo negativo) e repassa
+  // o que foi cobrado ao motorista que se deslocou. O que o saldo não cobriu
+  // fica registrado em `taxaCancelamento` (devido) × `taxaCancelamentoCobrada`.
+  private async cobrarTaxaCancelamento(corrida: Corrida, valor: number, motivo: CancelamentoMotivo): Promise<void> {
+    const rotulo = CANCELAMENTO_MOTIVO_LABEL[motivo] ?? motivo;
+    const cobrado = await this.walletsService.debitarSaldoInterno(
+      corrida.passageiroId, valor, `Taxa de cancelamento — corrida ${corrida.id} (${rotulo})`, corrida.tenantId,
+    );
+    await this.corridasRepository.update(corrida.id, { taxaCancelamentoCobrada: cobrado });
+    if (cobrado > 0 && corrida.motoristaId) {
+      await this.walletsService.creditSettlement({
+        ownerId: corrida.motoristaId, ownerType: WalletOwnerType.DRIVER, tenantId: corrida.tenantId,
+        amount: cobrado, referenceId: deterministicUuid(`cancel-fee-${corrida.id}`),
+        description: `Compensação de cancelamento — corrida ${corrida.id} (${rotulo})`,
+        type: TransactionType.CREDITO,
+      });
+    }
   }
 
   // RN-056 / EST-04 — MOTORISTA_ACEITO/A_CAMINHO/CHEGOU → BUSCANDO_MOTORISTA.
