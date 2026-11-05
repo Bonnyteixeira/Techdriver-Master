@@ -2218,8 +2218,8 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     });
   });
 
-  describe('finalizar — Estado 09 (repasses motorista/franquia/matriz)', () => {
-    it('credita a carteira do motorista e divide a comissão entre franquia e matriz pela OperationalRule', async () => {
+  describe('finalizar — Estado 09 (repasses motorista/franquia)', () => {
+    it('DEC-01 / D1 — credita o motorista e a comissão INTEIRA à franquia; a Matriz não recebe nada da corrida', async () => {
       const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, { motoristaId: 'motorista-1' });
       mockCorridasRepo.findOne
         .mockResolvedValueOnce(corrida)
@@ -2238,16 +2238,16 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       expect(mockWalletsService.creditSettlement).toHaveBeenCalledWith(expect.objectContaining({
         ownerId: 'motorista-1', amount: 80, referenceId: 'corrida-1',
       }));
-      // Gate 6.0 (F1): a franquia recebe a comissão INTEIRA (20) e repassa a
-      // fatia da Matriz (5) como ROYALTY — líquido = 15, o percentual configurado.
+      // D1: a franquia fica com a comissão inteira (20), mesmo com uma regra
+      // operacional legada que ainda diga "5% Matriz" — nenhum ROYALTY por
+      // corrida, nenhum crédito/débito em carteira que não seja motorista ou franquia.
       expect(mockWalletsService.creditSettlement).toHaveBeenCalledWith(expect.objectContaining({
         ownerId: 'tenant-A', amount: 20, referenceId: 'corrida-1',
       }));
-      // TD-A14: referenceId é um UUID determinístico de `ride-<id>`.
-      // Gate 6.0 (F2/F3): 5º arg discrimina a retenção por-corrida (ROYALTY_RIDE_SPLIT).
-      expect(mockWalletsService.registrarRoyalty).toHaveBeenCalledWith(
-        'tenant-A', 5, deterministicUuid('ride-corrida-1'), expect.any(String), 'ROYALTY_RIDE_SPLIT',
-      );
+      expect(mockWalletsService.registrarRoyalty).not.toHaveBeenCalled();
+      expect(mockOperationalRulesService.resolve).not.toHaveBeenCalled();
+      const donos = mockWalletsService.creditSettlement.mock.calls.map((c: any[]) => c[0].ownerId);
+      expect(new Set(donos)).toEqual(new Set(['motorista-1', 'tenant-A']));
       expect(mockRideEventsService.registrar).toHaveBeenCalledWith(expect.objectContaining({ event: 'RIDE_COMPLETED' }));
     });
 
@@ -2271,9 +2271,9 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       expect(mockWalletsService.debitarComissaoCorridaDinheiro).toHaveBeenCalledWith({
         motoristaId: 'motorista-1', tenantId: 'tenant-A', amount: 20, corridaId: 'corrida-1',
       });
-      // franquia e Matriz: idênticos ao caminho Pix/cartão
+      // franquia: idêntico ao caminho Pix/cartão; a Matriz não recebe (D1)
       expect(mockWalletsService.creditSettlement).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'tenant-A', amount: 20, referenceId: 'corrida-1' }));
-      expect(mockWalletsService.registrarRoyalty).toHaveBeenCalledWith('tenant-A', 5, deterministicUuid('ride-corrida-1'), expect.any(String), 'ROYALTY_RIDE_SPLIT');
+      expect(mockWalletsService.registrarRoyalty).not.toHaveBeenCalled();
       expect(mockNotificationsService.notifyEarnings).not.toHaveBeenCalled();
     });
 

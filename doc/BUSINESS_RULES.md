@@ -476,6 +476,12 @@ Tudo passa pelo Motor de Roteamento (`PaymentRouterService` + `IPaymentProvider`
 
 ---
 
+## 36. FINALIZAÇÃO E FECHAMENTO FINANCEIRO (Etapa 6 — auditoria do fluxo de mobilidade)
+
+- **D1 / DEC-01 — A Matriz não recebe por corrida.** A comissão da corrida (plano do motorista) fica inteira com a franquia; a Matriz recebe só mensalidade e taxas fixas. Nenhuma corrida gera lançamento `ROYALTY`/`ROYALTY_RIDE_SPLIT` nem crédito/débito em carteira que não seja do motorista, da franquia ou do passageiro. Nas Regras Operacionais (Gestão Operacional › Repasses) o rateio é motorista + franquia = 100% (padrão de fábrica 80/20); percentual da Matriz diferente de 0 é recusado (400). As regras gravadas antes da decisão tiveram a fatia da Matriz somada à da franquia (migration `1700000290000`, valor anterior guardado para o `down`). Lançamentos `ROYALTY_RIDE_SPLIT` antigos continuam no razão como histórico (Carteira Matriz, DRE da Matriz e o abatimento do royalty mensal seguem lendo o que aconteceu).
+
+---
+
 ## 37. PÓS-CORRIDA, SUPORTE E TELAS DE APOIO (Etapa 7 — auditoria do fluxo de mobilidade)
 
 Regras da Fase 7 (pós-corrida) e Fase 8 (telas de apoio) da auditoria (`docs/auditoria/AUDITORIA-FLUXO-MOBILIDADE.md`, seção 5). Consolidação final: DOC-01 (Etapa 8).

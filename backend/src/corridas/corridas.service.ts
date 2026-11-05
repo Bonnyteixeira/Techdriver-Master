@@ -45,7 +45,7 @@ import { TrackingService } from '../tracking/tracking.service';
 import { EventsGateway } from '../events/events.gateway';
 import { RideEventsService } from '../ride-events/ride-events.service';
 import { deterministicUuid } from '../common/utils/deterministic-uuid.util';
-import { WalletsService, ROYALTY_RIDE_SPLIT } from '../wallets/wallets.service';
+import { WalletsService } from '../wallets/wallets.service';
 import { WalletOwnerType } from '../wallets/entities/wallet.entity';
 import { TransactionType } from '../wallets/entities/wallet-transaction.entity';
 import { OperationalRulesService } from '../operational-rules/operational-rules.service';
@@ -2932,9 +2932,9 @@ export class CorridasService {
     return corridaFinalizada;
   }
 
-  // Estado 09 — gera os 3 repasses reais (motorista/franquia/matriz) na
-  // carteira, reaproveitando o Financial Settlement Engine já existente
-  // (WalletsService.creditSettlement/registrarRoyalty, mesmo usado por
+  // Estado 09 — gera os repasses reais (motorista/franquia; a Matriz não
+  // participa — D1) na carteira, reaproveitando o Financial Settlement Engine
+  // já existente (WalletsService.creditSettlement, mesmo usado por
   // PaymentsService.settle()) — idempotente por referenceId=corrida.id, então
   // reprocessar a mesma corrida (retry manual) nunca duplica saldo.
   private async liquidarRepasses(
@@ -2955,8 +2955,8 @@ export class CorridasService {
     // pela diária/mensalidade). Conservação: passageiro pagou
     // valorFinal = valorMotorista + comissao + fatiaServicos; o motorista fica
     // com valorFinal em mãos − devido = valorMotorista. A franquia continua
-    // recebendo a retenção e a Matriz o royalty exatamente como em Pix/cartão
-    // (blocos abaixo) — só muda de onde o dinheiro sai.
+    // recebendo a retenção exatamente como em Pix/cartão (blocos abaixo) — só
+    // muda de onde o dinheiro sai.
     const pagoEmDinheiro = corrida.pagamentoMetodo === PagamentoMetodo.DINHEIRO;
     if (pagoEmDinheiro) {
       const devidoPeloMotorista = +(Math.max(0, comissaoPlataforma) + Math.max(0, valorFranquiaServicos)).toFixed(2);
@@ -3007,40 +3007,18 @@ export class CorridasService {
 
     if (!(comissaoPlataforma > 0)) return;
 
-    const regra = await this.operationalRulesService.resolve(corrida.tenantId, corrida.categoriaId ?? undefined);
-    const pctFranquia = Number(regra.percentualFranquia);
-    const pctMatriz = Number(regra.percentualMatriz);
-    const denom = pctFranquia + pctMatriz || 1;
-    const valorFranquia = +(comissaoPlataforma * (pctFranquia / denom)).toFixed(2);
-    const valorMatriz = +(comissaoPlataforma - valorFranquia).toFixed(2);
-
-    // Gate 6.0 — remediação F1 (quebra de conservação provada em runtime): a
-    // franquia OPERA a unidade e recebe a comissão INTEIRA
-    // (`comissaoPlataforma` = valorFranquia + valorMatriz); em seguida REPASSA
-    // a fatia da Matriz como ROYALTY. Líquido = valorFranquia, exatamente o
-    // percentual configurado. Antes creditava só `valorFranquia` e MESMO ASSIM
-    // debitava `valorMatriz` — a franquia era descontada da fatia da Matriz
-    // duas vezes e R$ valorMatriz sumia da conservação a cada corrida.
-    if (comissaoPlataforma > 0) {
-      await this.walletsService.creditSettlement({
-        ownerId: corrida.tenantId, ownerType: WalletOwnerType.TENANT, tenantId: corrida.tenantId,
-        amount: comissaoPlataforma, referenceId: corrida.id, description: `Retenção da corrida ${corrida.id} (franquia)`,
-        type: TransactionType.COMISSAO,
-      });
-    }
-    if (valorMatriz > 0) {
-      // Repasse da fatia da Matriz — debitado da carteira da franquia (que
-      // acabou de receber a comissão inteira acima). `reference_type`
-      // ROYALTY_RIDE_SPLIT distingue esta retenção por-corrida do royalty
-      // contratual mensal (Gate 6.0 — remediação F2/F3): o fechamento mensal
-      // desconta o que já foi retido aqui e resumoMatriz() não conta duas vezes.
-      // TD-A14: reference_id é `uuid` no Postgres — deterministicUuid deriva um
-      // UUID estável da chave composta.
-      await this.walletsService.registrarRoyalty(
-        corrida.tenantId, valorMatriz, deterministicUuid(`ride-${corrida.id}`),
-        `Repasse Matriz — corrida ${corrida.id}`, ROYALTY_RIDE_SPLIT,
-      );
-    }
+    // D1 / DEC-01 — a Matriz NÃO recebe por corrida (só mensalidade e taxas
+    // fixas, doc/FINANCIAL_RULES.md): a comissão inteira da corrida fica com a
+    // franquia, que opera a unidade. Antes, a OperationalRule dividia a
+    // comissão franquia×Matriz e a fatia da Matriz era debitada da franquia
+    // como ROYALTY_RIDE_SPLIT a cada corrida. Os lançamentos ROYALTY_RIDE_SPLIT
+    // antigos continuam no razão (histórico) e os leitores (resumoMatriz, DRE
+    // da Matriz, abatimento do royalty mensal) só deixam de receber novos.
+    await this.walletsService.creditSettlement({
+      ownerId: corrida.tenantId, ownerType: WalletOwnerType.TENANT, tenantId: corrida.tenantId,
+      amount: comissaoPlataforma, referenceId: corrida.id, description: `Retenção da corrida ${corrida.id} (franquia)`,
+      type: TransactionType.COMISSAO,
+    });
   }
 
   // Missão Enterprise Gold (achado L — Outbox pattern, reconciliação) —

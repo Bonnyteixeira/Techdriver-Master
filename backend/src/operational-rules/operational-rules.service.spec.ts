@@ -79,19 +79,43 @@ describe('OperationalRulesService', () => {
   });
 
   describe('upsert', () => {
-    it('cria uma regra nova validando que os percentuais somam 100%', async () => {
+    it('cria uma regra nova validando que motorista + franquia somam 100% (Matriz sempre 0 — D1)', async () => {
       mockRepo.findOne.mockResolvedValue(null);
       mockRepo.save.mockResolvedValue({ id: 'regra-1' });
 
-      await service.upsert('tenant-1', { percentualMotorista: 80, percentualFranquia: 15, percentualMatriz: 5, modeloOperacao: ModeloOperacao.PERCENTUAL }, master);
+      await service.upsert('tenant-1', { percentualMotorista: 80, percentualFranquia: 20, modeloOperacao: ModeloOperacao.PERCENTUAL }, master);
 
-      expect(mockRepo.save).toHaveBeenCalledWith(expect.objectContaining({ percentualMotorista: 80, percentualFranquia: 15, percentualMatriz: 5 }));
+      expect(mockRepo.save).toHaveBeenCalledWith(expect.objectContaining({ percentualMotorista: 80, percentualFranquia: 20, percentualMatriz: 0 }));
     });
 
-    it('rejeita quando os percentuais não somam 100%', async () => {
+    it('rejeita quando motorista + franquia não somam 100%', async () => {
       mockRepo.findOne.mockResolvedValue(null);
-      await expect(service.upsert('tenant-1', { percentualMotorista: 80, percentualFranquia: 15, percentualMatriz: 10 }, master)).rejects.toThrow(BadRequestException);
+      await expect(service.upsert('tenant-1', { percentualMotorista: 80, percentualFranquia: 15 }, master)).rejects.toThrow(BadRequestException);
       expect(mockRepo.save).not.toHaveBeenCalled();
+    });
+
+    // DEC-01 / D1 — a Matriz não recebe por corrida: o "80/15/5" de antes
+    // (que somava 100 com a Matriz) agora é recusado, inclusive na atualização
+    // de uma regra legada que ainda tinha percentual da Matriz gravado.
+    it('DEC-01 — recusa qualquer percentual da Matriz diferente de 0', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      await expect(service.upsert('tenant-1', { percentualMotorista: 80, percentualFranquia: 15, percentualMatriz: 5 }, master))
+        .rejects.toThrow(/Matriz não recebe por corrida/);
+      expect(mockRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('DEC-01 — regra legada com Matriz gravada: a atualização zera a Matriz em vez de herdá-la', async () => {
+      mockRepo.findOne
+        .mockResolvedValueOnce({ id: 'regra-legada', percentualMotorista: 80, percentualFranquia: 15, percentualMatriz: 5 })
+        .mockResolvedValueOnce({ id: 'regra-legada', percentualMotorista: 80, percentualFranquia: 20, percentualMatriz: 0 });
+      await service.upsert('tenant-1', { percentualMotorista: 80, percentualFranquia: 20 }, master);
+      expect(mockRepo.update).toHaveBeenCalledWith('regra-legada', expect.objectContaining({ percentualFranquia: 20, percentualMatriz: 0 }));
+    });
+
+    it('DEC-01 — regra padrão de fábrica é 80/20 sem Matriz', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      const r = await service.resolve('tenant-1');
+      expect(r).toEqual(expect.objectContaining({ id: 'padrao', percentualMotorista: 80, percentualFranquia: 20, percentualMatriz: 0 }));
     });
 
     // ── Ressalva 1 — `operational_rules.categoria` é um service_categories.id ──
@@ -99,13 +123,13 @@ describe('OperationalRulesService', () => {
       it('Cenário A — regra pra categoria válida do próprio tenant → sucesso', async () => {
         mockRepo.findOne.mockResolvedValue(null);
         mockRepo.save.mockResolvedValue({ id: 'regra-A' });
-        await service.upsert('tenant-1', { categoria: UUID_A, percentualMotorista: 80, percentualFranquia: 15, percentualMatriz: 5 }, master);
+        await service.upsert('tenant-1', { categoria: UUID_A, percentualMotorista: 80, percentualFranquia: 20 }, master);
         expect(mockRepo.save).toHaveBeenCalledWith(expect.objectContaining({ categoria: UUID_A }));
       });
 
       it('Cenário B — categoria de OUTRO tenant → 400 e nada é salvo', async () => {
         await expect(
-          service.upsert('tenant-1', { categoria: UUID_B, percentualMotorista: 80, percentualFranquia: 15, percentualMatriz: 5 }, master),
+          service.upsert('tenant-1', { categoria: UUID_B, percentualMotorista: 80, percentualFranquia: 20 }, master),
         ).rejects.toThrow(BadRequestException);
         expect(mockRepo.save).not.toHaveBeenCalled();
         expect(mockRepo.update).not.toHaveBeenCalled();
@@ -114,27 +138,27 @@ describe('OperationalRulesService', () => {
       it('Cenário C — categoria inexistente → 400', async () => {
         mockServiceCategoriesRepo.findOne.mockResolvedValue(null);
         await expect(
-          service.upsert('tenant-1', { categoria: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', percentualMotorista: 80, percentualFranquia: 15, percentualMatriz: 5 }, master),
+          service.upsert('tenant-1', { categoria: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', percentualMotorista: 80, percentualFranquia: 20 }, master),
         ).rejects.toThrow(BadRequestException);
       });
 
       it('Cenário D — categoria arquivada → 400 (o findOne com @DeleteDateColumn devolve null)', async () => {
         mockServiceCategoriesRepo.findOne.mockResolvedValue(null); // soft-deleted é excluído automaticamente
         await expect(
-          service.upsert('tenant-1', { categoria: UUID_A, percentualMotorista: 80, percentualFranquia: 15, percentualMatriz: 5 }, master),
+          service.upsert('tenant-1', { categoria: UUID_A, percentualMotorista: 80, percentualFranquia: 20 }, master),
         ).rejects.toThrow(BadRequestException);
       });
 
       it('categoria que não é UUID (texto livre legado) → 400 controlado, nunca 500', async () => {
         await expect(
-          service.upsert('tenant-1', { categoria: 'SUV', percentualMotorista: 80, percentualFranquia: 15, percentualMatriz: 5 }, master),
+          service.upsert('tenant-1', { categoria: 'SUV', percentualMotorista: 80, percentualFranquia: 20 }, master),
         ).rejects.toThrow(BadRequestException);
         expect(mockServiceCategoriesRepo.findOne).not.toHaveBeenCalled();
       });
 
       it('regra por categoria com escopo de REDE (tenantId null) → 400', async () => {
         await expect(
-          service.upsert(null, { categoria: UUID_A, percentualMotorista: 80, percentualFranquia: 15, percentualMatriz: 5 }, master),
+          service.upsert(null, { categoria: UUID_A, percentualMotorista: 80, percentualFranquia: 20 }, master),
         ).rejects.toThrow(BadRequestException);
       });
 
@@ -163,9 +187,9 @@ describe('OperationalRulesService', () => {
         .mockResolvedValueOnce({ id: 'regra-1', percentualMotorista: 80, percentualFranquia: 15, percentualMatriz: 5 })
         .mockResolvedValueOnce({ id: 'regra-1', percentualMotorista: 70, percentualFranquia: 25, percentualMatriz: 5 });
 
-      const result = await service.upsert('tenant-1', { percentualMotorista: 70, percentualFranquia: 25, percentualMatriz: 5 }, master);
+      const result = await service.upsert('tenant-1', { percentualMotorista: 75, percentualFranquia: 25 }, master);
 
-      expect(mockRepo.update).toHaveBeenCalledWith('regra-1', expect.objectContaining({ percentualMotorista: 70 }));
+      expect(mockRepo.update).toHaveBeenCalledWith('regra-1', expect.objectContaining({ percentualMotorista: 75 }));
       expect(result.id).toBe('regra-1');
     });
   });
@@ -192,7 +216,7 @@ describe('OperationalRulesService', () => {
   describe('TD-A01 — restrição de escrita', () => {
     it('papel de franquia NÃO pode fazer upsert de regra operacional', async () => {
       await expect(
-        service.upsert('tenant-1', { percentualMotorista: 80, percentualFranquia: 15, percentualMatriz: 5 }, franqueado),
+        service.upsert('tenant-1', { percentualMotorista: 80, percentualFranquia: 20 }, franqueado),
       ).rejects.toThrow(ForbiddenException);
       expect(mockRepo.save).not.toHaveBeenCalled();
       expect(mockRepo.update).not.toHaveBeenCalled();
@@ -201,10 +225,10 @@ describe('OperationalRulesService', () => {
     it('FINANCIAL_ADMIN (Matriz) pode fazer upsert e a mudança é auditada', async () => {
       mockRepo.findOne.mockResolvedValue(null);
       mockRepo.save.mockResolvedValue({ id: 'regra-x' });
-      await service.upsert('tenant-1', { percentualMotorista: 70, percentualFranquia: 20, percentualMatriz: 10 }, financeiro);
+      await service.upsert('tenant-1', { percentualMotorista: 70, percentualFranquia: 30 }, financeiro);
       expect(mockAudit.log).toHaveBeenCalledWith(expect.objectContaining({
         action: 'OPERATIONAL_RULE_CREATED',
-        metadata: expect.objectContaining({ percentuaisDepois: { motorista: 70, franquia: 20, matriz: 10 } }),
+        metadata: expect.objectContaining({ percentuaisDepois: { motorista: 70, franquia: 30, matriz: 0 } }),
       }));
     });
   });

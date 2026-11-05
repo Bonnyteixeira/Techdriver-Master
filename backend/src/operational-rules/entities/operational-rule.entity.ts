@@ -47,11 +47,17 @@ export class OperationalRule {
   @Column({ name: 'percentual_motorista', type: 'decimal', precision: 5, scale: 2, default: 80 })
   percentualMotorista: number;
 
-  @Column({ name: 'percentual_franquia', type: 'decimal', precision: 5, scale: 2, default: 15 })
+  @Column({ name: 'percentual_franquia', type: 'decimal', precision: 5, scale: 2, default: 20 })
   percentualFranquia: number;
 
-  @Column({ name: 'percentual_matriz', type: 'decimal', precision: 5, scale: 2, default: 5 })
+  // D1 / DEC-01 — sempre 0: a Matriz não recebe por corrida (o service recusa
+  // outro valor). Mantida só por compatibilidade de contrato com o painel.
+  @Column({ name: 'percentual_matriz', type: 'decimal', precision: 5, scale: 2, default: 0 })
   percentualMatriz: number;
+
+  // Valor anterior à decisão D1 (migration 1700000290000) — só para o down().
+  @Column({ name: 'percentual_matriz_legado', type: 'decimal', precision: 5, scale: 2, nullable: true, select: false })
+  percentualMatrizLegado?: number | null;
 
   @Column({ name: 'modo_saque', type: 'varchar', default: ModoSaque.MANUAL })
   modoSaque: ModoSaque;
