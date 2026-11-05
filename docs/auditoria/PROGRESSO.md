@@ -126,7 +126,7 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P2-02 | D | Alteração de destino com novo preço | 5 | P2 | 5 | ⬜ | ↪ RN-062 | | |
 | P2-03 | C | Compartilhar viagem (link público com token, sem PII além do necessário, expira no fim da corrida) | 5 | P2 | 5 | ⬜ | F5-16, TELA-29 | | |
 | P2-04 | A | Gorjeta e tags de avaliação; fonte única da nota do passageiro | 7 | P2 | 7 | ⏸ | RN-067, F7-03, F7-05 | 108f971, 5dd6b64, 4bd824a | filhos F7-03 ✅, F7-05 ✅, RN-067 ⏸ (Pix/cartão da gorjeta) |
-| P2-05 | A | Capacidade, pet e bagagem na categoria; `includedDistanceKm`/`includedTimeMinutes`; dinâmica por demanda | 2 | P2 | 3 | ⬜ | RN-077, F2-03, F2-12 | | |
+| P2-05 | A | Capacidade, pet e bagagem na categoria; `includedDistanceKm`/`includedTimeMinutes`; dinâmica por demanda | 2 | P2 | 3 | ✅ | RN-077, F2-03, F2-12 | ↪ filhos | ↪ RN-077, F2-03, F2-12 |
 | P2-06 | D | Alternância de perfil passageiro ↔ motorista | 0 | P2 | 1 | ✅ (↪ RN-075) | ↪ RN-075 | 0999ebd | ↪ |
 | P2-07 | A | Taxa de aceitação e desempenho no app; fotos do veículo; detecção de cidade por GPS | 8/0 | P2 | 7/1 | ✅ | RN-074, TELA-40, COMP-F0-01 | ff2e236, daa0466, 868ca85 | filhos RN-074, TELA-40, COMP-F0-01 ✅ |
 | P2-08 | C | Endpoint de estimativa em lote (substitui N chamadas a `/estimar`); esconder campos de preço em `GET /service-categories` para papéis de app | 2 | P2 | 3 | ✅ | F2-06 | 49bca19 | backend/src/corridas/cotacao/cotacao.controller.spec.ts › POST /corridas/estimar/lote (4); service-categories.controller.spec.ts › P2-08 — papéis do app não recebem a fórmula de preço (3); mobile/src/modules/passenger/rides/categoryEstimates.test.ts › P2-08 (2) |
@@ -179,7 +179,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | RN-074 | C | Taxa de aceitação do motorista: fórmula definida, endpoint e card no app | 8 | P2 | 7 | ✅ | P2-07, F8-05, TELA-39 | daa0466 | backend/src/corridas/corridas.service.spec.ts › RN-074 — desempenho do motorista (getDesempenhoComoMotorista); mobile/src/modules/driver/performance/performance.service.test.ts › RN-074 |
 | RN-075 | C | Alternância de perfil: mesma conta com dois papéis (D8) + troca de contexto | 0 | P2 | 1 | ✅ | D8, P2-06, F0-03, TELA-11 | 0999ebd | backend/src/auth/perfis.service.spec.ts (6); backend/src/driver-registration/driver-registration.service.spec.ts › RN-075 (3); mobile/src/modules/shared/profiles/profiles.service.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › RN-075 troca de perfil |
 | RN-076 | C | Avaliação pendente: pulável com lembrete na próxima abertura (D7); motorista pode avaliar depois | 7 | P1 | 7 | ✅ | D7, F7-06, TELA-37 | 343e566 | backend/src/ratings/ratings.service.spec.ts › RN-076 / D7 — avaliações pendentes (3); mobile/src/modules/shared/ratings/pendingRatings.test.ts (3) |
-| RN-077 | C | Atributos da categoria (capacidade, pet, bagagem) + filtro `serviceType` no fluxo de corrida | 2 | P2 | 3 | ⬜ | P2-05, F2-06, F2-12, TELA-15 | | |
+| RN-077 | C | Atributos da categoria (capacidade, pet, bagagem) + filtro `serviceType` no fluxo de corrida | 2 | P2 | 3 | ✅ | P2-05, F2-06, F2-12, TELA-15 | 57d376d | backend/src/service-categories/dto/create-service-category.dto.spec.ts › RN-077 (2); service-categories.controller.spec.ts › RN-077 (1); mobile/src/modules/passenger/rides/categoryAttributes.test.ts › RN-077 (2) |
 | RN-078 | C | Agendamento: antecedência mín./máx., `allowsScheduling`, preço travado, PASSENGER liberado em `corridas-agendadas.controller.ts` | 1 | P1 | 3 | ✅ | P1-15, F1-03, F1-04, TELA-13, TELA-14 | 4803a46, 66c6e44 | backend/src/corridas/agendamento-regras.spec.ts › RN-078 (4); corridas.service.spec.ts › estimarCorrida — agendamento (RN-078); corridas-agendadas.service.spec.ts › RN-078; corridas-agendadas.controller.spec.ts › RN-078; mobile/src/modules/passenger/scheduling/agendamento.test.ts › RN-078 (6) |
 
 ## Telas faltantes (40 rotas)
@@ -200,7 +200,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | TELA-12 | C | `PASSENGER_PICKUP_ADJUST` (pin arrastável + reverse geocode) | Passageiro | P1 | 3 | ✅ | P1-15, F1-02 | 8ca5bb3 | mobile/src/modules/passenger/rides/pickupAdjust.test.ts › TELA-12 (4) |
 | TELA-13 | D | `PASSENGER_SCHEDULE_RIDE` | Passageiro | P1 | 3 | ✅ | ↪ RN-078 | ↪ | ↪ |
 | TELA-14 | D | `PASSENGER_SCHEDULED_RIDES` | Passageiro | P1 | 3 | ✅ | ↪ RN-078 | ↪ | ↪ |
-| TELA-15 | D | `PASSENGER_CATEGORY_DETAIL` | Passageiro | P2 | 3 | ⬜ | ↪ RN-077 | | |
+| TELA-15 | D | `PASSENGER_CATEGORY_DETAIL` | Passageiro | P2 | 3 | ✅ | ↪ RN-077 | ↪ | ↪ |
 | TELA-16 | C | `PASSENGER_SELECT_CARD` (escolher qual cartão) | Passageiro | P1 | 2 | ⬜ | P1-10, F3-02 | | |
 | TELA-17 | D | `PASSENGER_ADD_CARD_SECURE` | Passageiro | P0 | 2 | ⬜ | ↪ P0-01 | | |
 | TELA-18 | D | `PASSENGER_PIX_PAYMENT` (contagem do servidor e retomada) | Passageiro | P0 | 2 | ⬜ | ↪ P0-07 | | |
@@ -371,7 +371,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F2-09 | D | Cotação com ID e validade (❌) | P0 | 3 | ✅ | ↪ P0-12 | ↪ | ↪ |
 | F2-10 | D | Fora da cobertura, backend (🟡) | P0 | 3 | ✅ | ↪ P0-13 | ↪ | ↪ |
 | F2-11 | D | Fora da cobertura, app (❌) | P0 | 3 | ✅ | ↪ P0-13 | ↪ | ↪ |
-| F2-12 | C | Capacidade, pet e bagagem (❌) + franquia de km/min incluída + dinâmica por demanda | P2 | 3 | ⬜ | RN-077, P2-05, DOC-02 | | |
+| F2-12 | C | Capacidade, pet e bagagem (❌) + franquia de km/min incluída + dinâmica por demanda | P2 | 3 | ✅ | RN-077, P2-05, DOC-02 | 3fd1b78 (demanda); capacidade/pet/bagagem ↪ RN-077; franquia km/min ↪ RN-044 | backend/src/dynamic-fares/dynamic-fares.service.spec.ts › F2-12 dinâmica por demanda (5) |
 
 ### Fase 3 — Aceite e pagamento (11 🟡 + 6 ❌)
 
