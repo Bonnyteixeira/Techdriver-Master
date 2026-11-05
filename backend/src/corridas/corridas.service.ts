@@ -1147,11 +1147,12 @@ export class CorridasService {
 
     // CAT-03 — a categoria precisa existir, pertencer ao tenant da corrida e
     // estar ativa (soft-deleted é automaticamente excluído pelo @DeleteDateColumn).
+    let categoriaDaCorrida: ServiceCategory | null = null;
     if (dto.categoriaId) {
-      const categoria = await this.serviceCategoriesRepository.findOne({
+      categoriaDaCorrida = await this.serviceCategoriesRepository.findOne({
         where: { id: dto.categoriaId, tenantId, active: true },
       });
-      if (!categoria) {
+      if (!categoriaDaCorrida) {
         throw new BadRequestException(
           'Categoria de corrida inválida: não existe, não pertence a esta operação ou está inativa.',
         );
@@ -1186,6 +1187,7 @@ export class CorridasService {
     await this.geofenceRulesService.assertCobertura(tenantId as string, origem);
     await this.geofenceRulesService.assertPermitido(tenantId as string, dto.categoriaId ?? null, origem, 'permitirEmbarque');
     await this.geofenceRulesService.assertPermitido(tenantId as string, dto.categoriaId ?? null, destino, 'permitirDesembarque');
+    await this.assertDestinoDaCategoria(tenantId as string, categoriaDaCorrida, destino);
 
     // Cupom (fecha o ciclo funcional — auditoria de certificação 100%
     // produção): validado contra o TENANT/CATEGORIA da própria corrida,
@@ -1241,7 +1243,11 @@ export class CorridasService {
     }
     const precisaConfirmacaoMotorista = servicosAnexados.some((s) => servicoExigeConfirmacaoMotorista(s));
     const precisaConfirmacaoPassageiro = servicosAnexados.some((s) => servicoExigeConfirmacaoPassageiro(s));
-    const precisaAprovacaoOperacional = servicosAnexados.some((s) => servicoExigeAprovacaoOperacional(s));
+    // COMP-F2-02 — categoria com "Exigir Aprovação Manual" (painel) entra no
+    // mesmo fluxo de aprovação operacional dos serviços: não é despachada até
+    // a operação aprovar. Antes a flag era salva e nunca lida.
+    const precisaAprovacaoOperacional = servicosAnexados.some((s) => servicoExigeAprovacaoOperacional(s))
+      || !!categoriaDaCorrida?.requiresManualApproval;
 
     // Missão Enterprise Gold Final (achado M) — `dto.anexos` chega do app como
     // data: URL (foto tirada/selecionada na hora, mesmo padrão já usado em
@@ -3241,12 +3247,14 @@ export class CorridasService {
     // do tenant informado e esteja ativa; caso contrário estima sem categoria
     // (não vaza precificação de outra franquia via categoriaId forjado).
     let categoriaIdValida: string | null = null;
+    let categoriaValida: ServiceCategory | null = null;
     if (params.categoriaId) {
       const cat = await this.serviceCategoriesRepository.findOne({
         where: { id: params.categoriaId, tenantId: params.tenantId, active: true },
       });
       if (!cat) throw new BadRequestException('Categoria de corrida inválida para esta operação.');
       categoriaIdValida = cat.id;
+      categoriaValida = cat;
     }
 
     // RN-043 / P0-13 — cobertura obrigatória JÁ na estimativa: antes só o
@@ -3258,6 +3266,7 @@ export class CorridasService {
     const cobertura = await this.geofenceRulesService.assertCobertura(params.tenantId, origemPt);
     await this.geofenceRulesService.assertPermitido(params.tenantId, categoriaIdValida, origemPt, 'permitirEmbarque');
     await this.geofenceRulesService.assertPermitido(params.tenantId, categoriaIdValida, geoPonto(params.destinoLat, params.destinoLng), 'permitirDesembarque');
+    await this.assertDestinoDaCategoria(params.tenantId, categoriaValida, geoPonto(params.destinoLat, params.destinoLng));
 
     const { categoria, servicosSolicitados, tarifaBase, totalServicos, taxasAdicionais, total, acrescimoPercentual, acrescimoFixo } =
       // F2-05 — origem/destino entram no motor: sem eles a regra dinâmica
@@ -3308,6 +3317,23 @@ export class CorridasService {
       // RN-043 — 'DENTRO' ou 'NAO_CONFIGURADA' (fora = 422 acima).
       cobertura,
     };
+  }
+
+  /**
+   * COMP-F2-02 — categoria sem "Permitir Corridas Intermunicipais" só leva até
+   * onde a franquia atende: com área de atendimento desenhada (RN-043), destino
+   * fora dela = 409 CATEGORIA_SO_URBANA (na estimativa e no create; no lote
+   * vira indisponibilidade só desta categoria). Sem área
+   * configurada não há como saber o limite — nada a validar (a resposta da
+   * estimativa já declara cobertura NAO_CONFIGURADA).
+   */
+  private async assertDestinoDaCategoria(tenantId: string, categoria: ServiceCategory | null, destino: { lat: number; lng: number } | null): Promise<void> {
+    if (!categoria || categoria.allowsIntercity || !destino) return;
+    if (await this.geofenceRulesService.cobertura(tenantId, destino) !== 'FORA') return;
+    throw new ConflictException({
+      code: 'CATEGORIA_SO_URBANA',
+      message: `A categoria "${categoria.name}" não faz corridas para fora da área atendida. Escolha um destino dentro da cidade ou outra categoria.`,
+    });
   }
 
   /**

@@ -221,6 +221,7 @@ const mockMarketingService = {
 const mockGeofenceRulesService = {
   assertPermitido: jest.fn().mockResolvedValue(undefined),
   assertCobertura: jest.fn().mockResolvedValue('NAO_CONFIGURADA'),
+  cobertura: jest.fn().mockResolvedValue('NAO_CONFIGURADA'),
   cercaBloqueadora: jest.fn().mockResolvedValue(null),
   invalidar: jest.fn(),
 };
@@ -763,6 +764,21 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       it('nasce com aprovacaoOperacionalStatus=PENDENTE e NÃO chama o Dispatch Engine quando o serviço exige aprovação', async () => {
         mockCustomServicesRepo.find.mockResolvedValue([{ id: 'srv-1', nome: 'Executivo', config: { regras: { exigirAprovacaoOperacional: true } } }]);
         const dto = dtoComServico();
+        const saved = { ...dto, id: 'new-1', status: CorridaStatus.SOLICITADA, aprovacaoOperacionalStatus: 'PENDENTE' };
+        mockCorridasRepo.create.mockReturnValue(saved);
+        mockCorridasRepo.save.mockResolvedValue(saved);
+        mockCorridasRepo.findOne.mockResolvedValue(saved);
+
+        await service.create(dto);
+
+        expect(mockCorridasRepo.create).toHaveBeenCalledWith(expect.objectContaining({ aprovacaoOperacionalStatus: 'PENDENTE' }));
+        expect(mockDispatchService.resolve).not.toHaveBeenCalled();
+      });
+
+      it('COMP-F2-02 — categoria com "Exigir Aprovação Manual" nasce PENDENTE e não despacha (flag antes ignorada)', async () => {
+        mockCustomServicesRepo.find.mockResolvedValue([{ id: 'srv-1', nome: 'Comum', config: {} }]);
+        mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-1', tenantId: 'tenant-A', active: true, requiresManualApproval: true, allowsIntercity: true });
+        const dto = dtoComServico({ categoriaId: 'cat-1' });
         const saved = { ...dto, id: 'new-1', status: CorridaStatus.SOLICITADA, aprovacaoOperacionalStatus: 'PENDENTE' };
         mockCorridasRepo.create.mockReturnValue(saved);
         mockCorridasRepo.save.mockResolvedValue(saved);
@@ -3011,6 +3027,39 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         origemEndereco: 'A', origemLat: -21.1, origemLng: -48.9, destinoEndereco: 'B', destinoLat: -21.2, destinoLng: -49.0,
         tenantId: 'tenant-A', passageiroId: 'p1',
       } as any, tenantAdmin as any)).rejects.toBeInstanceOf(UnprocessableEntityException);
+      expect(mockCorridasRepo.save).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('COMP-F2-02 — categoria sem corridas intermunicipais', () => {
+    const corpo = { tenantId: 'tenant-A', origemLat: -21.1, origemLng: -48.9, destinoLat: -22.9, destinoLng: -43.2, categoriaId: 'cat-1' };
+
+    it('destino fora da área atendida: 409 CATEGORIA_SO_URBANA já na estimativa', async () => {
+      mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-1', name: 'Moto', tenantId: 'tenant-A', active: true, allowsIntercity: false });
+      mockGeofenceRulesService.cobertura.mockResolvedValueOnce('FORA');
+      await expect(service.estimarCorrida(corpo)).rejects.toMatchObject({ response: expect.objectContaining({ code: 'CATEGORIA_SO_URBANA' }) });
+      expect(mockGeofenceRulesService.cobertura).toHaveBeenCalledWith('tenant-A', { lat: -22.9, lng: -43.2 });
+    });
+
+    it('categoria intermunicipal ou área não configurada: não barra', async () => {
+      mockPricingService.calculateFare.mockResolvedValue(30);
+      mockDynamicFaresService.calcularAcrescimoTotal.mockResolvedValue(0);
+      mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-1', name: 'Exec', tenantId: 'tenant-A', active: true, allowsIntercity: true });
+      await expect(service.estimarCorrida(corpo)).resolves.toBeDefined();
+      expect(mockGeofenceRulesService.cobertura).not.toHaveBeenCalled();
+      mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-1', name: 'Moto', tenantId: 'tenant-A', active: true, allowsIntercity: false });
+      mockGeofenceRulesService.cobertura.mockResolvedValueOnce('NAO_CONFIGURADA');
+      await expect(service.estimarCorrida(corpo)).resolves.toBeDefined();
+    });
+
+    it('create também barra (painel/atendimento não passam pela cotação)', async () => {
+      mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-1', name: 'Moto', tenantId: 'tenant-A', active: true, allowsIntercity: false });
+      mockGeofenceRulesService.cobertura.mockResolvedValueOnce('FORA');
+      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'p1', tenantId: 'tenant-A' });
+      await expect(service.create({
+        origemEndereco: 'A', origemLat: -21.1, origemLng: -48.9, destinoEndereco: 'B', destinoLat: -22.9, destinoLng: -43.2,
+        tenantId: 'tenant-A', passageiroId: 'p1', categoriaId: 'cat-1',
+      } as any, tenantAdmin as any)).rejects.toBeInstanceOf(ConflictException);
       expect(mockCorridasRepo.save).not.toHaveBeenCalled();
     });
   });
