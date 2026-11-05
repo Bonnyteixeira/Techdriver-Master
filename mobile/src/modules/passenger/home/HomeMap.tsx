@@ -7,6 +7,7 @@ import * as Location from 'expo-location';
 import { Car } from 'lucide-react-native';
 import { useTheme } from '@shared/theme';
 import { DARK_MAP_STYLE } from '@shared/theme/mapStyle';
+import { posicaoMudou, LIMIAR_POSICAO_METROS } from './userLocation';
 
 export interface NearbyDriver {
   id: string;
@@ -195,6 +196,7 @@ const HomeMap = forwardRef<HomeMapHandle, HomeMapProps>(function HomeMap(
 
   useEffect(() => {
     let cancelled = false;
+    let assinatura: Location.LocationSubscription | null = null;
 
     (async () => {
       try {
@@ -211,6 +213,20 @@ const HomeMap = forwardRef<HomeMapHandle, HomeMapProps>(function HomeMap(
         const coords = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
         setRegion({ ...coords, latitudeDelta: ZOOM_DELTA, longitudeDelta: ZOOM_DELTA });
         setMyCoords(coords);
+
+        // COMP-F1-01 — a gota do passageiro era uma foto do primeiro GPS: quem
+        // andava com o app aberto via o pin parado onde abriu. Agora segue a
+        // posição real (o viewport não pula — só o marcador se move). O ponto
+        // azul nativo (showsUserLocation) continua desligado de propósito: a
+        // gota É o marcador do passageiro, os dois juntos se sobrepõem.
+        const sub = await Location.watchPositionAsync(
+          { accuracy: Location.Accuracy.Balanced, distanceInterval: LIMIAR_POSICAO_METROS, timeInterval: 10_000 },
+          (p) => {
+            const novo = { latitude: p.coords.latitude, longitude: p.coords.longitude };
+            setMyCoords((atual) => (posicaoMudou(atual, novo) ? novo : atual));
+          },
+        );
+        if (cancelled) sub.remove(); else assinatura = sub;
       } catch {
         // Sem permissão/GPS indisponível — mapa continua no fallback, tela
         // segue funcional (mesmo espírito do resto do app: falha isolada de
@@ -218,7 +234,7 @@ const HomeMap = forwardRef<HomeMapHandle, HomeMapProps>(function HomeMap(
       }
     })();
 
-    return () => { cancelled = true; };
+    return () => { cancelled = true; assinatura?.remove(); };
   }, []);
 
   // Centralização provisória pela cidade da franquia — só entra em jogo se
