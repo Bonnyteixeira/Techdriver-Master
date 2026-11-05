@@ -195,6 +195,18 @@ export default function RideRequestScreen() {
     return () => { cancelled = true; };
   }, []);
 
+  // TELA-12 — ponto de embarque ajustado no mapa (PickupAdjustScreen devolve
+  // por params). Trocar a origem dispara a recotação normal da tela.
+  const pickupAjustado: LocalPoint | undefined = route.params?.pickupAjustado;
+  useEffect(() => {
+    if (!pickupAjustado) return;
+    setOrigin(pickupAjustado);
+    setOriginLoading(false);
+  }, [pickupAjustado]);
+  const ajustarEmbarque = () => {
+    if (origin) navigation.navigate(Routes.PASSENGER_PICKUP_ADJUST, { ponto: origin });
+  };
+
   // ── Destinos recentes + favoritos (BR-RIDE — vêm do backend, nunca só local) ──
   useEffect(() => {
     rideRequestService.getRecentDestinations().then(setRecent).catch(() => {});
@@ -621,6 +633,11 @@ export default function RideRequestScreen() {
                   {originLoading ? 'Localizando...' : origin?.address ?? 'Toque para definir'}
                 </Text>
               </View>
+              {origin && !originLoading && (
+                <TouchableOpacity onPress={ajustarEmbarque} activeOpacity={0.7} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                  <Text style={s.adjustLink}>Ajustar no mapa</Text>
+                </TouchableOpacity>
+              )}
             </TouchableOpacity>
 
             {stops.map((stop, i) => (
@@ -951,6 +968,7 @@ function createStyles(c: ThemeColors) {
       backgroundColor: c.authSurface, borderRadius: 14, borderWidth: 1, borderColor: c.authBorder,
     },
     routeRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8 },
+    adjustLink: { fontSize: 12, fontWeight: '700', color: c.turquoiseText, marginLeft: 8 },
     routeLabel: { fontSize: 11, color: c.authTextSecondary, textTransform: 'uppercase', letterSpacing: 0.4 },
     routeAddr: { fontSize: 14, color: c.text, fontWeight: '500', marginTop: 2 },
     routeConnectorRow: { flexDirection: 'row', alignItems: 'center' },

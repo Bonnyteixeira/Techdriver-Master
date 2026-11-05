@@ -34,6 +34,7 @@ export default function PassengerNavigator() {
       <Stack.Screen name={Routes.PASSENGER_RIDE_ACTIVE} getComponent={() => require('@modules/passenger/rides/RideActiveScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_RIDE_COMPLETED} getComponent={() => require('@modules/passenger/rides/RideCompletedScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_NO_DRIVER_FOUND} getComponent={() => require('@modules/passenger/rides/NoDriverFoundScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_PICKUP_ADJUST} getComponent={() => require('@modules/passenger/rides/PickupAdjustScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_SCHEDULE_RIDE} getComponent={() => require('@modules/passenger/scheduling/ScheduleRideScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_SCHEDULED_RIDES} getComponent={() => require('@modules/passenger/scheduling/ScheduledRidesScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_NOTIFICATIONS} getComponent={() => require('@modules/shared/notifications/NotificationsScreen').default} />
