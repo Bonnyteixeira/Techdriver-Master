@@ -416,7 +416,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       const statusDoClaim = (where: any) => (where?.status?._value ?? where?.status);
 
       it('entra em AGUARDANDO_PAGAMENTO antes de cobrar e só depois da aprovação vai para BUSCANDO_MOTORISTA', async () => {
-        mockPaymentsService.create.mockResolvedValueOnce({ status: 'APROVADO' });
+        mockPaymentsService.cobrarCartaoCorrida.mockResolvedValueOnce({ situacao: 'GARANTIDO', payment: {} });
 
         await service.create(dtoCartao);
 
@@ -426,22 +426,41 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         expect(iAguardando).toBeGreaterThanOrEqual(0);
         expect(updates[iAguardando][0]).toEqual(expect.objectContaining({ id: 'new-1', status: CorridaStatus.SOLICITADA }));
         expect(mockCorridasRepo.update.mock.invocationCallOrder[iAguardando])
-          .toBeLessThan(mockPaymentsService.create.mock.invocationCallOrder[0]);
+          .toBeLessThan(mockPaymentsService.cobrarCartaoCorrida.mock.invocationCallOrder[0]);
         expect(iBuscando).toBeGreaterThan(iAguardando);
         // o claim da busca aceita partir de AGUARDANDO_PAGAMENTO
         expect(statusDoClaim(updates[iBuscando][0])).toEqual(expect.arrayContaining([CorridaStatus.AGUARDANDO_PAGAMENTO]));
       });
 
-      it('cartão recusado: cancela e nunca entra em BUSCANDO_MOTORISTA', async () => {
-        mockPaymentsService.create.mockResolvedValueOnce({ status: 'RECUSADO' });
+      // Etapa 2 (P0-04 / F3-13): a recusa não cancela na hora — a corrida fica
+      // em AGUARDANDO_PAGAMENTO com o pagamento RECUSADO, esperando nova
+      // tentativa na mesma corrida; o worker cancela quando a janela vence.
+      it('cartão recusado: fica em AGUARDANDO_PAGAMENTO com pagamento RECUSADO e nunca entra em BUSCANDO_MOTORISTA', async () => {
+        mockPaymentsService.cobrarCartaoCorrida.mockResolvedValueOnce({ situacao: 'RECUSADO', motivo: 'saldo insuficiente', payment: {} });
 
-        await expect(service.create(dtoCartao)).rejects.toThrow(BadRequestException);
+        await service.create(dtoCartao);
 
         const sets = mockCorridasRepo.update.mock.calls.map(([, set]) => set?.status);
         expect(sets).toContain(CorridaStatus.AGUARDANDO_PAGAMENTO);
-        expect(sets).toContain(CorridaStatus.CANCELADA);
+        expect(mockCorridasRepo.update).toHaveBeenCalledWith('new-1', { pagamentoStatus: PagamentoStatus.RECUSADO });
         expect(sets).not.toContain(CorridaStatus.BUSCANDO_MOTORISTA);
         expect(mockDispatchService.resolve).not.toHaveBeenCalled();
+      });
+
+      it('F3-13 — nova tentativa com Pix a partir de AGUARDANDO_PAGAMENTO despacha com o pagamento PENDENTE (nunca APROVADO antes do gateway)', async () => {
+        const recusada = { ...dtoCartao, id: 'new-1', status: CorridaStatus.AGUARDANDO_PAGAMENTO, pagamentoStatus: PagamentoStatus.RECUSADO };
+        jest.spyOn(service as any, 'findOneComoPassageiro').mockResolvedValue(recusada);
+        mockCorridasRepo.findOne.mockResolvedValue(recusada);
+        mockPaymentsService.novaTentativaCorrida.mockResolvedValueOnce({ situacao: 'GARANTIDO', payment: {} });
+
+        await service.novaTentativaPagamento('new-1', 'user-1', PagamentoMetodo.PIX);
+
+        expect(mockCorridasRepo.update).toHaveBeenCalledWith('new-1', { pagamentoStatus: PagamentoStatus.PENDENTE });
+        expect(mockCorridasRepo.update).not.toHaveBeenCalledWith('new-1', { pagamentoStatus: PagamentoStatus.APROVADO });
+        expect(mockCorridasRepo.update).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'new-1' }),
+          expect.objectContaining({ status: CorridaStatus.BUSCANDO_MOTORISTA }),
+        );
       });
 
       it('confirmação assíncrona (webhook) despacha a corrida que está em AGUARDANDO_PAGAMENTO', async () => {
@@ -3672,8 +3691,8 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
 
       it('PATCH /:id/status também exige o pagamento garantido', async () => {
         mockCorridasRepo.findOne.mockReset();
-        mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.SOLICITADA, { pagamentoMetodo: PagamentoMetodo.CARTAO_DEBITO, pagamentoStatus: 'PENDENTE' as any }));
-        await expect(service.atualizarStatus('corrida-1', CorridaStatus.BUSCANDO_MOTORISTA, masterAdmin as any)).rejects.toThrow(ConflictException);
+        mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.MOTORISTA_ACEITO, { pagamentoMetodo: PagamentoMetodo.CARTAO_DEBITO, pagamentoStatus: 'PENDENTE' as any }));
+        await expect(service.atualizarStatus('corrida-1', CorridaStatus.MOTORISTA_A_CAMINHO, masterAdmin as any)).rejects.toThrow(ConflictException);
       });
     });
 
@@ -3715,7 +3734,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       const n = await service.cancelarRecusasExpiradas();
       expect(n).toBe(1);
       expect(mockCorridasRepo.update).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 'corrida-1', status: CorridaStatus.SOLICITADA, pagamentoStatus: 'RECUSADO' }),
+        expect.objectContaining({ id: 'corrida-1', pagamentoStatus: 'RECUSADO' }),
         expect.objectContaining({ status: CorridaStatus.CANCELADA, cancelamentoMotivo: CancelamentoMotivo.PAGAMENTO_RECUSADO }),
       );
     });

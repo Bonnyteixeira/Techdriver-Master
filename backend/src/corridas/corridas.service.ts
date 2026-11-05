@@ -1826,7 +1826,7 @@ export class CorridasService {
         switch (ef.status) {
           case GatewayPaymentStatus.AUTORIZADO:
           case GatewayPaymentStatus.APROVADO:
-            if (corrida.status === CorridaStatus.SOLICITADA) {
+            if (STATUS_PRE_DESPACHO.includes(corrida.status)) {
               await this.iniciarDespachoSeAprovado(corrida.id);
             } else if (corrida.status === CorridaStatus.CANCELADA && ef.status === GatewayPaymentStatus.APROVADO && corrida.pagamentoMetodo === PagamentoMetodo.PIX) {
               // P0-07 — Pix pago depois de a corrida ser cancelada: devolve.
@@ -1837,7 +1837,7 @@ export class CorridasService {
             }
             break;
           case GatewayPaymentStatus.RECUSADO:
-            if (corrida.status === CorridaStatus.SOLICITADA) await this.aplicarResultadoCobranca(corrida.id, 'RECUSADO');
+            if (STATUS_PRE_DESPACHO.includes(corrida.status)) await this.aplicarResultadoCobranca(corrida.id, 'RECUSADO');
             break;
           case GatewayPaymentStatus.ESTORNADO:
           case GatewayPaymentStatus.CANCELADO:
@@ -1865,13 +1865,13 @@ export class CorridasService {
   async cancelarRecusasExpiradas(): Promise<number> {
     const limite = new Date(Date.now() - PAGAMENTO_RECUSADO_JANELA_MIN * 60_000);
     const corridas = await this.corridasRepository.find({
-      where: { status: CorridaStatus.SOLICITADA, pagamentoStatus: PagamentoStatus.RECUSADO, updatedAt: LessThanOrEqual(limite) } as any,
+      where: { status: In(STATUS_PRE_DESPACHO), pagamentoStatus: PagamentoStatus.RECUSADO, updatedAt: LessThanOrEqual(limite) } as any,
       take: 50,
     });
     let n = 0;
     for (const c of corridas) {
       const claim = await this.corridasRepository.update(
-        { id: c.id, status: CorridaStatus.SOLICITADA, pagamentoStatus: PagamentoStatus.RECUSADO } as any,
+        { id: c.id, status: In(STATUS_PRE_DESPACHO), pagamentoStatus: PagamentoStatus.RECUSADO } as any,
         { status: CorridaStatus.CANCELADA, cancelamentoMotivo: CancelamentoMotivo.PAGAMENTO_RECUSADO, cancelamentoDescricao: 'Pagamento recusado e nenhuma nova tentativa no prazo.', canceladoAt: new Date() },
       );
       if (!claim.affected) continue;
@@ -1897,14 +1897,14 @@ export class CorridasService {
       pixPayload: p?.pixPayload ?? null,
       pixExpiraEm: p?.pixExpiraEm ?? null,
       motivoRecusa: p?.status === GatewayPaymentStatus.RECUSADO ? p.ultimoErro : null,
-      podeTentarNovamente: corrida.status === CorridaStatus.SOLICITADA && corrida.pagamentoStatus === PagamentoStatus.RECUSADO,
+      podeTentarNovamente: STATUS_PRE_DESPACHO.includes(corrida.status) && corrida.pagamentoStatus === PagamentoStatus.RECUSADO,
     };
   }
 
   /** F3-13 — nova tentativa na MESMA corrida (outro cartão ou Pix pós-pago). */
   async novaTentativaPagamento(corridaId: string, userId: string, metodo: PagamentoMetodo, cartaoId?: string | null) {
     const corrida = await this.findOneComoPassageiro(corridaId, userId);
-    if (corrida.status !== CorridaStatus.SOLICITADA || corrida.pagamentoStatus !== PagamentoStatus.RECUSADO) {
+    if (!STATUS_PRE_DESPACHO.includes(corrida.status) || corrida.pagamentoStatus !== PagamentoStatus.RECUSADO) {
       throw new BadRequestException('Esta corrida não está aguardando nova tentativa de pagamento.');
     }
     const passageiro = await this.passageirosRepository.findOne({ where: { id: corrida.passageiroId } });
@@ -1915,6 +1915,13 @@ export class CorridasService {
     if (!gatewayMetodo) throw new BadRequestException('Nova tentativa aceita só cartão ou Pix.');
     const resultado = await this.paymentsService.novaTentativaCorrida(corrida.id, corrida.passageiroId, { metodo: gatewayMetodo, cartaoId });
     await this.corridasRepository.update(corrida.id, { pagamentoMetodo: metodo });
+    if (metodo === PagamentoMetodo.PIX) {
+      // D3 — Pix pós-pago: despacha já, mas o status real do pagamento segue
+      // PENDENTE até o gateway confirmar (F3-16 — nunca "aprovado" antes).
+      await this.corridasRepository.update(corrida.id, { pagamentoStatus: PagamentoStatus.PENDENTE });
+      await this.iniciarDespacho(await this.findOne(corrida.id));
+      return this.getPagamentoComoPassageiro(corrida.id, userId);
+    }
     await this.aplicarResultadoCobranca(corrida.id, resultado.situacao, resultado.motivo);
     return this.getPagamentoComoPassageiro(corrida.id, userId);
   }
