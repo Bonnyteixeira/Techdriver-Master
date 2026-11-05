@@ -609,7 +609,7 @@ export default function HomeScreen() {
         setIsOnline(false);
         Alert.alert('Diária pendente', erro.mensagem, [
           { text: 'Agora não', style: 'cancel' },
-          { text: 'Pagar diária via Pix', onPress: () => navigation.navigate(Routes.DRIVER_WALLET as never) },
+          { text: 'Pagar diária via Pix', onPress: () => navigation.navigate(Routes.DRIVER_PLAN_AND_PAYMENTS as never) },
         ]);
       } else if (erro.tipo === 'CONTA_INATIVA') {
         setIsOnline(false);

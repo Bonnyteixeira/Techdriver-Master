@@ -122,6 +122,8 @@ export const Routes = {
   DRIVER_NOTIFICATION_DETAIL: 'DriverNotificationDetail',
   DRIVER_HISTORY: 'DriverHistory',
   DRIVER_WALLET: 'DriverWallet',
+  // MEN-11 / TELA-41 — Meu Plano e Pagamentos (modalidade, boletos, Pix da diária).
+  DRIVER_PLAN_AND_PAYMENTS: 'DriverPlanAndPayments',
   DRIVER_REFERRALS: 'DriverReferrals',
   DRIVER_EARNINGS: 'DriverEarnings',
   DRIVER_FAQ: 'DriverFAQ',
