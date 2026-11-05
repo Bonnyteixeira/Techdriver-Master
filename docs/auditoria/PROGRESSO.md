@@ -114,7 +114,7 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P1-12 | A | CNH no autocadastro; OTP de telefone; termos versionados; remover tenant padrão no cadastro | 0 | P1 | 1 | ✅ (OTP WhatsApp pronto; entrega real ⏸ B-03) | RN-038, RN-039, RN-040, F0-06 | — | filhos |
 | P1-13 | A | Prontidão do tenant (RN-036); corrida imediata verifica `tenant.status`; tela "serviço indisponível" | 0 | P1 | 1 | ✅ | RN-036, F0-08, TELA-09, TELA-10 | — | filhos |
 | P1-14 | A | Push de aprovação, documentos e saque; job de vencimento; reenvio reabre a análise | 8 | P1 | 7 | ✅ | RN-071, PUSH-05, PUSH-06, PUSH-07 | 2aeb1c0, d3c0dc4, 8474266, aec2440 | filhos RN-071, PUSH-05, PUSH-06, PUSH-07 ✅ |
-| P1-15 | A | Pin de embarque arrastável; agendamento pelo passageiro; ETA real por categoria | 1/2 | P1 | 3 | ⬜ | TELA-12, RN-078, F2-07 | | |
+| P1-15 | A | Pin de embarque arrastável; agendamento pelo passageiro; ETA real por categoria | 1/2 | P1 | 3 | ✅ | TELA-12, RN-078, F2-07 | ↪ filhos | ↪ TELA-12, RN-078, F2-07 |
 | P1-16 | A | Dinâmica geográfica na estimativa; filtro `serviceType`; erros de estimativa visíveis | 2 | P1 | 3 | ✅ | F2-05, F2-06, F2-08 | ↪ filhos | ↪ F2-05, F2-06, F2-08 |
 | P1-17 | A | Modo offline (NetInfo, fila para chegar/iniciar/finalizar; 409 de finalizar tratado como sucesso) | T | P1 | 5 | ⬜ | T-03, F6-01 | | |
 
@@ -197,7 +197,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | TELA-09 | C | `SERVICE_UNAVAILABLE` (franquia indisponível) | Passageiro | P1 | 1 | ✅ | P1-13, F0-08 | c849a02 | mobile/src/modules/shared/service-unavailable/serviceAvailability.test.ts |
 | TELA-10 | C | `CHANGE_CITY` | Passageiro | P1 | 1 | ✅ | P1-13, F0-08 | c849a02 | mobile/src/modules/shared/service-unavailable/serviceAvailability.test.ts; mobile/src/modules/onboarding/location/cityByGps.test.ts |
 | TELA-11 | D | `SWITCH_PROFILE` | Ambos | P2 | 1 | ✅ (↪ RN-075) | ↪ RN-075 | 0999ebd | ↪ |
-| TELA-12 | C | `PASSENGER_PICKUP_ADJUST` (pin arrastável + reverse geocode) | Passageiro | P1 | 3 | ⬜ | P1-15, F1-02 | | |
+| TELA-12 | C | `PASSENGER_PICKUP_ADJUST` (pin arrastável + reverse geocode) | Passageiro | P1 | 3 | ✅ | P1-15, F1-02 | 8ca5bb3 | mobile/src/modules/passenger/rides/pickupAdjust.test.ts › TELA-12 (4) |
 | TELA-13 | D | `PASSENGER_SCHEDULE_RIDE` | Passageiro | P1 | 3 | ✅ | ↪ RN-078 | ↪ | ↪ |
 | TELA-14 | D | `PASSENGER_SCHEDULED_RIDES` | Passageiro | P1 | 3 | ✅ | ↪ RN-078 | ↪ | ↪ |
 | TELA-15 | D | `PASSENGER_CATEGORY_DETAIL` | Passageiro | P2 | 3 | ⬜ | ↪ RN-077 | | |
@@ -352,7 +352,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | ID | Tipo | Etapa (status auditoria) — o que falta | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
 | F1-01 | D | Paradas intermediárias (🟡 quebrado) | P0 | 3 | ✅ | ↪ P0-14 | ↪ | ↪ |
-| F1-02 | D | Ajuste do embarque, pin arrastável (❌) | P1 | 3 | ⬜ | ↪ TELA-12 | | |
+| F1-02 | D | Ajuste do embarque, pin arrastável (❌) | P1 | 3 | ✅ | ↪ TELA-12 | ↪ | ↪ |
 | F1-03 | D | Agendamento, app (❌) | P1 | 3 | ✅ | ↪ RN-078 | ↪ | ↪ |
 | F1-04 | D | Agendamento, backend (🟡): liberar PASSENGER, `allowsScheduling`, antecedência | P1 | 3 | ✅ | ↪ RN-078 | ↪ | ↪ |
 
@@ -366,7 +366,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F2-04 | D | Tarifa dinâmica (🟡) — parte multiplicador da cerca | P1 | 3 | ✅ | ↪ RN-044 | ↪ | ↪ |
 | F2-05 | C | Tarifa dinâmica (🟡): regra geográfica fora da estimativa (`svc:2959`) | P1 | 3 | ✅ | P1-16 | 06d4aec | backend/src/corridas/corridas.service.spec.ts › estimarCorrida — dinâmica geográfica (F2-05) (1) |
 | F2-06 | C | Tela de categorias (🟡): não filtra `serviceType` (DELIVERY/SCHEDULED aparecem) | P1 | 3 | ✅ | P1-16, RN-077, P2-08 | a1bdcf2 | backend/src/service-categories/service-categories.controller.spec.ts › F2-06 — filtro serviceType do fluxo de corrida (2) |
-| F2-07 | C | ETA por categoria (🟡): mostra duração da viagem, não chegada do motorista | P1 | 3 | ⬜ | P1-15, B-07 | | |
+| F2-07 | C | ETA por categoria (🟡): mostra duração da viagem, não chegada do motorista | P1 | 3 | ✅ | P1-15, B-07 | a223eee | backend/src/dispatch/dispatch.service.spec.ts › motoristaMaisProximoPorCategoria (F2-07) (3); corridas/cotacao/cotacao.controller.spec.ts › F2-07 (2); corridas/cotacao/rota-estimativa.service.spec.ts › etaChegadaMotorista (F2-07) (2); mobile/src/modules/passenger/rides/categoryEstimates.test.ts › F2-07 (1) |
 | F2-08 | C | Nenhuma categoria disponível (🟡): erro de estimativa ignorado (`RideRequestScreen.tsx:277,320`) | P1 | 3 | ✅ | P1-16 | efa1bfd | mobile/src/modules/passenger/rides/categoryEstimates.test.ts › F2-08 — erro de estimativa por categoria visível (1); estimateError.test.ts › P0-13 (4) (parte :277) |
 | F2-09 | D | Cotação com ID e validade (❌) | P0 | 3 | ✅ | ↪ P0-12 | ↪ | ↪ |
 | F2-10 | D | Fora da cobertura, backend (🟡) | P0 | 3 | ✅ | ↪ P0-13 | ↪ | ↪ |
