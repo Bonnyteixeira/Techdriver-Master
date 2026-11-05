@@ -73,6 +73,11 @@ export class CorridaCotacao {
   @Column({ type: 'decimal', precision: 10, scale: 2, transformer: decimalTransformer })
   total: number;
 
+  // RN-078 — cotação de agendamento: preço calculado para este instante; só
+  // serve para agendar este horário, nunca para uma corrida imediata.
+  @Column({ name: 'agendado_para', type: 'timestamptz', nullable: true })
+  agendadoPara: Date | null;
+
   @Column({ name: 'expira_em', type: 'timestamptz' })
   expiraEm: Date;
 

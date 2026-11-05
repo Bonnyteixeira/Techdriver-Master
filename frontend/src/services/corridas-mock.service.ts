@@ -51,6 +51,10 @@ export interface ConfiguracoesModuloCorridas {
   permitirCorridasAgendadas: boolean;
   tempoMaximoEsperaMinutos: number;
   tempoCardAceitoSegundos: number;
+  // RN-078 — janela do agendamento pelo passageiro (lida pelo backend em
+  // CORRIDAS_CONFIG; vazio = padrão 30 min / 30 dias).
+  agendamentoAntecedenciaMinimaMinutos: number;
+  agendamentoAntecedenciaMaximaDias: number;
   cancelamentoAutomatico: boolean;
   atualizacaoTempoReal: boolean;
   exibirRotas: boolean;
@@ -141,6 +145,8 @@ const DEFAULT_CONFIG: ConfiguracoesModuloCorridas = {
   permitirCorridasAgendadas: true,
   tempoMaximoEsperaMinutos: 10,
   tempoCardAceitoSegundos: 6,
+  agendamentoAntecedenciaMinimaMinutos: 30,
+  agendamentoAntecedenciaMaximaDias: 30,
   cancelamentoAutomatico: true,
   atualizacaoTempoReal: true,
   exibirRotas: true,

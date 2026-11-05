@@ -1,5 +1,6 @@
 import {
   IsOptional, IsString, IsNumber, IsUUID, MaxLength, IsArray, ArrayMaxSize, ArrayMinSize, ValidateNested, IsLatitude, IsLongitude,
+  IsISO8601,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
@@ -34,6 +35,10 @@ export class EstimarCorridaDto {
   // inválido/expirado aqui nunca bloqueia a estimativa — só cai pro valor
   // cheio (ver CorridasService.estimarCorrida / cupomMensagem na resposta).
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(30) cupomCodigo?: string;
+  // RN-078 — estimativa para AGENDAR (ISO 8601 com fuso): o preço é calculado
+  // para esse horário e a cotação só serve para agendar esse mesmo horário.
+  @ApiPropertyOptional({ description: 'Horário agendado (ISO 8601). Ausente = corrida imediata.' })
+  @IsOptional() @IsISO8601({ strict: true }) agendadoPara?: string;
 }
 
 // P2-08 — estimativa em lote para a lista de categorias da tela de corrida

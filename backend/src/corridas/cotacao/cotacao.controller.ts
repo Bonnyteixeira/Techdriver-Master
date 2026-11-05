@@ -16,6 +16,9 @@ const PAPEIS_ESTIMATIVA = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMI
 
 type Solicitante = RequestingUser & { sub?: string };
 
+/** RN-078 — horário agendado do corpo (ISO já validado no DTO) → Date. */
+const paraData = (iso?: string | null): Date | null => (iso ? new Date(iso) : null);
+
 // ─── POST /corridas/estimar — estimativa + cotação travada (RN-041) ─────────
 // Saiu do CorridasController quando a estimativa passou a EMITIR uma cotação
 // (quoteId + expiraEm) que o create consome. Mesmo RBAC/escopo de antes.
@@ -51,7 +54,9 @@ export class CotacaoController {
     const { tenantId, passageiroId } = await this.contexto(user, dto.tenantId);
     // Com o passageiro resolvido, o limite de uso por usuário do cupom também
     // entra na pré-visualização (antes só create()/finalizar() conferiam).
-    const estimativa = await this.corridas.estimarCorrida({ ...dto, tenantId, passageiroId: passageiroId ?? undefined });
+    const estimativa = await this.corridas.estimarCorrida({
+      ...dto, tenantId, passageiroId: passageiroId ?? undefined, agendadoPara: paraData(dto.agendadoPara),
+    });
     const { quoteId, expiraEm } = await this.cotacoes.emitir({
       tenantId, passageiroId, solicitanteUserId: user.sub ?? null,
       entrada: dto,
@@ -79,7 +84,9 @@ export class CotacaoController {
     const itens = await Promise.all(ids.map(async (categoriaId) => {
       try {
         const entrada = { ...pontos, categoriaId };
-        const estimativa = await this.corridas.estimarCorrida({ ...entrada, tenantId, passageiroId: passageiroId ?? undefined });
+        const estimativa = await this.corridas.estimarCorrida({
+          ...entrada, tenantId, passageiroId: passageiroId ?? undefined, agendadoPara: paraData(entrada.agendadoPara),
+        });
         const { quoteId, expiraEm } = await this.cotacoes.emitir({
           tenantId, passageiroId, solicitanteUserId: user.sub ?? null, entrada, resultado: estimativa,
         });

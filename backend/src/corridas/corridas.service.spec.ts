@@ -3017,6 +3017,43 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     });
   });
 
+  describe('RN-078 — estimativa de agendamento e assertAgendavel', () => {
+    const daqui = (min: number) => new Date(Date.now() + min * 60_000);
+
+    it('categoria sem allowsScheduling: 400 CATEGORIA_NAO_AGENDAVEL (já na estimativa)', async () => {
+      mockServiceCategoriesRepo.findOne.mockResolvedValueOnce({ id: 'cat-1', name: 'Moto', tenantId: 'tenant-A', active: true, allowsScheduling: false });
+      await expect(service.assertAgendavel('tenant-A', 'cat-1', daqui(120)))
+        .rejects.toMatchObject({ response: expect.objectContaining({ code: 'CATEGORIA_NAO_AGENDAVEL' }) });
+    });
+
+    it('sem categoria: 400 CATEGORIA_OBRIGATORIA_AGENDAMENTO; categoria de outro tenant: 400', async () => {
+      await expect(service.assertAgendavel('tenant-A', null, daqui(120)))
+        .rejects.toMatchObject({ response: expect.objectContaining({ code: 'CATEGORIA_OBRIGATORIA_AGENDAMENTO' }) });
+      mockServiceCategoriesRepo.findOne.mockResolvedValueOnce(null);
+      await expect(service.assertAgendavel('tenant-A', 'cat-de-B', daqui(120))).rejects.toBeInstanceOf(BadRequestException);
+      expect(mockServiceCategoriesRepo.findOne).toHaveBeenLastCalledWith({ where: { id: 'cat-de-B', tenantId: 'tenant-A', active: true } });
+    });
+
+    it('antecedência configurada pela franquia (CORRIDAS_CONFIG) vale', async () => {
+      mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-1', name: 'Executivo', tenantId: 'tenant-A', active: true, allowsScheduling: true });
+      mockSettingsService.findAll.mockResolvedValueOnce({ CORRIDAS_CONFIG: JSON.stringify({ agendamentoAntecedenciaMinimaMinutos: 90 }) });
+      await expect(service.assertAgendavel('tenant-A', 'cat-1', daqui(60)))
+        .rejects.toMatchObject({ response: expect.objectContaining({ code: 'AGENDAMENTO_ANTECEDENCIA' }) });
+      mockSettingsService.findAll.mockResolvedValueOnce({});
+      await expect(service.assertAgendavel('tenant-A', 'cat-1', daqui(60))).resolves.toMatchObject({ id: 'cat-1' });
+    });
+
+    it('estimativa com agendadoPara: preço (e dinâmica) calculado para o horário agendado', async () => {
+      mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-1', name: 'Executivo', tenantId: 'tenant-A', active: true, allowsScheduling: true });
+      mockSettingsService.findAll.mockResolvedValue({});
+      const quando = daqui(24 * 60);
+      await service.estimarCorrida({
+        tenantId: 'tenant-A', origemLat: -21.1, origemLng: -48.9, destinoLat: -21.2, destinoLng: -49.0, categoriaId: 'cat-1', agendadoPara: quando,
+      });
+      expect(mockPricingEngine.computeFare).toHaveBeenCalledWith(expect.objectContaining({ at: quando }));
+    });
+  });
+
   describe('estimarCorrida — C-07 (não vaza a entidade ServiceCategory)', () => {
     it('devolve categoria enxuta { id, name, iconUrl }, sem baseFare/pricePerKm/deletedAt', async () => {
       const catCompleta = {

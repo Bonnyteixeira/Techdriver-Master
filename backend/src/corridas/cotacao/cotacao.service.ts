@@ -23,6 +23,9 @@ import { Passageiro } from '../../passageiros/entities/passageiro.entity';
 /** Validade da cotação — RN-041 pede entre 2 e 5 minutos. */
 export const COTACAO_TTL_SEGUNDOS = 300;
 
+/** RN-078 — tolerância entre o horário cotado e o horário agendado. */
+export const AGENDAMENTO_TOLERANCIA_MS = 60_000;
+
 /** Tolerância de posição entre o ponto cotado e o ponto pedido no create (GPS/arredondamento). */
 export const COTACAO_TOLERANCIA_METROS = 50;
 
@@ -32,6 +35,8 @@ export interface EntradaCotacao {
   categoriaId?: string | null;
   serviceOptionIds?: string[] | null;
   cupomCodigo?: string | null;
+  /** RN-078 — cotação de agendamento (ISO ou Date). Ausente = corrida imediata. */
+  agendadoPara?: string | Date | null;
 }
 
 export interface ResultadoCotacao {
@@ -95,6 +100,7 @@ export class CotacaoService {
       paradas: (entrada.paradas ?? []).map((p) => ({ lat: p.lat, lng: p.lng })),
       serviceOptionIds: normIds(entrada.serviceOptionIds),
       cupomCodigo: normCupom(entrada.cupomCodigo),
+      agendadoPara: entrada.agendadoPara ? new Date(entrada.agendadoPara) : null,
       distanciaKm: resultado.distanciaKm,
       tempoMin: resultado.tempoMin,
       fonteRota: resultado.fonteRota,
@@ -152,6 +158,31 @@ export class CotacaoService {
     }
   }
 
+  /**
+   * RN-078 — consome a cotação no AGENDAMENTO (sem corrida ainda), na
+   * transação `manager` que grava o agendamento. A corrida disparada depois
+   * herda o preço travado (CorridasAgendadasService.dispatch) e é vinculada
+   * aqui por vincularCorrida().
+   */
+  async consumirParaAgendamento(manager: EntityManager, cotacaoId: string): Promise<void> {
+    const r = await manager.createQueryBuilder()
+      .update(CorridaCotacao)
+      .set({ consumidaEm: () => 'now()' })
+      .where('id = :id', { id: cotacaoId })
+      .andWhere('consumida_em IS NULL')
+      .andWhere('expira_em > now()')
+      .andWhere('agendado_para IS NOT NULL')
+      .execute();
+    if (!r.affected) {
+      throw new ConflictException({ message: 'Esta cotação já foi usada ou expirou. Refaça a estimativa.', code: 'COTACAO_JA_USADA' });
+    }
+  }
+
+  /** Liga a cotação de um agendamento à corrida que o scheduler disparou (best-effort). */
+  async vincularCorrida(cotacaoId: string, corridaId: string): Promise<void> {
+    await this.repo.update({ id: cotacaoId }, { corridaId });
+  }
+
   private async purgarVencidas(): Promise<void> {
     try {
       await this.repo.createQueryBuilder().delete().from(CorridaCotacao)
@@ -176,5 +207,11 @@ export function divergencia(c: CorridaCotacao, e: EntradaCotacao): string | null
   if ((c.categoriaId ?? null) !== (e.categoriaId ?? null)) return 'categoria';
   if (normIds(c.serviceOptionIds).join(',') !== normIds(e.serviceOptionIds).join(',')) return 'serviços';
   if (normCupom(c.cupomCodigo) !== normCupom(e.cupomCodigo)) return 'cupom';
+  // RN-078 — cotação de agendamento só agenda o MESMO horário (tolerância de
+  // 1 min), e nunca vira corrida imediata (o preço era de outro horário).
+  const agendadaC = c.agendadoPara ? new Date(c.agendadoPara).getTime() : null;
+  const agendadaE = e.agendadoPara ? new Date(e.agendadoPara).getTime() : null;
+  if ((agendadaC == null) !== (agendadaE == null)) return 'agendamento';
+  if (agendadaC != null && agendadaE != null && !(Math.abs(agendadaC - agendadaE) <= AGENDAMENTO_TOLERANCIA_MS)) return 'agendamento';
   return null;
 }

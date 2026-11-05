@@ -12,6 +12,7 @@ import { CreateCorridaDto } from './dto/create-corrida.dto';
 import { assertParadasDentroDoLimite } from './paradas.util';
 import { CotacaoService } from './cotacao/cotacao.service';
 import { RotaEstimativaService, estimativaLinhaReta } from './cotacao/rota-estimativa.service';
+import { assertAntecedencia, lerConfigAgendamento } from './agendamento-regras';
 import { UpdateCorridaDto } from './dto/update-corrida.dto';
 import { RideOfferDto } from './dto/ride-offer.dto';
 import { RideAcceptedDto } from './dto/ride-accepted.dto';
@@ -1041,7 +1042,13 @@ export class CorridasService {
   // (WebhooksService → iniciarDespachoSeAprovado). Pagamento recusado/saldo
   // insuficiente cancela a corrida recém-criada em vez de deixá-la solta,
   // nunca despachada, pra sempre.
-  async create(dto: CreateCorridaDto, requester?: RequestingUser & { sub?: string }): Promise<Corrida> {
+  async create(
+    dto: CreateCorridaDto,
+    requester?: RequestingUser & { sub?: string },
+    // RN-078 — só para o disparo interno de agendamento do app: a cotação já
+    // foi consumida no agendamento e a corrida herda o preço travado nele.
+    interno?: { cotacaoId: string | null; valorCotado: number | null },
+  ): Promise<Corrida> {
     // CAT-03 — nunca confiar em tenantId/passageiroId do corpo.
     //  • PASSENGER: cria só a PRÓPRIA corrida, no PRÓPRIO tenant (corpo ignorado).
     //  • TENANT_ADMIN/MANAGER (atendimento): trava no próprio tenant.
@@ -1244,8 +1251,8 @@ export class CorridasService {
         confirmacaoMotoristaPendente: precisaConfirmacaoMotorista,
         confirmacaoPassageiroPendente: precisaConfirmacaoPassageiro,
         aprovacaoOperacionalStatus: precisaAprovacaoOperacional ? 'PENDENTE' : 'NAO_REQUERIDA',
-        cotacaoId: cotacao?.id ?? null,
-        valorCotado: cotacao ? Number(cotacao.total) : null,
+        cotacaoId: cotacao?.id ?? (requester ? null : interno?.cotacaoId ?? null),
+        valorCotado: cotacao ? Number(cotacao.total) : (requester ? null : interno?.valorCotado ?? null),
       });
       const salva = await manager.getRepository(Corrida).save(corrida);
       if (cotacao && this.cotacoes) await this.cotacoes.consumir(manager, cotacao.id, salva.id);
@@ -3151,8 +3158,12 @@ export class CorridasService {
     // limiteUsoPorUsuario aqui — a validação AUTORITATIVA (que sempre tem o
     // passageiro) acontece de novo em create()/finalizar().
     cupomCodigo?: string; passageiroId?: string;
+    // RN-078 — cotação de agendamento: preço (inclusive a dinâmica) calculado
+    // para o horário agendado, e as regras do agendamento conferidas já aqui.
+    agendadoPara?: Date | null;
   }) {
     assertParadasDentroDoLimite(params.paradas);
+    if (params.agendadoPara) await this.assertAgendavel(params.tenantId, params.categoriaId ?? null, params.agendadoPara);
     const pontos = [
       { lat: params.origemLat, lng: params.origemLng },
       ...(params.paradas ?? []),
@@ -3189,7 +3200,7 @@ export class CorridasService {
       // F2-05 — origem/destino entram no motor: sem eles a regra dinâmica
       // GEOGRÁFICA (escopo por raio/cerca) nunca casava na estimativa e o
       // passageiro via um preço menor que o do fechamento.
-      await this.calcularTarifaPorDistancia(params.tenantId, distanciaKm, tempoMin, categoriaIdValida, params.serviceOptionIds, new Date(), {
+      await this.calcularTarifaPorDistancia(params.tenantId, distanciaKm, tempoMin, categoriaIdValida, params.serviceOptionIds, params.agendadoPara ?? new Date(), {
         origem: { lat: params.origemLat, lng: params.origemLng },
         destino: { lat: params.destinoLat, lng: params.destinoLng },
       });
@@ -3233,6 +3244,26 @@ export class CorridasService {
       // RN-043 — 'DENTRO' ou 'NAO_CONFIGURADA' (fora = 422 acima).
       cobertura,
     };
+  }
+
+  /**
+   * RN-078 — o passageiro só agenda categoria com `allowsScheduling`, dentro da
+   * antecedência mínima/máxima da franquia (CORRIDAS_CONFIG). Erros com
+   * `code`: CATEGORIA_OBRIGATORIA_AGENDAMENTO, CATEGORIA_NAO_AGENDAVEL,
+   * AGENDAMENTO_ANTECEDENCIA.
+   */
+  async assertAgendavel(tenantId: string, categoriaId: string | null, agendadoPara: Date, agora = new Date()): Promise<ServiceCategory> {
+    if (!categoriaId) {
+      throw new BadRequestException({ message: 'Escolha a categoria para agendar a corrida.', code: 'CATEGORIA_OBRIGATORIA_AGENDAMENTO' });
+    }
+    const categoria = await this.serviceCategoriesRepository.findOne({ where: { id: categoriaId, tenantId, active: true } });
+    if (!categoria) throw new BadRequestException('Categoria de corrida inválida para esta operação.');
+    if (!categoria.allowsScheduling) {
+      throw new BadRequestException({ message: `A categoria "${categoria.name}" não aceita agendamento.`, code: 'CATEGORIA_NAO_AGENDAVEL' });
+    }
+    const settings = await this.settingsService.findAll(tenantId);
+    assertAntecedencia(agendadoPara, agora, lerConfigAgendamento(settings[CORRIDAS_CONFIG_SETTINGS_KEY]));
+    return categoria;
   }
 
   // Split 2 — Card de Oferta de Corrida. Monta o RideOfferDto completo pro
