@@ -12,6 +12,7 @@ import { Role } from '../roles/roles.enum';
 import { calcularTaxaCancelamento, deveRedespachar, motivosPermitidos } from './cancelamento-politica';
 import { ServiceCategory } from '../service-categories/entities/service-category.entity';
 import { WalletsService } from '../wallets/wallets.service';
+import { SettingsService } from '../settings/settings.service';
 
 const corrida = (over: Partial<Corrida> = {}): Corrida => ({
   id: 'c1', tenantId: 't1', passageiroId: 'p1', motoristaId: 'm1', status: CorridaStatus.MOTORISTA_A_CAMINHO,
@@ -27,6 +28,7 @@ async function montar() {
   mock(getRepositoryToken(Passageiro)).findOne.mockResolvedValue({ id: 'p1', userId: 'u-pas', fcmToken: null });
   mock(RideEventsService).registrar.mockResolvedValue(undefined);
   repo.update.mockResolvedValue({ affected: 1 });
+  mock(SettingsService).findAll.mockResolvedValue({});
   return { servico, mock, repo };
 }
 
@@ -125,5 +127,53 @@ describe('RN-055 — taxa de cancelamento por categoria', () => {
     await expect(servico.consultarTaxaCancelamento('c1', passageiro)).resolves.toMatchObject({ cobravel: false });
     jest.spyOn(servico as any, 'resolvePassageiroPeloUsuario').mockResolvedValue({ id: 'outro' });
     await expect(servico.consultarTaxaCancelamento('c1', passageiro)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+});
+
+describe('RN-057 — no-show validado no servidor', () => {
+  const minutosAtras = (m: number) => new Date(Date.now() - m * 60_000);
+
+  it('motorista não registra passageiro ausente antes da tolerância (antes: aceito a qualquer momento)', async () => {
+    const { servico, repo, mock } = await montar();
+    repo.findOne.mockResolvedValue(corrida({ status: CorridaStatus.MOTORISTA_CHEGOU, waitingStartedAt: minutosAtras(2), categoriaId: 'cat1' }));
+    mock(getRepositoryToken(ServiceCategory)).findOne.mockResolvedValue({ id: 'cat1', toleranceMinutes: 5 });
+    await expect(servico.cancelar('c1', CancelamentoMotivo.PASSAGEIRO_AUSENTE, undefined, motorista))
+      .rejects.toThrow(/tolerância de espera.*3 min/);
+    expect(repo.update).not.toHaveBeenCalled();
+  });
+
+  it('nem fora do local de embarque, nem sem a espera aberta', async () => {
+    const { servico, repo } = await montar();
+    repo.findOne.mockResolvedValue(corrida({ status: CorridaStatus.MOTORISTA_A_CAMINHO }));
+    await expect(servico.cancelar('c1', CancelamentoMotivo.PASSAGEIRO_AUSENTE, undefined, motorista)).rejects.toThrow(/local de embarque/);
+    repo.findOne.mockResolvedValue(corrida({ status: CorridaStatus.MOTORISTA_CHEGOU, waitingStartedAt: null }));
+    await expect(servico.cancelar('c1', CancelamentoMotivo.PASSAGEIRO_AUSENTE, undefined, motorista)).rejects.toThrow(/espera/);
+  });
+
+  it('vencida a tolerância cancela, cobra a taxa da categoria e compensa o motorista', async () => {
+    const { servico, repo, mock } = await montar();
+    repo.findOne.mockResolvedValue(corrida({ status: CorridaStatus.MOTORISTA_CHEGOU, waitingStartedAt: minutosAtras(6), categoriaId: 'cat1', pagamentoMetodo: 'DINHEIRO' as any }));
+    mock(getRepositoryToken(ServiceCategory)).findOne.mockResolvedValue({ id: 'cat1', toleranceMinutes: 5, cancellationFee: 8, freeCancellationMinutes: 2 });
+    mock(WalletsService).debitarSaldoInterno.mockResolvedValue(8);
+    mock(WalletsService).creditSettlement.mockResolvedValue(null);
+
+    await servico.cancelar('c1', CancelamentoMotivo.PASSAGEIRO_AUSENTE, undefined, motorista);
+
+    expect(repo.update.mock.calls[0][1]).toMatchObject({ status: CorridaStatus.CANCELADA, cancelamentoMotivo: CancelamentoMotivo.PASSAGEIRO_AUSENTE, taxaCancelamento: 8 });
+    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+    expect(mock(WalletsService).debitarSaldoInterno).toHaveBeenCalledWith('p1', 8, expect.stringContaining('Passageiro ausente'), 't1');
+    expect(mock(WalletsService).creditSettlement).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'm1', amount: 8 }));
+  });
+});
+
+describe('RN-057 — tolerância exibida ao motorista', () => {
+  it('o card da corrida aceita usa a tolerância da categoria quando configurada (a mesma do servidor)', async () => {
+    const { servico, repo, mock } = await montar();
+    repo.findOne.mockResolvedValue(corrida({ status: CorridaStatus.MOTORISTA_CHEGOU, categoriaId: 'cat1' }));
+    mock(getRepositoryToken(ServiceCategory)).findOne.mockResolvedValue({ id: 'cat1', toleranceMinutes: 7 });
+    mock(getRepositoryToken(Passageiro)).findOne.mockResolvedValue({ id: 'p1', name: 'Ana', rating: 5, totalRides: 1 });
+    jest.spyOn(servico as any, 'calcularCorridaFinanceiro').mockResolvedValue({ categoria: null, servicosSolicitados: [] });
+    const aceita = await servico.getCorridaAceita('u-mot');
+    expect(aceita!.tempoEsperaGratuitoMinutos).toBe(7);
   });
 });

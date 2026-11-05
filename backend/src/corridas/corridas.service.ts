@@ -7,7 +7,10 @@ import { Brackets, In, IsNull, LessThanOrEqual, Not, Raw, Repository, SelectQuer
 import { DISPATCH_FOLLOWUP_QUEUE } from '../queue/queue.module';
 import { janelaBuscaSeg, ondaDevida, particionarConvocados, raioDaOnda, segundosRestantesOferta, totalExpansoes } from './despacho-janela';
 import { Corrida, CorridaStatus, CancelamentoMotivo, PagamentoMetodo, PagamentoStatus } from './entities/corrida.entity';
-import { STATUS_REDESPACHO, TaxaCancelamento, calcularTaxaCancelamento, deveRedespachar, motivosPermitidos } from './cancelamento-politica';
+import {
+  STATUS_REDESPACHO, TaxaCancelamento, calcularTaxaCancelamento, calcularTaxaEspera, deveRedespachar, motivosPermitidos,
+  noShowLiberadoEm, toleranciaEsperaMin,
+} from './cancelamento-politica';
 import { CorridaMensagem, CorridaMensagemTexto, CORRIDA_MENSAGEM_LABEL } from './entities/corrida-mensagem.entity';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
 import { assertParadasDentroDoLimite } from './paradas.util';
@@ -3238,6 +3241,8 @@ export class CorridasService {
     if (requester && !motivosPermitidos(requester.role, corrida.status).includes(motivo)) {
       throw new BadRequestException(`Motivo de cancelamento ${motivo} não é permitido para este perfil`);
     }
+    // RN-057 — no-show só com o motorista no local e a tolerância vencida.
+    if (motivo === CancelamentoMotivo.PASSAGEIRO_AUSENTE) await this.assertNoShowLiberado(corrida, requester);
     // RN-056 / EST-04 — desistência do motorista antes do embarque: a corrida
     // volta à busca (sem ele) em vez de terminar para o passageiro.
     if (corrida.motoristaId && deveRedespachar(motivo, corrida.status)) {
@@ -3251,7 +3256,8 @@ export class CorridasService {
     const canceladoAt = new Date();
     // RN-055 — a taxa do passageiro é decidida aqui, pelo status e pelo tempo
     // desde o aceite, com os valores da categoria; o cliente não informa nada.
-    const taxa = motivo === CancelamentoMotivo.PASSAGEIRO_CANCELOU
+    // RN-057 — o no-show (MOTORISTA_CHEGOU) cobra a mesma taxa da categoria.
+    const taxa = motivo === CancelamentoMotivo.PASSAGEIRO_CANCELOU || motivo === CancelamentoMotivo.PASSAGEIRO_AUSENTE
       ? await this.taxaCancelamentoDaCorrida(corrida, canceladoAt)
       : null;
     const taxaDevida = taxa?.cobravel ? taxa.valor : null;
@@ -3396,6 +3402,43 @@ export class CorridasService {
       }
     }
     return canceladas;
+  }
+
+  // RN-057 — antes o motorista mandava PASSAGEIRO_AUSENTE em qualquer status
+  // e a qualquer momento (o app só escondia o botão). Agora: só em
+  // MOTORISTA_CHEGOU e, para o motorista, depois da tolerância contada da
+  // abertura da espera no servidor. A operação (admin) pode registrar o
+  // no-show sem esperar a tolerância.
+  private async assertNoShowLiberado(corrida: Corrida, requester?: RequestingUser & { sub?: string }): Promise<void> {
+    if (corrida.status !== CorridaStatus.MOTORISTA_CHEGOU) {
+      throw new BadRequestException('Passageiro ausente só pode ser registrado com o motorista no local de embarque');
+    }
+    if (requester?.role !== Role.DRIVER) return;
+    const { toleranciaMin } = await this.regraEspera(corrida);
+    const liberadoEm = noShowLiberadoEm(corrida.waitingStartedAt ?? null, toleranciaMin);
+    if (!liberadoEm) throw new BadRequestException('A espera pelo passageiro ainda não foi aberta');
+    const faltaMs = liberadoEm.getTime() - Date.now();
+    if (faltaMs > 0) {
+      throw new BadRequestException(`Aguarde a tolerância de espera: o passageiro ausente pode ser registrado em ${Math.ceil(faltaMs / 60_000)} min`);
+    }
+  }
+
+  // RN-057 / RN-058 — tolerância e valores da espera: os da categoria quando
+  // configurados, senão o tempo de espera gratuito do tenant.
+  private async regraEspera(
+    corrida: Corrida, cfgTenant?: { tempoEsperaGratuitoMinutos: number },
+  ): Promise<{ toleranciaMin: number; valorPorMinuto: number; maxMinutos: number }> {
+    const [categoria, cfg] = await Promise.all([
+      corrida.categoriaId
+        ? this.serviceCategoriesRepository.findOne({ where: { id: corrida.categoriaId, tenantId: corrida.tenantId } })
+        : Promise.resolve(null),
+      cfgTenant ?? this.getConfiguracoesCorridas(corrida.tenantId),
+    ]);
+    return {
+      toleranciaMin: toleranciaEsperaMin(categoria?.toleranceMinutes, cfg.tempoEsperaGratuitoMinutos),
+      valorPorMinuto: Math.max(0, Number(categoria?.waitFeePerMinute) || 0),
+      maxMinutos: Math.max(0, Number(categoria?.maxWaitMinutes) || 0),
+    };
   }
 
   // RN-055 — o que o app mostra antes de confirmar o cancelamento: mesma
@@ -3957,7 +4000,11 @@ export class CorridasService {
       categoria, servicosSolicitados, distanciaEmbarqueKm, tempoEmbarqueMin, distanciaCorridaKm, tempoCorridaMin,
       tarifaBase, totalServicos, taxasAdicionais, total,
     } = await this.calcularCorridaFinanceiro(corrida, motorista.id);
-    const { tempoEsperaGratuitoMinutos, tempoCardAceitoSegundos } = await this.getConfiguracoesCorridas(corrida.tenantId);
+    const cfgCorridas = await this.getConfiguracoesCorridas(corrida.tenantId);
+    const { tempoCardAceitoSegundos } = cfgCorridas;
+    // RN-057 — a tolerância que o servidor aplica ao no-show (categoria →
+    // tenant), para o contador do app liberar o botão no mesmo instante.
+    const { toleranciaMin: tempoEsperaGratuitoMinutos } = await this.regraEspera(corrida, cfgCorridas);
 
     return {
       corridaId: corrida.id,

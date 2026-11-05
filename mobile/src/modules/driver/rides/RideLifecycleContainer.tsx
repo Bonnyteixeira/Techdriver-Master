@@ -177,13 +177,18 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
     }
   };
 
+  // RN-057 — o servidor valida status e tolerância; a recusa (ex.: relógio
+  // do aparelho adiantado) aparece no card em vez de sumir em silêncio.
   const handleCancelarAusencia = async () => {
     setCancelando(true);
+    setIniciarError(null);
     try {
       await rideLifecycleService.cancelarPorAusencia(ride.corridaId);
       finish();
-    } catch {
+    } catch (err) {
       setCancelando(false);
+      const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setIniciarError(typeof message === 'string' ? message : 'Não foi possível registrar a ausência agora. Tente novamente.');
     }
   };
 
