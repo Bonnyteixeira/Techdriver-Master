@@ -17,7 +17,7 @@ import { AuditLogsSealerService } from '../audit-logs/audit-logs-sealer.service'
 import { pontoEmCerca } from '../common/geo/geo.util';
 
 const DIA_POR_INDICE = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
-const CAMPOS_EDITAVEIS = ['nome', 'descricao', 'status', 'dias', 'horarios', 'aplicacao', 'categoriasIds', 'prioridade', 'geofenceIds', 'geoEscopo'] as const;
+const CAMPOS_EDITAVEIS = ['nome', 'descricao', 'status', 'dias', 'horarios', 'aplicacao', 'categoriasIds', 'prioridade', 'geofenceIds', 'geoEscopo', 'demandaMinima'] as const;
 type CampoEditavel = typeof CAMPOS_EDITAVEIS[number];
 
 function toMinutes(hhmm: string): number {
@@ -67,6 +67,8 @@ export interface AcrescimoResultado {
   regrasCarregadas: number;
   regrasAplicadas: number;
   modo: DynamicFareCombineMode;
+  /** F2-12 — índice de demanda usado (só quando alguma regra depende de demanda). */
+  indiceDemanda?: number | null;
 }
 
 // Achado 3/9 — cache curto do cálculo (bucket de minuto): o mesmo tenant/
@@ -80,11 +82,26 @@ const CACHE_TTL_MS = Number(process.env.DYNAMIC_FARE_CACHE_TTL_MS ?? 20_000);
 // fonte da verdade contábil (isso é o fechamento de cada corrida) — é o sinal
 // de alerta que o Prometheus raspa.
 const HEALTH_INTERVAL_MS = 60_000;
+
+// F2-12 — índice de demanda do tenant: pedidos aguardando motorista nos
+// últimos DEMANDA_JANELA_MIN ÷ motoristas ONLINE (disponíveis). Recalculado no
+// máximo a cada DEMANDA_CACHE_MS por tenant. Regra com `demandaMinima` só vale
+// com índice >= o mínimo, e só para "agora" — o preço de um agendamento não
+// depende da demanda de hoje (|at - agora| > DEMANDA_JANELA_MIN → não aplica).
+const DEMANDA_JANELA_MIN = 15;
+const DEMANDA_CACHE_MS = Number(process.env.DYNAMIC_FARE_DEMANDA_CACHE_MS ?? 60_000);
+
+/** pedidos ÷ online; sem ninguém online e com pedido esperando = escassez total (Infinity). */
+export function indiceDeDemanda(pedidosAguardando: number, motoristasOnline: number): number {
+  if (motoristasOnline > 0) return pedidosAguardando / motoristasOnline;
+  return pedidosAguardando > 0 ? Number.POSITIVE_INFINITY : 0;
+}
 const HEALTH_TAIL_ROWS = 500;
 
 @Injectable()
 export class DynamicFaresService implements OnModuleInit, OnModuleDestroy {
   private readonly cache = new Map<string, { at: number; value: AcrescimoResultado }>();
+  private readonly demandaCache = new Map<string, { at: number; indice: number }>();
   private readonly logger = new Logger('DynamicFaresService');
   private healthTimer?: NodeJS.Timeout;
 
@@ -364,7 +381,7 @@ export class DynamicFaresService implements OnModuleInit, OnModuleDestroy {
       const regras = await this.repo.find({
         select: {
           id: true, aplicacao: true, dias: true, horarios: true, categoriasIds: true,
-          prioridade: true, geofenceIds: true, geoEscopo: true,
+          prioridade: true, geofenceIds: true, geoEscopo: true, demandaMinima: true,
         },
         where: {
           tenantId: params.tenantId,
@@ -381,12 +398,18 @@ export class DynamicFaresService implements OnModuleInit, OnModuleDestroy {
         ? new Map((await this.geofenceRepo.find({ where: { id: In(geoIds), status: GeofenceStatus.ATIVA } })).map((g) => [g.id, g]))
         : new Map<string, Geofence>();
 
-      // regras que casam dia/categoria/janela/geo → { prioridade, percentual, fixo }
+      // F2-12 — índice de demanda só é consultado se alguma regra depende dele.
+      const dependeDeDemanda = regras.some((r) => r.demandaMinima != null);
+      const agoraOuQuase = Math.abs(at.getTime() - Date.now()) <= DEMANDA_JANELA_MIN * 60_000;
+      const indiceDemanda = dependeDeDemanda && agoraOuQuase ? await this.indiceDemanda(params.tenantId) : null;
+
+      // regras que casam dia/categoria/janela/geo/demanda → { prioridade, percentual, fixo }
       const casadas: { prioridade: number; percentual: number; fixo: number }[] = [];
       for (const regra of regras) {
         if (regra.aplicacao === DynamicFareApplication.ESPECIFICAS && !regra.categoriasIds?.includes(params.categoriaId as string)) continue;
         if (!regra.dias.includes(diaAtual)) continue;
         if (!this.geoAplica(regra, cercas, params)) continue;
+        if (regra.demandaMinima != null && !(indiceDemanda != null && indiceDemanda >= Number(regra.demandaMinima))) continue;
 
         let pct = 0; let fix = 0; let casouFaixa = false;
         for (const faixa of regra.horarios || []) {
@@ -414,6 +437,7 @@ export class DynamicFaresService implements OnModuleInit, OnModuleDestroy {
         regrasCarregadas: regras.length,
         regrasAplicadas: selecionadas.length,
         modo,
+        ...(dependeDeDemanda ? { indiceDemanda } : {}),
       };
       this.cache.set(cacheKey, { at: Date.now(), value: resultado });
       if (this.cache.size > 5000) this.podarCache();
@@ -421,6 +445,23 @@ export class DynamicFaresService implements OnModuleInit, OnModuleDestroy {
     } finally {
       fim();
     }
+  }
+
+  /** F2-12 — pedidos aguardando motorista ÷ motoristas ONLINE do tenant (cache curto). */
+  async indiceDemanda(tenantId: string): Promise<number> {
+    const hit = this.demandaCache.get(tenantId);
+    if (hit && Date.now() - hit.at < DEMANDA_CACHE_MS) return hit.indice;
+    const [linha] = await this.repo.manager.query(
+      `SELECT
+         (SELECT count(*) FROM corridas
+           WHERE tenant_id = $1 AND status IN ('SOLICITADA', 'BUSCANDO_MOTORISTA')
+             AND created_at >= now() - make_interval(mins => $2)) AS pedidos,
+         (SELECT count(*) FROM motoristas WHERE tenant_id = $1 AND online_status = 'ONLINE') AS online`,
+      [tenantId, DEMANDA_JANELA_MIN],
+    ) as { pedidos: string | number; online: string | number }[];
+    const indice = indiceDeDemanda(Number(linha?.pedidos ?? 0), Number(linha?.online ?? 0));
+    this.demandaCache.set(tenantId, { at: Date.now(), indice });
+    return indice;
   }
 
   // Back-compat — callers antigos que só querem o percentual.

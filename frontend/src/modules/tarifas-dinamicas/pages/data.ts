@@ -53,6 +53,8 @@ export interface RegraTarifaDinamica {
   prioridade: number;
   geofenceIds: string[];
   geoEscopo: GeoEscopo;
+  // F2-12 — null = não depende de demanda.
+  demandaMinima: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -72,6 +74,7 @@ function ruleFromApi(row: any): RegraTarifaDinamica {
     prioridade: Number(row.prioridade ?? 0),
     geofenceIds: row.geofenceIds ?? [],
     geoEscopo: (row.geoEscopo as GeoEscopo) ?? 'QUALQUER',
+    demandaMinima: row.demandaMinima != null ? Number(row.demandaMinima) : null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -93,6 +96,7 @@ function ruleToApi(rule: Omit<RegraTarifaDinamica, 'id' | 'createdAt' | 'updated
     prioridade: Number(rule.prioridade ?? 0),
     geofenceIds: rule.geofenceIds ?? [],
     geoEscopo: rule.geoEscopo ?? 'QUALQUER',
+    demandaMinima: rule.demandaMinima ?? null,
   };
 }
 
