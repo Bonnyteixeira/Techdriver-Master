@@ -58,6 +58,17 @@ export class RatingsController {
     return { success: true, ...result };
   }
 
+  // RN-076 / D7 — corridas finalizadas ainda avaliáveis (prazo de 7 dias) que
+  // o próprio usuário não avaliou: lembrete do passageiro e "avaliar depois"
+  // do motorista. Lado decidido pelo papel ativo do JWT.
+  @Get('pendentes')
+  @Roles(Role.PASSENGER, Role.DRIVER)
+  @ApiOperation({ summary: 'Avaliações pendentes do próprio usuário' })
+  async pendentes(@CurrentUser() user: RatingRequester & { role: Role }) {
+    const data = await this.ratingsService.pendentes(user);
+    return { success: true, data };
+  }
+
   @Get('average')
   @Roles(...RATINGS_ADMIN_ROLES)
   @ApiOperation({ summary: 'Média de avaliações por usuário' })

@@ -8,6 +8,7 @@ import { useNavigation } from '@react-navigation/native';
 import { Search, X, Inbox, Car, Wallet, Gauge, Clock } from 'lucide-react-native';
 import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP, PeriodPickerModal } from '@shared/components';
+import { Routes } from '@navigation/routes';
 import { historyService, HistoryFiltros, HistoryPeriodo, HistoryResumo } from '@modules/driver/services/history.service';
 import RideCard from './RideCard';
 import { RideCardData, mapCorridaToCard } from './history.types';
@@ -148,9 +149,13 @@ export default function HistoryScreen() {
     setStatusFiltro(key);
   }, []);
 
+  const handleReportar = useCallback((id: string) => {
+    navigation.navigate(Routes.DRIVER_COMPLAINTS, { prefillCorridaId: id });
+  }, [navigation]);
+
   const renderItem = useCallback(({ item }: { item: RideCardData }) => (
-    <RideCard ride={item} isExpanded={expandedIds.has(item.id)} onToggle={toggleExpand} />
-  ), [expandedIds, toggleExpand]);
+    <RideCard ride={item} isExpanded={expandedIds.has(item.id)} onToggle={toggleExpand} onReportar={handleReportar} />
+  ), [expandedIds, toggleExpand, handleReportar]);
 
   // Números tratados com Number(... ?? 0) mesmo já vindo de HistoryResumo —
   // blindagem contra uma resposta antiga/parcial em cache (backend não

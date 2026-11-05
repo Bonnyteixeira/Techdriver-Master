@@ -64,12 +64,15 @@ export default function DriverNavigator() {
       <Stack.Screen name={Routes.DRIVER_FAQ} getComponent={() => require('@modules/shared/faq/FAQScreen').default} />
       <Stack.Screen name={Routes.DRIVER_FAQ_ARTICLE} getComponent={() => require('@modules/shared/faq/ArticleDetailScreen').default} />
       <Stack.Screen name={Routes.DRIVER_FAQ_FAVORITES} getComponent={() => require('@modules/shared/faq/FavoritesScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_SUPPORT_CHAT} getComponent={() => require('@modules/shared/faq/SupportChatScreen').default} />
       <Stack.Screen name={Routes.DRIVER_SOS} getComponent={() => require('@modules/shared/sos/SOSScreen').default} />
       <Stack.Screen name={Routes.DRIVER_SOS_CONTACTS} getComponent={() => require('@modules/shared/sos/EmergencyContactsScreen').default} />
       <Stack.Screen name={Routes.DRIVER_SOS_REPORT} getComponent={() => require('@modules/shared/sos/ReportOccurrenceScreen').default} />
       <Stack.Screen name={Routes.DRIVER_SOS_HISTORY} getComponent={() => require('@modules/shared/sos/SOSHistoryScreen').default} />
       <Stack.Screen name={Routes.DRIVER_LANGUAGE} getComponent={() => require('@modules/shared/language/LanguageScreen').default} />
       <Stack.Screen name={Routes.DRIVER_COMPLAINTS} getComponent={() => require('@modules/driver/complaints/ComplaintsScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_RATE_PASSENGER_LATER} getComponent={() => require('@modules/driver/ratings/RatePassengerLaterScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_PERFORMANCE} getComponent={() => require('@modules/driver/performance/PerformanceScreen').default} />
       <Stack.Screen name={Routes.DRIVER_COMPLAINT_DETAIL} getComponent={() => require('@modules/driver/complaints/ComplaintDetailScreen').default} />
       <Stack.Screen name={Routes.DRIVER_LOST_ITEMS} getComponent={() => require('@modules/driver/lost-found/DriverLostItemsScreen').default} />
       <Stack.Screen name={Routes.DRIVER_LOST_ITEM_DETAIL} getComponent={() => require('@modules/driver/lost-found/DriverLostItemDetailScreen').default} />
@@ -81,6 +84,7 @@ export default function DriverNavigator() {
           cadastro, então não existe fluxo de reescrever marca/modelo/etc.,
           só reenvio de documento (inline) e visualização em tela cheia. */}
       <Stack.Screen name={Routes.DRIVER_VEHICLE} getComponent={() => require('@modules/driver/vehicle/VehicleInfoScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_VEHICLE_PHOTOS} getComponent={() => require('@modules/driver/vehicle/VehiclePhotosScreen').default} />
       <Stack.Screen name={Routes.DRIVER_DOCUMENTS} getComponent={() => require('@modules/driver/documents/DocumentsScreen').default} />
       <Stack.Screen name={Routes.DRIVER_UPLOAD_DOCUMENT} getComponent={() => require('@modules/driver/documents/UploadDocumentScreen').default} />
       <Stack.Screen name={Routes.DRIVER_DOCUMENT_DETAILS} getComponent={() => require('@modules/driver/documents/DocumentDetailsScreen').default} />

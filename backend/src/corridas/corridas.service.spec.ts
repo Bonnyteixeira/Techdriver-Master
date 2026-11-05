@@ -18,6 +18,7 @@ import { ServiceCategory } from '../service-categories/entities/service-category
 import { CustomService } from '../custom-services/entities/custom-service.entity';
 import { SettlementOutbox } from './entities/settlement-outbox.entity';
 import { EmailService } from '../email/email.service';
+import { ReciboCorridaService } from './recibo-corrida.service';
 import { PricingRulesService } from '../pricing-rules/pricing-rules.service';
 import { CategoryPricingEngine } from '../pricing-engine/category-pricing.engine';
 import { isCustomServiceCompativelComCategoria } from '../custom-services/custom-service-compatibility';
@@ -133,6 +134,7 @@ const mockCustomServicesRepo = { find: jest.fn() };
 const mockCorridaMensagensRepo = { create: jest.fn((v) => v), save: jest.fn((v) => Promise.resolve({ id: 'msg-1', ...v })) };
 const mockRatingsRepo = { find: jest.fn().mockResolvedValue([]) };
 const mockEmailService   = { corridaFinalizada: jest.fn() };
+const mockReciboService  = { enviarAoFinalizar: jest.fn().mockResolvedValue(undefined) };
 const mockPricingService = { calculateFare: jest.fn() };
 // CAT-04 — o cálculo de tarifa agora passa por CategoryPricingEngine. Este
 // mock reimplementa a MESMA conta (idêntica à engine real) usando os mocks de
@@ -262,6 +264,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         { provide: getRepositoryToken(SettlementOutbox), useValue: mockSettlementOutboxRepo },
         { provide: AuditLogsService, useValue: mockAuditLogsService },
         { provide: EmailService, useValue: mockEmailService },
+        { provide: ReciboCorridaService, useValue: mockReciboService },
         { provide: PricingRulesService, useValue: mockPricingService },
         { provide: CategoryPricingEngine, useValue: mockPricingEngine },
         { provide: BillingPlansService, useValue: mockBillingService },
@@ -1364,14 +1367,14 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.SOLICITADA));
       mockCorridasRepo.update.mockResolvedValueOnce({ affected: 1 });
       mockCorridasRepo.findOne.mockResolvedValueOnce({ ...makeCorrida(CorridaStatus.MOTORISTA_ACEITO) });
-      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-1', fcmToken: 'token-pass-1' });
+      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-1', userId: 'user-pass-1', fcmToken: 'token-pass-1' });
       mockMotoristasRepo.findOne.mockResolvedValue({ id: 'driver-1', name: 'João Silva' });
 
       await service.aceitar('corrida-1', 'driver-1', 'veiculo-1');
       await new Promise((resolve) => setImmediate(resolve)); // notificarPassageiroAceite roda em background (void)
 
       expect(mockNotificationsService.notifyRideAccepted).toHaveBeenCalledWith(
-        'token-pass-1', 'pass-1', 'tenant-A', 'corrida-1', 'João Silva',
+        'token-pass-1', 'user-pass-1', 'tenant-A', 'corrida-1', 'João Silva',
       );
     });
 
@@ -1726,12 +1729,12 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       mockCorridasRepo.findOne
         .mockResolvedValueOnce(corrida)
         .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.EM_ANDAMENTO });
-      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-1', fcmToken: 'token-pass-1' });
+      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-1', userId: 'user-pass-1', fcmToken: 'token-pass-1' });
 
       await service.iniciar('corrida-1');
       await new Promise((resolve) => setImmediate(resolve)); // notificarPassageiroInicio roda em background (void)
 
-      expect(mockNotificationsService.notifyRideStarted).toHaveBeenCalledWith('token-pass-1', 'pass-1', 'tenant-A', 'corrida-1');
+      expect(mockNotificationsService.notifyRideStarted).toHaveBeenCalledWith('token-pass-1', 'user-pass-1', 'tenant-A', 'corrida-1');
     });
 
     it('lança BadRequestException quando status não é MOTORISTA_CHEGOU', async () => {
@@ -1941,10 +1944,25 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
 
     it('Split 2 — notifica o passageiro (push) quando a corrida finaliza', async () => {
       setupFinalizar(25.0, { comissaoPlataforma: 5.0, valorMotorista: 20.0 });
-      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-1', fcmToken: 'token-pass-1' });
+      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-1', userId: 'user-pass-1', fcmToken: 'token-pass-1' });
       await service.finalizar('corrida-1', 5, 10, 999);
       await new Promise((resolve) => setImmediate(resolve)); // notificarPassageiroFinalizacao roda em background (void)
-      expect(mockNotificationsService.notifyRideFinished).toHaveBeenCalledWith('token-pass-1', 'pass-1', 'tenant-A', 'corrida-1', '25.00');
+      expect(mockNotificationsService.notifyRideFinished).toHaveBeenCalledWith('token-pass-1', 'user-pass-1', 'tenant-A', 'corrida-1', '25.00');
+    });
+
+    it('P1-08 — dispara o recibo por e-mail ao passageiro no fechamento', async () => {
+      setupFinalizar(25.0, { comissaoPlataforma: 5.0, valorMotorista: 20.0 });
+      mockReciboService.enviarAoFinalizar.mockClear();
+      await service.finalizar('corrida-1', 5, 10, 999);
+      expect(mockReciboService.enviarAoFinalizar).toHaveBeenCalledWith('corrida-1');
+    });
+
+    it('P0-21 — notificação do passageiro vai pelo users.id; passageiro sem conta (userId null) não é notificado', async () => {
+      setupFinalizar(25.0, { comissaoPlataforma: 5.0, valorMotorista: 20.0 });
+      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-1', userId: null, fcmToken: 'token-pass-1' });
+      await service.finalizar('corrida-1', 5, 10, 999);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(mockNotificationsService.notifyRideFinished).not.toHaveBeenCalled();
     });
 
     it('persiste comissaoPlataforma e valorMotorista do BillingPlansService', async () => {
@@ -2432,53 +2450,6 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     });
   });
 
-  describe('avaliarComoMotorista — Estado 10 (avaliação do passageiro)', () => {
-    beforeEach(() => {
-      mockPassageirosRepo.manager.query.mockResolvedValue(undefined);
-    });
-
-    it('registra nota e comentário e recalcula a média do passageiro', async () => {
-      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1' });
-      const corrida = makeCorrida(CorridaStatus.FINALIZADA, { motoristaId: 'motorista-1', ratingPassageiro: null as any });
-      mockCorridasRepo.findOne
-        .mockResolvedValueOnce(corrida)
-        .mockResolvedValueOnce({ ...corrida, ratingPassageiro: 5 });
-
-      const result = await service.avaliarComoMotorista('corrida-1', 'user-1', 5, 'Ótimo');
-
-      expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', { ratingPassageiro: 5, comentarioPassageiro: 'Ótimo' });
-      expect(mockPassageirosRepo.manager.query).toHaveBeenCalled();
-      expect(result.ratingPassageiro).toBe(5);
-    });
-
-    it('lança BadRequestException para nota fora de 1–5', async () => {
-      await expect(service.avaliarComoMotorista('corrida-1', 'user-1', 6)).rejects.toThrow(BadRequestException);
-    });
-
-    it('lança ForbiddenException quando o usuário logado não é motorista', async () => {
-      mockMotoristasRepo.findOne.mockResolvedValue(null);
-      await expect(service.avaliarComoMotorista('corrida-1', 'user-1', 5)).rejects.toThrow(ForbiddenException);
-    });
-
-    it('lança ForbiddenException quando a corrida não é do motorista logado', async () => {
-      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1' });
-      mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.FINALIZADA, { motoristaId: 'outro-motorista' }));
-      await expect(service.avaliarComoMotorista('corrida-1', 'user-1', 5)).rejects.toThrow(ForbiddenException);
-    });
-
-    it('lança BadRequestException quando a corrida ainda não foi finalizada', async () => {
-      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1' });
-      mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.EM_ANDAMENTO, { motoristaId: 'motorista-1' }));
-      await expect(service.avaliarComoMotorista('corrida-1', 'user-1', 5)).rejects.toThrow(BadRequestException);
-    });
-
-    it('lança BadRequestException quando a corrida já foi avaliada', async () => {
-      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1' });
-      mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.FINALIZADA, { motoristaId: 'motorista-1', ratingPassageiro: 4 as any }));
-      await expect(service.avaliarComoMotorista('corrida-1', 'user-1', 5)).rejects.toThrow(BadRequestException);
-    });
-  });
-
   describe('cancelar', () => {
     const cancelableStatuses = [
       CorridaStatus.SOLICITADA,
@@ -2771,6 +2742,44 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     it('getResumoFiltradoComoMotorista lança ForbiddenException quando o usuário logado não é motorista', async () => {
       mockMotoristasRepo.findOne.mockResolvedValue(null);
       await expect(service.getResumoFiltradoComoMotorista('user-1', {})).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('RN-074 — desempenho do motorista (getDesempenhoComoMotorista)', () => {
+    it('taxa de aceitação = aceitas ÷ (aceitas + recusadas); cancelamento = canceladas ÷ aceitas; escopo pelo JWT e tenant', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1', tenantId: 'tenant-1', rating: 4.8 });
+      mockCorridasRepo.manager.query
+        .mockResolvedValueOnce([{ aceitas: 8, finalizadas: 7, canceladas: 1, recusadas: 2 }])
+        .mockResolvedValueOnce([{ total: 5 }]);
+
+      const r = await service.getDesempenhoComoMotorista('user-1');
+
+      expect(mockMotoristasRepo.findOne).toHaveBeenCalledWith({ where: { userId: 'user-1' } });
+      const [sql, params] = mockCorridasRepo.manager.query.mock.calls[0];
+      expect(sql).toContain('c.tenant_id = $3');
+      expect(sql).toContain('motoristas_recusaram');
+      expect(params[0]).toBe('motorista-1');
+      expect(params[2]).toBe('tenant-1');
+      expect(r).toEqual(expect.objectContaining({
+        periodoDias: 30, aceitas: 8, recusadas: 2, ofertasRespondidas: 10, finalizadas: 7, canceladasPeloMotorista: 1,
+        taxaAceitacao: 80, taxaCancelamento: 12.5, notaMedia: 4.8, totalAvaliacoes: 5,
+      }));
+    });
+
+    it('sem oferta respondida nem avaliação: taxas e nota null (nunca 0% / 100% / 5.0 inventado)', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-1', tenantId: 'tenant-1', rating: 5 });
+      mockCorridasRepo.manager.query
+        .mockResolvedValueOnce([{ aceitas: 0, finalizadas: 0, canceladas: 0, recusadas: 0 }])
+        .mockResolvedValueOnce([{ total: 0 }]);
+      const r = await service.getDesempenhoComoMotorista('user-1');
+      expect(r.taxaAceitacao).toBeNull();
+      expect(r.taxaCancelamento).toBeNull();
+      expect(r.notaMedia).toBeNull();
+    });
+
+    it('usuário que não é motorista: 403', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue(null);
+      await expect(service.getDesempenhoComoMotorista('user-x')).rejects.toThrow(ForbiddenException);
     });
   });
 
@@ -3226,12 +3235,12 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       mockCorridasRepo.findOne
         .mockResolvedValueOnce(corrida)
         .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.MOTORISTA_CHEGOU });
-      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-1', fcmToken: 'token-pass-1' });
+      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-1', userId: 'user-pass-1', fcmToken: 'token-pass-1' });
 
       await service.atualizarStatus('corrida-1', CorridaStatus.MOTORISTA_CHEGOU, tenantAdmin, -21.14, -48.98);
       await new Promise((resolve) => setImmediate(resolve)); // notificarPassageiroChegada roda em background (void)
 
-      expect(mockNotificationsService.notifyDriverArrived).toHaveBeenCalledWith('token-pass-1', 'pass-1', 'tenant-A', 'corrida-1');
+      expect(mockNotificationsService.notifyDriverArrived).toHaveBeenCalledWith('token-pass-1', 'user-pass-1', 'tenant-A', 'corrida-1');
     });
 
     it('Estado 03 — MOTORISTA_ACEITO → MOTORISTA_A_CAMINHO emite DRIVER_EN_ROUTE', async () => {

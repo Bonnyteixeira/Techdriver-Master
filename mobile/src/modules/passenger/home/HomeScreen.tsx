@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { MapType } from 'react-native-maps';
@@ -13,6 +13,7 @@ import { passengerService } from '../services/passenger.service';
 import PassengerMenu from './PassengerMenu';
 import HomeMap, { HomeMapHandle, NearbyDriver } from './HomeMap';
 import BiometricActivationModal from '@modules/auth/biometric/BiometricActivationModal';
+import { lembreteDaAbertura } from '@modules/shared/ratings/pendingRatings';
 
 // Reconsulta os carrinhos próximos a cada 15s enquanto a Home está montada —
 // suficiente pra "sentir" movimento sem martelar o backend (sem polling
@@ -261,6 +262,25 @@ export default function HomeScreen() {
       }
     }, []),
   );
+
+  // RN-076 / D7 — avaliação pulável com lembrete: na abertura do app, se
+  // houver corrida finalizada (últimos 7 dias) sem avaliação que ainda não
+  // ganhou lembrete, pergunta uma vez. "Depois" não volta a insistir nela.
+  useEffect(() => {
+    let vivo = true;
+    lembreteDaAbertura().then((p) => {
+      if (!vivo || !p) return;
+      Alert.alert(
+        'Avalie sua corrida',
+        `Como foi a corrida${p.nome ? ` com ${p.nome}` : ''}? Sua avaliação ajuda a manter a qualidade.`,
+        [
+          { text: 'Depois', style: 'cancel' },
+          { text: 'Avaliar', onPress: () => navigation.navigate(Routes.PASSENGER_RIDE_DETAIL, { id: p.rideId }) },
+        ],
+      );
+    });
+    return () => { vivo = false; };
+  }, [navigation]);
 
   // Perfil real do passageiro (nome/foto do autocadastro) — buscado uma vez
   // por sessão e cacheado no passenger.store, mesmo padrão de driver.store —

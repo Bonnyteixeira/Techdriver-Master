@@ -47,6 +47,19 @@ describe('VeiculosService — isolamento multi-tenant (RN-QA-011)', () => {
     mockTenantsRepo.findOne.mockResolvedValue({ id: 'tenant-A', status: 'ATIVO' });
   });
 
+  it('TELA-40: idDoVeiculoDoMotorista resolve pelo motorista do JWT, no tenant dele; sem vínculo = 404', async () => {
+    mockMotoristasRepo.findOne.mockResolvedValue({ id: 'ma', tenantId: 'tenant-A' });
+    mockRepo.findOne.mockResolvedValue({ id: 'v1', tenantId: 'tenant-A' });
+    await expect(service.idDoVeiculoDoMotorista('user-motorista')).resolves.toBe('v1');
+    expect(mockMotoristasRepo.findOne).toHaveBeenCalledWith({ where: { userId: 'user-motorista' } });
+    expect(mockRepo.findOne).toHaveBeenCalledWith({ where: { motoristaId: 'ma', tenantId: 'tenant-A' } });
+
+    mockRepo.findOne.mockResolvedValue(null);
+    await expect(service.idDoVeiculoDoMotorista('user-motorista')).rejects.toThrow(NotFoundException);
+    mockMotoristasRepo.findOne.mockResolvedValue(null);
+    await expect(service.idDoVeiculoDoMotorista('user-passageiro')).rejects.toThrow(NotFoundException);
+  });
+
   it('findOne sem requester não checa tenant (uso interno)', async () => {
     mockRepo.findOne.mockResolvedValue({ id: 'v1', tenantId: 'tenant-A' });
     await expect(service.findOne('v1')).resolves.toBeDefined();

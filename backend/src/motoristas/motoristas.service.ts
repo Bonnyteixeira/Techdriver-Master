@@ -145,7 +145,9 @@ export class MotoristasService {
   // suspender/etc.) não deve falhar só porque o aviso não pôde ser entregue.
   private notify(motorista: Motorista, title: string, body: string, referenceType: string): void {
     if (!motorista.userId) return;
-    void this.notificationsService.create(motorista.userId, motorista.tenantId, title, body, undefined, motorista.id, referenceType);
+    // PUSH-05 (RN-070): aprovado/reprovado/suspenso/bloqueado chegava só
+    // in-app — com o app fechado o motorista não ficava sabendo.
+    void this.notificationsService.notifyWithPush(motorista.userId, motorista.tenantId, title, body, motorista.id, referenceType).catch(() => undefined);
   }
 
   // requester opcional: chamadores internos (ex.: AdminController) que já
@@ -269,6 +271,16 @@ export class MotoristasService {
     if (!this.ESTADOS_ONLINE.has(motorista.onlineStatus as MotoristaOnlineStatus)) return;
     await this.syncOnlineSession(motorista, MotoristaOnlineStatus.OFFLINE);
     await this.motoristasRepository.update(motorista.id, { onlineStatus: MotoristaOnlineStatus.OFFLINE });
+  }
+
+  // RN-071: documento obrigatório vencido tira o motorista ATIVO de operação
+  // (status DOCUMENTACAO_PENDENTE + OFFLINE). UPDATE condicional: só quem
+  // ainda está ATIVO muda; devolve se mudou.
+  async suspenderPorDocumentoVencido(motorista: Motorista, motivo: string): Promise<boolean> {
+    const r = await this.motoristasRepository.update({ id: motorista.id, status: MotoristaSatus.ATIVO }, { status: MotoristaSatus.DOCUMENTACAO_PENDENTE, suspensionReason: motivo });
+    if (!r.affected) return false;
+    await this.forcarOffline(motorista);
+    return true;
   }
 
   // "Editar Perfil" (app motorista) — BR-PROF-001: perfil completo, carregado
