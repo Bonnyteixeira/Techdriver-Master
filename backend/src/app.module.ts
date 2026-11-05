@@ -23,6 +23,8 @@ import { VeiculosModule } from './veiculos/veiculos.module';
 import { CorridasModule } from './corridas/corridas.module';
 import { CitiesModule } from './cities/cities.module';
 import { RatingsModule } from './ratings/ratings.module';
+import { ContestacoesModule } from './contestacoes/contestacoes.module';
+import { GorjetasModule } from './gorjetas/gorjetas.module';
 import { WalletsModule } from './wallets/wallets.module';
 import { PaymentsModule } from './payments/payments.module';
 import { TrackingModule } from './tracking/tracking.module';
@@ -195,6 +197,8 @@ import { QueueModule } from './queue/queue.module';
     // Novos módulos
     CitiesModule,
     RatingsModule,
+    ContestacoesModule,
+    GorjetasModule,
     WalletsModule,
     PaymentsModule,
     TrackingModule,

@@ -1,8 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { WebhooksService, GATEWAY_LAST_WEBHOOK_KEY } from './webhooks.service';
-import { Payment, PaymentStatus } from '../payments/entities/payment.entity';
+import { Payment, PaymentStatus, ReferenciaPagamento } from '../payments/entities/payment.entity';
 import { Setting } from '../settings/entities/setting.entity';
+import { WebhookEvent } from './entities/webhook-event.entity';
 import { PaymentProviderRegistry } from '../payment-providers/payment-provider.registry';
 import { PaymentRouterService } from '../payment-providers/payment-router.service';
 import { PaymentsService } from '../payments/payments.service';
@@ -11,20 +12,40 @@ import { CorridasService } from '../corridas/corridas.service';
 import { SaqueAutomaticoService } from '../withdrawals/saque-automatico.service';
 import { AsaasAdapter } from '../payment-providers/adapters/asaas.adapter';
 
-const mockPaymentRepo = { findOne: jest.fn(), update: jest.fn() };
+const insertExec = jest.fn().mockResolvedValue(undefined);
+const mockWebhookEventsRepo = {
+  count: jest.fn().mockResolvedValue(0),
+  createQueryBuilder: jest.fn(() => ({ insert: () => ({ into: () => ({ values: (v: unknown) => ({ orIgnore: () => ({ execute: () => insertExec(v) }) }) }) }) })),
+};
+const getOneAnterior = jest.fn().mockResolvedValue(null);
+const mockPaymentRepo = {
+  findOne: jest.fn(), update: jest.fn(),
+  createQueryBuilder: jest.fn(() => ({ where: () => ({ getOne: getOneAnterior }) })),
+};
 const mockSettingsRepo = { findOne: jest.fn(), update: jest.fn(), create: jest.fn(), save: jest.fn() };
 const mockProviderRegistry = { get: jest.fn(), isImplementado: jest.fn() };
 const mockPaymentRouterService = { resolveChain: jest.fn(), findProviderById: jest.fn() };
-const mockPaymentsService = { settleIfApproved: jest.fn(), reverterLiquidacaoPorWebhook: jest.fn().mockResolvedValue(undefined) };
+const efeito = (status: PaymentStatus) => ({
+  paymentId: 'pay-1', referenciaTipo: ReferenciaPagamento.CORRIDA, referenciaId: null, rideId: 'corrida-1',
+  tenantId: 'tenant-A', passengerId: 'pas-1', driverId: null, status, anterior: PaymentStatus.PENDENTE, valor: 30,
+});
+const mockPaymentsService = {
+  aplicarSituacaoGateway: jest.fn(),
+  conciliarPorConsulta: jest.fn(),
+  devolverPagamentoIndevido: jest.fn().mockResolvedValue(undefined),
+};
 const mockWalletsService = {
   findTopupByExternalReference: jest.fn().mockResolvedValue(null),
   findTopupByExternalId: jest.fn().mockResolvedValue(null),
   confirmarRecargaPix: jest.fn(),
 };
-const mockCorridasService = { iniciarDespachoSeAprovado: jest.fn() };
+const mockCorridasService = { aplicarEfeitosPagamento: jest.fn().mockResolvedValue(undefined) };
 const mockSaqueAutomatico = { processarWebhook: jest.fn().mockResolvedValue(true) };
 // Adapter real só para o parse do webhook de transferência (TRANSFER_*).
 const asaasParaWebhook = Object.create(AsaasAdapter.prototype) as AsaasAdapter;
+
+const assinado = { webhookAssinado: true };
+const naoAssinado = { webhookAssinado: false };
 
 describe('WebhooksService', () => {
   let service: WebhooksService;
@@ -35,6 +56,7 @@ describe('WebhooksService', () => {
         WebhooksService,
         { provide: getRepositoryToken(Payment), useValue: mockPaymentRepo },
         { provide: getRepositoryToken(Setting), useValue: mockSettingsRepo },
+        { provide: getRepositoryToken(WebhookEvent), useValue: mockWebhookEventsRepo },
         { provide: PaymentProviderRegistry, useValue: mockProviderRegistry },
         { provide: PaymentRouterService, useValue: mockPaymentRouterService },
         { provide: PaymentsService, useValue: mockPaymentsService },
@@ -47,6 +69,8 @@ describe('WebhooksService', () => {
 
     service = module.get(WebhooksService);
     jest.clearAllMocks();
+    mockWebhookEventsRepo.count.mockResolvedValue(0);
+    getOneAnterior.mockResolvedValue(null);
   });
 
   describe('saque automático — webhooks de transferência', () => {
@@ -78,43 +102,45 @@ describe('WebhooksService', () => {
     });
   });
 
-  it('handleAsaas atualiza o status do pagamento resolvido por externalReference', async () => {
-    mockPaymentRepo.findOne.mockResolvedValue({ id: 'pay-1', status: PaymentStatus.PROCESSANDO });
-    mockSettingsRepo.findOne.mockResolvedValue(null);
+  describe('handleAsaas (token estático) — CAP-12: status só por consulta ao gateway', () => {
+    beforeEach(() => mockSettingsRepo.findOne.mockResolvedValue(null));
 
-    await service.handleAsaas({ event: 'PAYMENT_CONFIRMED', payment: { id: 'asaas-1', status: 'CONFIRMED', value: 100, netValue: 95, externalReference: 'pay-1' } });
+    it('nunca aplica o status do payload direto: confere no gateway e aplica o efeito da consulta', async () => {
+      mockPaymentRepo.findOne.mockResolvedValue({ id: 'pay-1', status: PaymentStatus.PENDENTE, tenantPaymentProviderId: 'tpp-1' });
+      mockPaymentsService.conciliarPorConsulta.mockResolvedValue(efeito(PaymentStatus.APROVADO));
 
-    expect(mockPaymentRepo.update).toHaveBeenCalledWith('pay-1', { status: PaymentStatus.APROVADO });
-  });
+      await service.handleAsaas({ id: 'evt_1', event: 'PAYMENT_CONFIRMED', payment: { id: 'asaas-1', status: 'CONFIRMED', value: 100, netValue: 95, externalReference: 'pay-1' } });
 
-  it('handleAsaas aciona o Financial Settlement Engine quando o status vira APROVADO (P1 — hardening)', async () => {
-    mockPaymentRepo.findOne.mockResolvedValue({ id: 'pay-1', status: PaymentStatus.PENDENTE });
-    mockSettingsRepo.findOne.mockResolvedValue(null);
+      expect(mockPaymentRepo.update).not.toHaveBeenCalled();
+      expect(mockPaymentsService.conciliarPorConsulta).toHaveBeenCalledWith(expect.objectContaining({ id: 'pay-1' }), expect.any(String));
+      expect(mockCorridasService.aplicarEfeitosPagamento).toHaveBeenCalledWith([expect.objectContaining({ status: PaymentStatus.APROVADO })]);
+      expect(insertExec).toHaveBeenCalledWith(expect.objectContaining({ provider: 'ASAAS', eventId: 'evt_1' }));
+    });
 
-    await service.handleAsaas({ event: 'PAYMENT_CONFIRMED', payment: { id: 'asaas-1', status: 'CONFIRMED', value: 100, netValue: 95, externalReference: 'pay-1' } });
+    it('payload forjado "CONFIRMED" que o gateway não confirma não aprova nada', async () => {
+      mockPaymentRepo.findOne.mockResolvedValue({ id: 'pay-1', status: PaymentStatus.PENDENTE });
+      mockPaymentsService.conciliarPorConsulta.mockResolvedValue(null);
 
-    expect(mockPaymentsService.settleIfApproved).toHaveBeenCalledWith('pay-1');
-  });
+      await service.handleAsaas({ event: 'PAYMENT_CONFIRMED', payment: { id: 'asaas-1', status: 'CONFIRMED', value: 100, netValue: 95, externalReference: 'pay-1' } });
 
-  it('handleAsaas NÃO aciona a liquidação quando o novo status não é APROVADO', async () => {
-    mockPaymentRepo.findOne.mockResolvedValue({ id: 'pay-1', status: PaymentStatus.PENDENTE });
-    mockSettingsRepo.findOne.mockResolvedValue(null);
+      expect(mockCorridasService.aplicarEfeitosPagamento).not.toHaveBeenCalled();
+    });
 
-    await service.handleAsaas({ event: 'PAYMENT_CONFIRMED', payment: { id: 'asaas-1', status: 'CANCELLED', value: 100, netValue: 95, externalReference: 'pay-1' } });
+    it('RN-051 — evento já processado é ignorado', async () => {
+      mockWebhookEventsRepo.count.mockResolvedValue(1);
+      await service.handleAsaas({ id: 'evt_1', event: 'PAYMENT_CONFIRMED', payment: { id: 'asaas-1', status: 'CONFIRMED', value: 100, netValue: 95, externalReference: 'pay-1' } });
+      expect(mockPaymentRepo.findOne).not.toHaveBeenCalled();
+      expect(mockPaymentsService.conciliarPorConsulta).not.toHaveBeenCalled();
+    });
 
-    expect(mockPaymentsService.settleIfApproved).not.toHaveBeenCalled();
-  });
-
-  it('handleAsaas não quebra quando o pagamento não é encontrado', async () => {
-    mockPaymentRepo.findOne.mockResolvedValue(null);
-    mockSettingsRepo.findOne.mockResolvedValue(null);
-
-    await expect(service.handleAsaas({ event: 'PAYMENT_CONFIRMED', payment: { id: 'asaas-x', status: 'CONFIRMED', value: 100, netValue: 95 } })).resolves.toBeUndefined();
-    expect(mockPaymentRepo.update).not.toHaveBeenCalled();
+    it('não quebra quando o pagamento não é encontrado', async () => {
+      mockPaymentRepo.findOne.mockResolvedValue(null);
+      await expect(service.handleAsaas({ event: 'PAYMENT_CONFIRMED', payment: { id: 'asaas-x', status: 'CONFIRMED', value: 100, netValue: 95 } })).resolves.toBeUndefined();
+      expect(mockPaymentsService.conciliarPorConsulta).not.toHaveBeenCalled();
+    });
   });
 
   it('registra a data do último webhook recebido (cria a chave se não existir)', async () => {
-    mockPaymentRepo.findOne.mockResolvedValue(null);
     mockSettingsRepo.findOne.mockResolvedValue(null);
     mockSettingsRepo.create.mockImplementation((v) => v);
 
@@ -125,7 +151,6 @@ describe('WebhooksService', () => {
   });
 
   it('atualiza a data do último webhook quando a chave já existe', async () => {
-    mockPaymentRepo.findOne.mockResolvedValue(null);
     mockSettingsRepo.findOne.mockResolvedValue({ id: 'setting-1', key: GATEWAY_LAST_WEBHOOK_KEY });
 
     await service.handleAsaas({ event: 'PAYMENT_CONFIRMED' });
@@ -135,13 +160,16 @@ describe('WebhooksService', () => {
   });
 
   describe('handleProvider (arquitetura multi-gateway)', () => {
-    const provider = { id: 'tpp-1', fornecedor: 'ASAAS', ambiente: 'Sandbox', webhookSecret: 'segredo-123' };
-    const mockAdapter = { validateWebhook: jest.fn(), processWebhook: jest.fn(), getStatus: jest.fn() };
+    const provider = { id: 'tpp-1', fornecedor: 'STRIPE', nome: 'Stripe', ambiente: 'Sandbox', webhookSecret: 'segredo-123', tenantId: null as string | null };
+    const mockAdapter = { validateWebhook: jest.fn(), processWebhook: jest.fn(), getStatus: jest.fn(), capacidades: jest.fn() };
 
     beforeEach(() => {
       mockSettingsRepo.findOne.mockResolvedValue(null);
       mockPaymentRouterService.findProviderById.mockResolvedValue(provider);
       mockProviderRegistry.get.mockReturnValue(mockAdapter);
+      mockAdapter.capacidades.mockReturnValue(assinado);
+      mockAdapter.validateWebhook.mockReturnValue(true);
+      mockPaymentsService.aplicarSituacaoGateway.mockResolvedValue(efeito(PaymentStatus.APROVADO));
     });
 
     it('lança UnauthorizedException quando a assinatura é inválida', async () => {
@@ -149,15 +177,89 @@ describe('WebhooksService', () => {
       await expect(service.handleProvider('tpp-1', { payment: {} }, 'assinatura-errada')).rejects.toThrow('Assinatura de webhook inválida');
     });
 
-    it('atualiza o pagamento quando a assinatura é válida e o pagamento existe', async () => {
-      mockAdapter.validateWebhook.mockReturnValue(true);
-      mockAdapter.processWebhook.mockReturnValue({ externalId: 'asaas-1', externalReference: 'pay-1', status: 'APROVADO' });
-      mockPaymentRepo.findOne.mockResolvedValue({ id: 'pay-1', status: PaymentStatus.PROCESSANDO });
+    it('webhook assinado aplica a situação pelo PaymentsService (transição atômica) e o efeito na corrida', async () => {
+      mockAdapter.processWebhook.mockReturnValue({ externalId: 'pi_1', externalReference: 'pay-1', status: 'APROVADO', eventId: 'evt_1' });
+      mockPaymentRepo.findOne.mockResolvedValue({ id: 'pay-1', tenantId: 'tenant-A', status: PaymentStatus.PENDENTE, externalId: 'pi_1' });
 
-      await service.handleProvider('tpp-1', { payment: { id: 'asaas-1' } }, 'segredo-123');
+      await service.handleProvider('tpp-1', {}, 'sig');
 
-      expect(mockPaymentRepo.update).toHaveBeenCalledWith('pay-1', { status: 'APROVADO' });
-      expect(mockPaymentsService.settleIfApproved).toHaveBeenCalledWith('pay-1');
+      expect(mockPaymentsService.aplicarSituacaoGateway).toHaveBeenCalledWith('pay-1', 'APROVADO', 'webhook STRIPE', { valorEstornado: undefined });
+      expect(mockCorridasService.aplicarEfeitosPagamento).toHaveBeenCalledWith([expect.objectContaining({ rideId: 'corrida-1' })]);
+      expect(mockAdapter.getStatus).not.toHaveBeenCalled();
+      expect(insertExec).toHaveBeenCalledWith(expect.objectContaining({ provider: 'STRIPE', eventId: 'evt_1', resultado: 'APROVADO' }));
+    });
+
+    it('RN-051 / T-08 — webhook duplicado (mesmo evento) não reaplica efeito', async () => {
+      mockAdapter.processWebhook.mockReturnValue({ externalId: 'pi_1', externalReference: 'pay-1', status: 'APROVADO', eventId: 'evt_1' });
+      mockWebhookEventsRepo.count.mockResolvedValue(1);
+
+      await service.handleProvider('tpp-1', {}, 'sig');
+
+      expect(mockPaymentRepo.findOne).not.toHaveBeenCalled();
+      expect(mockPaymentsService.aplicarSituacaoGateway).not.toHaveBeenCalled();
+      expect(mockCorridasService.aplicarEfeitosPagamento).not.toHaveBeenCalled();
+    });
+
+    it('CAP-12 — adapter com webhook NÃO assinado confirma por getStatus antes de aprovar', async () => {
+      mockAdapter.capacidades.mockReturnValue(naoAssinado);
+      mockAdapter.processWebhook.mockReturnValue({ externalId: 'txid-1', externalReference: 'pay-1', status: 'APROVADO' });
+      mockAdapter.getStatus.mockResolvedValue({ status: 'ATIVA', value: 30, situacao: 'PENDENTE' });
+      mockPaymentRepo.findOne.mockResolvedValue({ id: 'pay-1', tenantId: 'tenant-A', status: PaymentStatus.PENDENTE, externalId: 'txid-1' });
+
+      await service.handleProvider('tpp-1', {}, 'hmac-fixo');
+
+      expect(mockAdapter.getStatus).toHaveBeenCalledWith(expect.anything(), 'txid-1');
+      expect(mockPaymentsService.aplicarSituacaoGateway).not.toHaveBeenCalled();
+    });
+
+    it('CAP-12 — quando a consulta confirma, aplica a situação DA CONSULTA', async () => {
+      mockAdapter.capacidades.mockReturnValue(naoAssinado);
+      mockAdapter.processWebhook.mockReturnValue({ externalId: 'txid-1', externalReference: 'pay-1', status: 'APROVADO' });
+      mockAdapter.getStatus.mockResolvedValue({ status: 'CONCLUIDA', value: 30, situacao: 'APROVADO' });
+      mockPaymentRepo.findOne.mockResolvedValue({ id: 'pay-1', tenantId: 'tenant-A', status: PaymentStatus.PENDENTE, externalId: 'txid-1' });
+
+      await service.handleProvider('tpp-1', {}, 'hmac-fixo');
+
+      expect(mockPaymentsService.aplicarSituacaoGateway).toHaveBeenCalledWith('pay-1', 'APROVADO', expect.any(String), expect.anything());
+    });
+
+    it('P0-07 — Pix pago depois do cancelamento é DEVOLVIDO (não reabre a corrida)', async () => {
+      mockAdapter.processWebhook.mockReturnValue({ externalId: 'pix-1', externalReference: 'pay-1', status: 'APROVADO', eventId: 'evt_9' });
+      mockPaymentRepo.findOne.mockResolvedValue({ id: 'pay-1', tenantId: 'tenant-A', status: PaymentStatus.CANCELADO, externalId: 'pix-1' });
+
+      await service.handleProvider('tpp-1', {}, 'sig');
+
+      expect(mockPaymentsService.devolverPagamentoIndevido).toHaveBeenCalledWith('tpp-1', 'pix-1', 'pay-1', 'Pix pago após o cancelamento');
+      expect(mockPaymentsService.aplicarSituacaoGateway).not.toHaveBeenCalled();
+      expect(insertExec).toHaveBeenCalledWith(expect.objectContaining({ resultado: 'DEVOLVIDO' }));
+    });
+
+    it('P0-07 — Pix ANTERIOR (reemitido) pago quando a corrida já está quitada é devolvido', async () => {
+      mockAdapter.processWebhook.mockReturnValue({ externalId: 'pix-velho', status: 'APROVADO' });
+      mockPaymentRepo.findOne.mockResolvedValue(null);
+      getOneAnterior.mockResolvedValue({ id: 'pay-1', tenantId: 'tenant-A', status: PaymentStatus.APROVADO, externalId: 'pix-novo', externalIdsAnteriores: ['pix-velho'] });
+
+      await service.handleProvider('tpp-1', {}, 'sig');
+
+      expect(mockPaymentsService.devolverPagamentoIndevido).toHaveBeenCalledWith('tpp-1', 'pix-velho', 'pay-1', 'Pix pago em duplicidade');
+    });
+
+    it('Pix ANTERIOR pago com a dívida ainda em aberto (EXPIRADO) quita a corrida', async () => {
+      mockAdapter.processWebhook.mockReturnValue({ externalId: 'pix-velho', status: 'APROVADO' });
+      mockPaymentRepo.findOne.mockResolvedValue(null);
+      getOneAnterior.mockResolvedValue({ id: 'pay-1', tenantId: 'tenant-A', status: PaymentStatus.EXPIRADO, externalId: 'pix-novo', externalIdsAnteriores: ['pix-velho'] });
+
+      await service.handleProvider('tpp-1', {}, 'sig');
+
+      expect(mockPaymentsService.devolverPagamentoIndevido).not.toHaveBeenCalled();
+      expect(mockPaymentsService.aplicarSituacaoGateway).toHaveBeenCalledWith('pay-1', 'APROVADO', expect.any(String), expect.anything());
+    });
+
+    it('evento IGNORAR (ex.: disputa do Stripe, CAP-08) não muda nada', async () => {
+      mockAdapter.processWebhook.mockReturnValue({ externalId: 'pi_1', status: 'IGNORAR', eventId: 'evt_d' });
+      await service.handleProvider('tpp-1', {}, 'sig');
+      expect(mockPaymentRepo.findOne).not.toHaveBeenCalled();
+      expect(mockPaymentsService.aplicarSituacaoGateway).not.toHaveBeenCalled();
     });
 
     it('lança NotFoundException quando o tenant_payment_provider não existe', async () => {
@@ -167,115 +269,38 @@ describe('WebhooksService', () => {
 
     // Certificação de produção (achado CRÍTICO real): assinatura válida prova
     // só que o webhook veio DE UM gateway real — nunca que o pagamento
-    // referenciado pertence AO TENANT dono daquele gateway. Uma franquia com
-    // seu próprio gateway (assinatura genuinamente sua) conseguia forjar um
-    // webhook apontando pra um Payment PENDENTE de OUTRO tenant e aprová-lo.
+    // referenciado pertence AO TENANT dono daquele gateway.
     describe('isolamento multi-tenant do webhook (achado crítico)', () => {
       it('rejeita quando o pagamento resolvido pertence a um tenant diferente do dono do gateway', async () => {
         mockPaymentRouterService.findProviderById.mockResolvedValue({ ...provider, tenantId: 'tenant-B' });
-        mockAdapter.validateWebhook.mockReturnValue(true);
-        mockAdapter.processWebhook.mockReturnValue({ externalId: 'asaas-1', externalReference: 'pay-1', status: 'APROVADO' });
+        mockAdapter.processWebhook.mockReturnValue({ externalId: 'pi_1', externalReference: 'pay-1', status: 'APROVADO' });
         mockPaymentRepo.findOne.mockResolvedValue({ id: 'pay-1', tenantId: 'tenant-A', status: PaymentStatus.PENDENTE });
 
-        await expect(service.handleProvider('tpp-1', { payment: { id: 'asaas-1' } }, 'segredo-123'))
-          .rejects.toThrow('Pagamento não pertence a este gateway/tenant');
-        expect(mockPaymentRepo.update).not.toHaveBeenCalled();
-        expect(mockPaymentsService.settleIfApproved).not.toHaveBeenCalled();
-        expect(mockCorridasService.iniciarDespachoSeAprovado).not.toHaveBeenCalled();
+        await expect(service.handleProvider('tpp-1', {}, 'sig')).rejects.toThrow('Pagamento não pertence a este gateway/tenant');
+        expect(mockPaymentsService.aplicarSituacaoGateway).not.toHaveBeenCalled();
+        expect(mockCorridasService.aplicarEfeitosPagamento).not.toHaveBeenCalled();
       });
 
       it('permite quando o pagamento pertence ao MESMO tenant do gateway', async () => {
         mockPaymentRouterService.findProviderById.mockResolvedValue({ ...provider, tenantId: 'tenant-A' });
-        mockAdapter.validateWebhook.mockReturnValue(true);
-        mockAdapter.processWebhook.mockReturnValue({ externalId: 'asaas-1', externalReference: 'pay-1', status: 'APROVADO' });
+        mockAdapter.processWebhook.mockReturnValue({ externalId: 'pi_1', externalReference: 'pay-1', status: 'APROVADO' });
         mockPaymentRepo.findOne.mockResolvedValue({ id: 'pay-1', tenantId: 'tenant-A', status: PaymentStatus.PENDENTE });
 
-        await service.handleProvider('tpp-1', { payment: { id: 'asaas-1' } }, 'segredo-123');
+        await service.handleProvider('tpp-1', {}, 'sig');
 
-        expect(mockPaymentRepo.update).toHaveBeenCalledWith('pay-1', { status: 'APROVADO' });
-      });
-
-      it('gateway compartilhado da Matriz (tenantId null) não restringe — serve qualquer tenant por desenho', async () => {
-        mockPaymentRouterService.findProviderById.mockResolvedValue({ ...provider, tenantId: null });
-        mockAdapter.validateWebhook.mockReturnValue(true);
-        mockAdapter.processWebhook.mockReturnValue({ externalId: 'asaas-1', externalReference: 'pay-1', status: 'APROVADO' });
-        mockPaymentRepo.findOne.mockResolvedValue({ id: 'pay-1', tenantId: 'tenant-QUALQUER', status: PaymentStatus.PENDENTE });
-
-        await service.handleProvider('tpp-1', { payment: { id: 'asaas-1' } }, 'segredo-123');
-
-        expect(mockPaymentRepo.update).toHaveBeenCalledWith('pay-1', { status: 'APROVADO' });
+        expect(mockPaymentsService.aplicarSituacaoGateway).toHaveBeenCalled();
       });
 
       it('recarga de carteira (WalletTopup) de outro tenant nunca é confirmada por um gateway alheio', async () => {
         mockPaymentRouterService.findProviderById.mockResolvedValue({ ...provider, tenantId: 'tenant-B' });
-        mockAdapter.validateWebhook.mockReturnValue(true);
         mockAdapter.processWebhook.mockReturnValue({ externalId: 'asaas-1', externalReference: 'topup-de-outro-tenant', status: 'APROVADO' });
-        mockPaymentRepo.findOne.mockResolvedValue(null); // não é payment de corrida
+        mockPaymentRepo.findOne.mockResolvedValue(null);
         mockWalletsService.findTopupByExternalReference.mockResolvedValue({ id: 'topup-1', tenantId: 'tenant-A' });
 
-        await service.handleProvider('tpp-1', { payment: { id: 'asaas-1' } }, 'segredo-123');
+        await service.handleProvider('tpp-1', {}, 'sig');
 
         expect(mockWalletsService.confirmarRecargaPix).not.toHaveBeenCalled();
       });
-    });
-  });
-
-  // Certificação de produção (Financeiro — fechamento Go-Live, FASE 19,
-  // achado real): gateways reentregam webhooks fora de ordem (retry de rede,
-  // fila do próprio provedor). Um evento antigo chegando DEPOIS de um mais
-  // recente já processado não pode regredir o pagamento — sem esta trava,
-  // um OVERDUE atrasado voltava um pagamento já ESTORNADO pra PENDENTE, e um
-  // CONFIRMED atrasado reabria o despacho de uma corrida já cancelada.
-  describe('webhook fora de ordem não regride estado terminal/aprovado (achado real — Fase 19)', () => {
-    it('handleAsaas: evento OVERDUE atrasado não regride um pagamento já ESTORNADO', async () => {
-      mockPaymentRepo.findOne.mockResolvedValue({ id: 'pay-1', status: PaymentStatus.ESTORNADO });
-      mockSettingsRepo.findOne.mockResolvedValue(null);
-
-      await service.handleAsaas({ event: 'PAYMENT_OVERDUE', payment: { id: 'asaas-1', status: 'OVERDUE', value: 100, netValue: 95, externalReference: 'pay-1' } });
-
-      expect(mockPaymentRepo.update).not.toHaveBeenCalled();
-    });
-
-    it('handleAsaas: evento CONFIRMED atrasado não regride um pagamento já CANCELADO, nem redespacha a corrida', async () => {
-      mockPaymentRepo.findOne.mockResolvedValue({ id: 'pay-1', status: PaymentStatus.CANCELADO, rideId: 'corrida-1' });
-      mockSettingsRepo.findOne.mockResolvedValue(null);
-
-      await service.handleAsaas({ event: 'PAYMENT_CONFIRMED', payment: { id: 'asaas-1', status: 'CONFIRMED', value: 100, netValue: 95, externalReference: 'pay-1' } });
-
-      expect(mockPaymentRepo.update).not.toHaveBeenCalled();
-      expect(mockPaymentsService.settleIfApproved).not.toHaveBeenCalled();
-      expect(mockCorridasService.iniciarDespachoSeAprovado).not.toHaveBeenCalled();
-    });
-
-    it('handleAsaas: evento OVERDUE atrasado não regride um pagamento já APROVADO', async () => {
-      mockPaymentRepo.findOne.mockResolvedValue({ id: 'pay-1', status: PaymentStatus.APROVADO });
-      mockSettingsRepo.findOne.mockResolvedValue(null);
-
-      await service.handleAsaas({ event: 'PAYMENT_OVERDUE', payment: { id: 'asaas-1', status: 'OVERDUE', value: 100, netValue: 95, externalReference: 'pay-1' } });
-
-      expect(mockPaymentRepo.update).not.toHaveBeenCalled();
-    });
-
-    it('handleAsaas: um pagamento APROVADO ainda pode avançar pra ESTORNADO (chargeback legítimo)', async () => {
-      mockPaymentRepo.findOne.mockResolvedValue({ id: 'pay-1', status: PaymentStatus.APROVADO });
-      mockSettingsRepo.findOne.mockResolvedValue(null);
-
-      await service.handleAsaas({ event: 'PAYMENT_REFUNDED', payment: { id: 'asaas-1', status: 'REFUNDED', value: 100, netValue: 95, externalReference: 'pay-1' } });
-
-      expect(mockPaymentRepo.update).toHaveBeenCalledWith('pay-1', { status: PaymentStatus.ESTORNADO });
-    });
-
-    it('handleProvider: evento PENDENTE atrasado não regride um pagamento já ESTORNADO', async () => {
-      const provider = { id: 'tpp-1', fornecedor: 'ASAAS', ambiente: 'Sandbox', webhookSecret: 'segredo-123', tenantId: null };
-      const mockAdapter = { validateWebhook: jest.fn().mockReturnValue(true), processWebhook: jest.fn().mockReturnValue({ externalId: 'asaas-1', externalReference: 'pay-1', status: 'PENDENTE' }), getStatus: jest.fn() };
-      mockSettingsRepo.findOne.mockResolvedValue(null);
-      mockPaymentRouterService.findProviderById.mockResolvedValue(provider);
-      mockProviderRegistry.get.mockReturnValue(mockAdapter);
-      mockPaymentRepo.findOne.mockResolvedValue({ id: 'pay-1', tenantId: 'tenant-A', status: PaymentStatus.ESTORNADO });
-
-      await service.handleProvider('tpp-1', { payment: { id: 'asaas-1' } }, 'segredo-123');
-
-      expect(mockPaymentRepo.update).not.toHaveBeenCalled();
     });
   });
 });

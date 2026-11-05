@@ -3,7 +3,7 @@ import { CheckCircle2, Trash2 } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../../components/ui/select";
 import {
   gatewaysService, roteamentoFinanceiroService, Gateway, RegraRoteamento,
-  ContextoNegocio, MetodoPagamento, CONTEXTOS_NEGOCIO, METODOS_PAGAMENTO,
+  ContextoNegocio, MetodoPagamento, CONTEXTOS_NEGOCIO, METODOS_PAGAMENTO, metodosDoContexto,
 } from "../../../../services/payment-providers.service";
 import { PlataformaPageHeader, PlataformaTopNav, SectionCard } from "../../components/shared";
 import { useCarregamento } from "../../../../hooks/useCarregamento";
@@ -94,7 +94,13 @@ const RoteamentoFinanceiroPage: React.FC<{ tenantId?: string; embedded?: boolean
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label className="mb-1.5 block text-sm font-medium text-neutral-400">Contexto</label>
-            <Select value={contexto} onValueChange={(v) => setContexto(v as ContextoNegocio)}>
+            <Select value={contexto} onValueChange={(v) => {
+              const c = v as ContextoNegocio;
+              setContexto(c);
+              // CAP-13 — método fora do contexto (ex.: boleto na corrida) nem aparece.
+              const metodos = metodosDoContexto(c);
+              if (!metodos.some((m) => m.value === metodo)) setMetodo(metodos[0].value);
+            }}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 {CONTEXTOS_NEGOCIO.map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
@@ -106,7 +112,7 @@ const RoteamentoFinanceiroPage: React.FC<{ tenantId?: string; embedded?: boolean
             <Select value={metodo} onValueChange={(v) => setMetodo(v as MetodoPagamento)}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                {METODOS_PAGAMENTO.map((m) => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
+                {metodosDoContexto(contexto).map((m) => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>

@@ -123,6 +123,7 @@ export const StatTile: React.FC<{ icon: React.ReactNode; label: string; value: R
 
 const STATUS_CFG: Record<CorridaStatus, { label: string; cls: string }> = {
   SOLICITADA: { label: "Solicitada", cls: "text-neutral-300 bg-neutral-800 border-neutral-700" },
+  AGUARDANDO_PAGAMENTO: { label: "Aguardando Pagamento", cls: "text-neutral-300 bg-neutral-800 border-neutral-700" },
   BUSCANDO_MOTORISTA: { label: "Buscando Motorista", cls: "text-amber-300 bg-amber-500/10 border-amber-800/40" },
   MOTORISTA_ACEITO: { label: "Motorista Aceito", cls: "text-sky-300 bg-sky-500/10 border-sky-800/40" },
   MOTORISTA_A_CAMINHO: { label: "Motorista a Caminho", cls: "text-sky-300 bg-sky-500/10 border-sky-800/40" },

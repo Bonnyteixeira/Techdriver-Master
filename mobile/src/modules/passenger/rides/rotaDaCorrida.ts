@@ -16,6 +16,9 @@ export type RotaCorridaPassageiro =
 export function rotaDaCorridaPassageiro(status: string | null | undefined): RotaCorridaPassageiro | null {
   switch (status) {
     case 'SOLICITADA':
+    // Etapa 2 — cartão recusado/Pix pendente: a tela de busca leva à falha
+    // de pagamento (nova tentativa na mesma corrida).
+    case 'AGUARDANDO_PAGAMENTO':
     case 'BUSCANDO_MOTORISTA':
       return Routes.PASSENGER_RIDE_TRACKING;
     case 'MOTORISTA_ACEITO':

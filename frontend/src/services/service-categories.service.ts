@@ -31,6 +31,10 @@ export interface ServiceCategory {
   allowsInterstate?: boolean;
   requiresManualApproval?: boolean;
   maxWeightKg?: number;
+  // RN-077 — null = não informado pela franquia.
+  maxPassengers?: number | null;
+  maxLuggage?: number | null;
+  allowsPets?: boolean;
   active: boolean;
   createdAt: string;
   updatedAt: string;

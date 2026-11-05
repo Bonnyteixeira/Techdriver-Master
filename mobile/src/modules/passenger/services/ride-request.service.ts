@@ -3,8 +3,11 @@ import { Endpoints } from '@core/api/endpoints';
 import {
   RideServiceCategoryDto, CustomServiceOptionDto, PlaceSuggestionDto, PlaceDetailsDto,
   FavoritePlaceDto, RecentDestinationDto, RideEstimateDto, RideStopPoint, CouponValidationDto,
-  RidePaymentMethod, FavoritePlaceType, WalletBalanceDto,
+  RidePaymentMethod, FavoritePlaceType, WalletBalanceDto, RideBatchEstimateItemDto,
 } from '../types/rideRequest.types';
+
+/** F2-06 — tipos de categoria que a tela de corrida imediata oferece (`?serviceType=`). */
+export const TIPOS_SERVICO_CORRIDA = 'PASSENGER,MOTOTAXI';
 
 // Tela de Solicitar Corrida — cada método aqui bate 1:1 num endpoint real
 // (auditado antes de escrever qualquer coisa, ver plano da feature).
@@ -57,8 +60,12 @@ export const rideRequestService = {
   },
 
   // ─── Categorias / Serviços Adicionais ────────────────────────────────────
-  async getServiceCategories(tenantId: string): Promise<RideServiceCategoryDto[]> {
-    const { data } = await api.get(Endpoints.SERVICE_CATEGORIES, { params: { tenantId, activeOnly: true } });
+  // F2-06 — `soCorrida`: só os tipos que o fluxo de corrida imediata atende
+  // (categorias DELIVERY/SCHEDULED/CORPORATE da franquia não aparecem na tela
+  // de pedir corrida). O filtro do Histórico continua com todas.
+  async getServiceCategories(tenantId: string, opts: { soCorrida?: boolean } = {}): Promise<RideServiceCategoryDto[]> {
+    const params = { tenantId, activeOnly: true, ...(opts.soCorrida ? { serviceType: TIPOS_SERVICO_CORRIDA } : {}) };
+    const { data } = await api.get(Endpoints.SERVICE_CATEGORIES, { params });
     return data.data;
   },
 
@@ -88,14 +95,27 @@ export const rideRequestService = {
   async estimateRide(payload: {
     tenantId: string; origemLat: number; origemLng: number; destinoLat: number; destinoLng: number;
     paradas?: { lat: number; lng: number }[]; categoriaId?: string; serviceOptionIds?: string[];
+    cupomCodigo?: string;
+    // RN-078 — cotação para agendar: preço do horário escolhido (ISO 8601).
+    agendadoPara?: string;
   }): Promise<RideEstimateDto> {
     const { data } = await api.post(Endpoints.CORRIDA_ESTIMAR, payload);
     return data.data;
   },
 
+  // P2-08 — lista de categorias numa chamada só (antes: um /estimar por
+  // categoria). Cada linha traz a própria cotação ou o motivo da recusa.
+  async estimateRideBatch(payload: {
+    tenantId: string; origemLat: number; origemLng: number; destinoLat: number; destinoLng: number;
+    paradas?: { lat: number; lng: number }[]; categoriaIds: string[];
+  }): Promise<RideBatchEstimateItemDto[]> {
+    const { data } = await api.post(Endpoints.CORRIDA_ESTIMAR_LOTE, payload);
+    return data.data;
+  },
+
   // ─── Cupom ────────────────────────────────────────────────────────────────
-  async validateCoupon(codigo: string, passageiroId: string, valorCorrida?: number): Promise<CouponValidationDto> {
-    const { data } = await api.post(Endpoints.CUPOM_VALIDAR, { codigo, passageiroId, valorCorrida });
+  async validateCoupon(codigo: string, passageiroId: string, valorCorrida?: number, categoriaId?: string): Promise<CouponValidationDto> {
+    const { data } = await api.post(Endpoints.CUPOM_VALIDAR, { codigo, passageiroId, valorCorrida, categoriaId });
     return data.data;
   },
 
@@ -104,6 +124,8 @@ export const rideRequestService = {
   // outros métodos já voltam resolvidos (cartão aprovado/recusado direto na
   // resposta via erro; dinheiro/carteira não geram Payment nenhum).
   async createRide(payload: {
+    // RN-041 — cotação da estimativa (obrigatória para o passageiro).
+    quoteId?: string;
     tenantId: string; passageiroId: string;
     origemEndereco: string; origemLat?: number; origemLng?: number;
     destinoEndereco: string; destinoLat?: number; destinoLng?: number;
@@ -116,11 +138,16 @@ export const rideRequestService = {
     // (foto tirada/selecionada na tela de solicitação); o backend valida
     // conteúdo real e resolve pra URL definitiva (ver CorridasService.create).
     anexos?: string[];
-  }): Promise<{
+    // TELA-16 / F3-02 — cartão escolhido (senão o servidor usa o principal).
+    cartaoId?: string;
+  }, idempotencyKey?: string): Promise<{
     id: string; status: string; pagamentoStatus: string;
-    pagamento: { status: string; pixQrCode: string | null; pixPayload: string | null } | null;
+    // Cartão: resultado real da pré-autorização. Pix é pós-pago (D3) — sem QR aqui.
+    pagamento: { status: string; motivoRecusa: string | null } | null;
   }> {
-    const { data } = await api.post(Endpoints.CORRIDAS, payload);
+    // RN-051 / T-04 — mesma chave no retry da MESMA tentativa (queda de rede)
+    // devolve a mesma corrida, sem cobrar de novo.
+    const { data } = await api.post(Endpoints.CORRIDAS, payload, idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined);
     return { ...data.data, pagamento: data.pagamento ?? null };
   },
 
@@ -169,13 +196,22 @@ export interface PosicaoMotoristaDto {
 
 export interface RideStatusDto {
   id: string;
-  status: 'SOLICITADA' | 'BUSCANDO_MOTORISTA' | 'MOTORISTA_ACEITO' | 'MOTORISTA_A_CAMINHO' | 'MOTORISTA_CHEGOU' | 'EM_ANDAMENTO' | 'FINALIZADA' | 'CANCELADA';
+  status: 'SOLICITADA' | 'AGUARDANDO_PAGAMENTO' | 'BUSCANDO_MOTORISTA' | 'MOTORISTA_ACEITO' | 'MOTORISTA_A_CAMINHO' | 'MOTORISTA_CHEGOU' | 'EM_ANDAMENTO' | 'FINALIZADA' | 'CANCELADA';
   pagamentoStatus: 'PENDENTE' | 'APROVADO' | 'RECUSADO' | 'ESTORNADO';
   motoristasConvocados: string[] | null;
   motoristaId: string | null;
   veiculoId: string | null;
   origemLat: number | null;
   origemLng: number | null;
+  // P0-22 — "Tentar de novo" (NoDriverFoundScreen) repete a mesma rota;
+  // GET /corridas/:id já devolvia estes campos da entidade.
+  origemEndereco?: string | null;
+  destinoEndereco?: string | null;
+  destinoLat?: number | null;
+  destinoLng?: number | null;
+  paradas?: { endereco: string; lat: number | null; lng: number | null }[] | null;
+  categoriaId?: string | null;
+  pagamentoMetodo?: string | null;
   cancelamentoMotivo: string | null;
   cancelamentoDescricao: string | null;
   // Missão Enterprise Gold Final (achado M) — já vinham na entidade crua

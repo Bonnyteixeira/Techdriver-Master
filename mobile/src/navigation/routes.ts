@@ -69,10 +69,29 @@ export const Routes = {
   PASSENGER_RIDE_TRACKING: 'PassengerRideTracking',
   PASSENGER_RIDE_ACTIVE: 'PassengerRideActive',
   PASSENGER_RIDE_COMPLETED: 'PassengerRideCompleted',
+  // P0-22 / TELA-21 — fim da janela de despacho sem aceite.
+  PASSENGER_NO_DRIVER_FOUND: 'PassengerNoDriverFound',
+  // TELA-15 / RN-077 — detalhe da categoria (capacidade, bagagem, pet).
+  PASSENGER_CATEGORY_DETAIL: 'PassengerCategoryDetail',
+  // TELA-12 — ajuste do ponto de embarque (pin arrastável + reverse geocode).
+  PASSENGER_PICKUP_ADJUST: 'PassengerPickupAdjust',
+  // RN-078 / TELA-13 e TELA-14 — agendar corrida e corridas agendadas.
+  PASSENGER_SCHEDULE_RIDE: 'PassengerScheduleRide',
+  PASSENGER_SCHEDULED_RIDES: 'PassengerScheduledRides',
   PASSENGER_NOTIFICATIONS: 'PassengerNotifications',
   PASSENGER_NOTIFICATION_DETAIL: 'PassengerNotificationDetail',
   PASSENGER_HISTORY: 'PassengerHistory',
   PASSENGER_RIDE_DETAIL: 'PassengerRideDetail',
+  // P1-08 / TELA-33 — recibo detalhado (composição do valor vinda do servidor).
+  PASSENGER_RIDE_RECEIPT: 'PassengerRideReceipt',
+  // P1-09 / TELA-34, TELA-35 — contestação de valor (abrir e acompanhar).
+  PASSENGER_FARE_DISPUTE: 'PassengerFareDispute',
+  PASSENGER_FARE_DISPUTE_DETAIL: 'PassengerFareDisputeDetail',
+  PASSENGER_TIP: 'PassengerTip', // RN-067 / TELA-36
+  // Etapa 2 — pagamento da corrida.
+  PASSENGER_PAYMENT_FAILED: 'PassengerPaymentFailed', // TELA-20
+  PASSENGER_PIX_PAYMENT: 'PassengerPixPayment', // TELA-18
+  PASSENGER_PIX_EXPIRED: 'PassengerPixExpired', // TELA-19 (mesma tela, estado vencido)
   PASSENGER_WALLET: 'PassengerWallet',
   PASSENGER_PAYMENTS: 'PassengerPayments',
   PASSENGER_REFERRALS: 'PassengerReferrals',
@@ -81,6 +100,7 @@ export const Routes = {
   PASSENGER_FAQ: 'PassengerFAQ',
   PASSENGER_FAQ_ARTICLE: 'PassengerFAQArticle',
   PASSENGER_FAQ_FAVORITES: 'PassengerFAQFavorites',
+  PASSENGER_SUPPORT_CHAT: 'PassengerSupportChat', // COMP-F8-01
   PASSENGER_SOS: 'PassengerSOS',
   PASSENGER_SOS_CONTACTS: 'PassengerSOSContacts',
   PASSENGER_SOS_REPORT: 'PassengerSOSReport',
@@ -109,11 +129,14 @@ export const Routes = {
   DRIVER_NOTIFICATION_DETAIL: 'DriverNotificationDetail',
   DRIVER_HISTORY: 'DriverHistory',
   DRIVER_WALLET: 'DriverWallet',
+  // MEN-11 / TELA-41 — Meu Plano e Pagamentos (modalidade, boletos, Pix da diária).
+  DRIVER_PLAN_AND_PAYMENTS: 'DriverPlanAndPayments',
   DRIVER_REFERRALS: 'DriverReferrals',
   DRIVER_EARNINGS: 'DriverEarnings',
   DRIVER_FAQ: 'DriverFAQ',
   DRIVER_FAQ_ARTICLE: 'DriverFAQArticle',
   DRIVER_FAQ_FAVORITES: 'DriverFAQFavorites',
+  DRIVER_SUPPORT_CHAT: 'DriverSupportChat', // COMP-F8-01
   DRIVER_SOS: 'DriverSOS',
   DRIVER_SOS_CONTACTS: 'DriverSOSContacts',
   DRIVER_SOS_REPORT: 'DriverSOSReport',
@@ -123,12 +146,16 @@ export const Routes = {
   DRIVER_COMPLAINT_DETAIL: 'DriverComplaintDetail',
   DRIVER_LOST_ITEMS: 'DriverLostItems',
   DRIVER_LOST_ITEM_DETAIL: 'DriverLostItemDetail',
+  // RN-076 / TELA-37 — avaliar o passageiro depois (corridas dos últimos 7 dias).
+  DRIVER_RATE_PASSENGER_LATER: 'DriverRatePassengerLater',
+  DRIVER_PERFORMANCE: 'DriverPerformance', // RN-074 / TELA-39
   DRIVER_ABOUT: 'DriverAbout',
   // Leitura de um termo/política vigente aberto a partir da tela Sobre.
   DRIVER_ABOUT_POLICY: 'DriverAboutPolicy',
 
   // Driver — Vehicle (tudo consolidado numa tela só, ver VehicleInfoScreen)
   DRIVER_VEHICLE: 'DriverVehicle',
+  DRIVER_VEHICLE_PHOTOS: 'DriverVehiclePhotos', // TELA-40
 
   // Driver — Documents
   DRIVER_DOCUMENTS: 'DriverDocuments',

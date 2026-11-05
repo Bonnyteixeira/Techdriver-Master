@@ -14,6 +14,7 @@ import { MASTER_ROLES, Role } from '../roles/roles.enum';
 import { resolveTenantScope } from '../common/utils/tenant-scope.util';
 import { ServiceType } from './entities/service-category.entity';
 import type { RequestingUser } from './service-categories.service';
+import { PAPEIS_APP, categoriaPublica, parseServiceTypes } from './categoria-publica';
 
 // Não-Matriz sempre lê só o próprio tenant — mesmo passando outro ?tenantId=.
 // RBAC Closure Audit (item 3 §10): helper único fail-CLOSED (403 se papel de
@@ -36,13 +37,21 @@ export class ServiceCategoriesController {
   @ApiQuery({ name: 'tenantId', required: false })
   @ApiQuery({ name: 'activeOnly', required: false, type: Boolean })
   @ApiQuery({ name: 'archived', required: false, type: Boolean, description: 'Somente categorias arquivadas (soft-deleted)' })
+  @ApiQuery({ name: 'serviceType', required: false, description: 'Filtra por tipo de serviço (lista separada por vírgula, ex.: PASSENGER,MOTOTAXI)' })
   async findAll(
     @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
     @Query('activeOnly') activeOnly?: string,
     @Query('archived') archived?: string,
+    @Query('serviceType') serviceType?: string,
   ) {
-    const data = await this.svc.findAll(escoparLeitura(user, tenantId), activeOnly === 'true', archived === 'true');
+    let data = await this.svc.findAll(escoparLeitura(user, tenantId), activeOnly === 'true', archived === 'true');
+    // F2-06 — o app de corrida pede só os tipos que o fluxo atende (DELIVERY/
+    // SCHEDULED não aparecem na tela de categorias da corrida imediata).
+    const tipos = parseServiceTypes(serviceType);
+    if (tipos) data = data.filter((c) => tipos.includes(c.serviceType));
+    // P2-08 — passageiro/motorista nunca recebem a fórmula de preço da franquia.
+    if (PAPEIS_APP.has(user?.role as string)) return { success: true, data: data.map(categoriaPublica) };
     return { success: true, data };
   }
 
@@ -51,6 +60,7 @@ export class ServiceCategoriesController {
   @ApiOperation({ summary: 'Categorias por tipo de serviço' })
   async byType(@Param('type') type: ServiceType, @CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
     const data = await this.svc.findByType(type, escoparLeitura(user, tenantId));
+    if (PAPEIS_APP.has(user?.role as string)) return { success: true, data: data.map(categoriaPublica) };
     return { success: true, data };
   }
 

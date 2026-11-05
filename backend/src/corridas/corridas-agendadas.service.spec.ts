@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { ForbiddenException, BadRequestException, ConflictException } from '@nestjs/common';
+import { ForbiddenException, BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { CorridasAgendadasService } from './corridas-agendadas.service';
 import { CorridaAgendada, StatusAgendamento } from './entities/corrida-agendada.entity';
 import { CustomService } from '../custom-services/entities/custom-service.entity';
@@ -13,6 +13,7 @@ import { TenantsService } from '../tenants/tenants.service';
 import { TenantStatus } from '../tenants/entities/tenant.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { Role } from '../roles/roles.enum';
+import { CotacaoService } from './cotacao/cotacao.service';
 
 const qbMock: any = { where: jest.fn(), andWhere: jest.fn(), getMany: jest.fn() };
 Object.values(qbMock).forEach((fn: any) => { if (typeof fn === 'function') fn.mockReturnValue(qbMock); });
@@ -26,11 +27,16 @@ const mockRepo = {
 // mock nunca é consultado por eles; só os novos testes de permitirAgendamento
 // o configuram.
 const mockCustomServicesRepo = { find: jest.fn().mockResolvedValue([]) };
-const mockCorridasService = { create: jest.fn() };
+const mockCorridasService = { create: jest.fn(), assertAgendavel: jest.fn() };
 const mockPassageirosService = { findOne: jest.fn() };
 const mockMotoristasService = { findOne: jest.fn() };
 const mockTenantsService = { findOne: jest.fn() };
 const mockAudit = { log: jest.fn() };
+const mockCotacoes = {
+  passageiroDoUsuario: jest.fn(), validar: jest.fn(), consumirParaAgendamento: jest.fn(), vincularCorrida: jest.fn(),
+};
+const mockManager = { getRepository: jest.fn(() => mockRepo) };
+(mockRepo as any).manager = { transaction: jest.fn(async (cb: any) => cb(mockManager)) };
 
 const TA_A = { role: Role.TENANT_ADMIN, tenantId: 't1', sub: 'u-a' };
 const MASTER = { role: Role.MASTER_ADMIN, tenantId: undefined, sub: 'u-m' };
@@ -49,6 +55,7 @@ describe('CorridasAgendadasService', () => {
         { provide: MotoristasService, useValue: mockMotoristasService },
         { provide: TenantsService, useValue: mockTenantsService },
         { provide: AuditLogsService, useValue: mockAudit },
+        { provide: CotacaoService, useValue: mockCotacoes },
       ],
     }).compile();
 
@@ -224,5 +231,105 @@ describe('CorridasAgendadasService', () => {
     await service.findVencidos();
     expect(qbMock.where).toHaveBeenCalledWith('a.status IN (:...status)', { status: [StatusAgendamento.AGENDADA, StatusAgendamento.CONFIRMADA] });
     expect(qbMock.andWhere).toHaveBeenCalledWith('a.corrida_id IS NULL');
+  });
+
+  // ─── RN-078 — agendamento pelo passageiro (app) ──────────────────────────
+  describe('RN-078 — agendamento pelo passageiro', () => {
+    const PAX = { role: Role.PASSENGER, tenantId: 't1', sub: 'u-pax' };
+    const AGENDADO = '2026-12-01T13:30:00.000Z'; // 10:30 em Brasília
+    const dtoApp = {
+      origemEndereco: 'Rua A', destinoEndereco: 'Rua B',
+      origemLat: -23.55, origemLng: -46.63, destinoLat: -23.56, destinoLng: -46.64,
+      categoriaId: 'cat-1', pagamentoMetodo: PagamentoMetodo.PIX,
+      paradas: [{ endereco: 'Parada 1', lat: -23.555, lng: -46.635 }],
+      agendadoPara: AGENDADO, quoteId: 'q-1',
+    } as any;
+
+    beforeEach(() => {
+      mockCotacoes.passageiroDoUsuario.mockResolvedValue({ id: 'p1', tenantId: 't1' });
+      mockCorridasService.assertAgendavel.mockResolvedValue({ id: 'cat-1', name: 'Executivo', allowsScheduling: true });
+      mockCotacoes.validar.mockResolvedValue({ id: 'q-1', categoriaId: 'cat-1', total: 42.5 });
+      mockCotacoes.consumirParaAgendamento.mockResolvedValue(undefined);
+      mockCotacoes.vincularCorrida.mockResolvedValue(undefined);
+    });
+
+    it('criarPeloPassageiro() — passageiro/tenant do JWT, cotação do mesmo horário consumida e preço travado gravado', async () => {
+      const view = await service.criarPeloPassageiro({ ...dtoApp, tenantId: 't2', passageiroId: 'p9' }, PAX as any);
+      expect(mockCorridasService.assertAgendavel).toHaveBeenCalledWith('t1', 'cat-1', new Date(AGENDADO));
+      expect(mockCotacoes.validar).toHaveBeenCalledWith('q-1', expect.objectContaining({
+        tenantId: 't1', passageiroId: 'p1', entrada: expect.objectContaining({ agendadoPara: new Date(AGENDADO) }),
+      }));
+      expect(mockRepo.create).toHaveBeenCalledWith(expect.objectContaining({
+        tenantId: 't1', passageiroId: 'p1', data: '2026-12-01', hora: '10:30',
+        categoriaId: 'cat-1', categoria: 'Executivo', pagamentoMetodo: PagamentoMetodo.PIX,
+        cotacaoId: 'q-1', valorCotado: 42.5, origemLat: -23.55,
+      }));
+      expect(mockCotacoes.consumirParaAgendamento).toHaveBeenCalledWith(mockManager, 'q-1');
+      expect(view).toEqual(expect.objectContaining({ valorCotado: 42.5, podeCancelar: true, status: StatusAgendamento.AGENDADA }));
+    });
+
+    it('criarPeloPassageiro() — categoria sem allowsScheduling/antecedência inválida: nada é gravado nem consumido', async () => {
+      mockCorridasService.assertAgendavel.mockRejectedValue(new BadRequestException({ code: 'CATEGORIA_NAO_AGENDAVEL' }));
+      await expect(service.criarPeloPassageiro(dtoApp, PAX as any)).rejects.toBeInstanceOf(BadRequestException);
+      expect(mockRepo.save).not.toHaveBeenCalled();
+      expect(mockCotacoes.consumirParaAgendamento).not.toHaveBeenCalled();
+    });
+
+    it('criarPeloPassageiro() — usuário sem perfil de passageiro: 403', async () => {
+      mockCotacoes.passageiroDoUsuario.mockResolvedValue(null);
+      await expect(service.criarPeloPassageiro(dtoApp, PAX as any)).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('criarPeloPassageiro() — cotação já usada (agendamento concorrente): propaga o 409', async () => {
+      mockCotacoes.consumirParaAgendamento.mockRejectedValue(new ConflictException({ code: 'COTACAO_JA_USADA' }));
+      await expect(service.criarPeloPassageiro(dtoApp, PAX as any)).rejects.toBeInstanceOf(ConflictException);
+      expect(mockAudit.log).not.toHaveBeenCalled();
+    });
+
+    it('listarDoPassageiro() — só os do próprio passageiro, no tenant dele', async () => {
+      mockRepo.find.mockResolvedValue([{ id: 'ag-1', status: StatusAgendamento.EM_EXECUCAO, corridaId: 'c-1', data: '2026-12-01', hora: '10:30' }]);
+      const lista = await service.listarDoPassageiro(PAX as any);
+      expect(mockRepo.find).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: 't1', passageiroId: 'p1' } }));
+      expect(lista[0]).toEqual(expect.objectContaining({ id: 'ag-1', podeCancelar: false, corridaId: 'c-1' }));
+    });
+
+    it('cancelarPeloPassageiro() — agendamento de outro passageiro: 404, nada alterado', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      await expect(service.cancelarPeloPassageiro('ag-9', PAX as any)).rejects.toBeInstanceOf(NotFoundException);
+      expect(mockRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('cancelarPeloPassageiro() — claim atômico; já disparado → 409', async () => {
+      mockRepo.findOne.mockResolvedValue({ id: 'ag-1', tenantId: 't1', passageiroId: 'p1', status: StatusAgendamento.AGENDADA });
+      mockRepo.update.mockResolvedValueOnce({ affected: 0 });
+      await expect(service.cancelarPeloPassageiro('ag-1', PAX as any)).rejects.toBeInstanceOf(ConflictException);
+      mockRepo.update.mockResolvedValueOnce({ affected: 1 });
+      const v = await service.cancelarPeloPassageiro('ag-1', PAX as any);
+      expect(v.status).toBe(StatusAgendamento.CANCELADA);
+      expect(mockRepo.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({ id: 'ag-1', passageiroId: 'p1' }), { status: StatusAgendamento.CANCELADA },
+      );
+    });
+
+    it('dispatch() — agendamento do app: corrida com pontos, categoria, pagamento e o preço travado da cotação', async () => {
+      mockRepo.update.mockResolvedValueOnce({ affected: 1 }).mockResolvedValue({ affected: 1 });
+      mockCorridasService.create.mockResolvedValue({ id: 'corrida-1' });
+      await service.dispatch({
+        id: 'ag-1', tenantId: 't1', passageiroId: 'p1', origem: 'Rua A', destino: 'Rua B',
+        origemLat: -23.55, origemLng: -46.63, destinoLat: -23.56, destinoLng: -46.64,
+        paradas: [{ endereco: 'P1', lat: -23.555, lng: -46.635 }], categoriaId: 'cat-1',
+        pagamentoMetodo: PagamentoMetodo.PIX, cupomCodigo: 'BEMVINDO', cotacaoId: 'q-1', valorCotado: 42.5,
+      } as CorridaAgendada);
+      expect(mockCorridasService.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          origemLat: -23.55, destinoLng: -46.64, categoriaId: 'cat-1', pagamentoMetodo: PagamentoMetodo.PIX,
+          cupomCodigo: 'BEMVINDO', paradas: [{ endereco: 'P1', lat: -23.555, lng: -46.635 }],
+        }),
+        undefined,
+        undefined,
+        { cotacaoId: 'q-1', valorCotado: 42.5 },
+      );
+      expect(mockCotacoes.vincularCorrida).toHaveBeenCalledWith('q-1', 'corrida-1');
+    });
   });
 });

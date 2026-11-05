@@ -15,6 +15,7 @@ import {
 } from '@modules/driver/services/vehicleInfo.service';
 import { motoristaService, MotoristaMeDto, MotoristaStatus } from '@modules/driver/services/motorista.service';
 import { useHideStatusBarOnVisible } from '@shared/hooks/useHideStatusBarOnVisible';
+import { Routes } from '@navigation/routes';
 
 const STATUS_GERAL: Record<MotoristaStatus, { label: string; tone: 'success' | 'info' | 'warning' | 'error' | 'neutral' }> = {
   ATIVO: { label: 'Aprovado', tone: 'success' },
@@ -225,6 +226,12 @@ export default function VehicleInfoScreen() {
                   ))}
                 </ScrollView>
               )}
+              {/* TELA-40 — fotos da galeria do veículo (posições da plataforma) */}
+              <TouchableOpacity style={s.photosLink} onPress={() => navigation.navigate(Routes.DRIVER_VEHICLE_PHOTOS)} activeOpacity={0.8}>
+                <LucideIcons.Camera size={16} color={colors.turquoise} />
+                <Text style={s.photosLinkText}>Fotos do veículo</Text>
+                <LucideIcons.ChevronRight size={16} color={colors.authTextSecondary} />
+              </TouchableOpacity>
 
               {/* Documentos */}
               <Text style={s.sectionLabel}>Documentos do veículo</Text>
@@ -314,6 +321,11 @@ function createStyles(c: ThemeColors, theme: ThemeMode) {
     stateTitle: { fontSize: 15, fontWeight: '700', color: textColor, marginBottom: 6, textAlign: 'center' },
     stateBody: { fontSize: 13, color: c.authTextSecondary, textAlign: 'center' },
     sectionSpacer: { marginBottom: 4 },
+    photosLink: {
+      flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10, marginBottom: 4,
+      backgroundColor: c.authSurface + 'CC', borderRadius: 14, borderWidth: 1, borderColor: c.authBorder, padding: 12,
+    },
+    photosLinkText: { flex: 1, fontSize: 14, fontWeight: '700', color: textColor },
 
     vehicleName: { fontSize: 20, fontWeight: '800', color: textColor, marginBottom: 6 },
     heroRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },

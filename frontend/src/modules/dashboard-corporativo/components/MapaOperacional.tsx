@@ -14,7 +14,7 @@ import CentralLiveMap from "../../central-operacional-live/components/CentralLiv
 import { CAMADAS_INICIAL, CamadasState, CATEGORIA_LABEL, MapCorrida, MapMotorista, MapPassageiro, SelecaoMapa } from "../../central-operacional-live/components/types";
 
 const REFRESH_MS = 15000;
-const ATIVAS: CorridaStatus[] = ["SOLICITADA", "BUSCANDO_MOTORISTA", "MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
+const ATIVAS: CorridaStatus[] = ["SOLICITADA", "AGUARDANDO_PAGAMENTO", "BUSCANDO_MOTORISTA", "MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
 const ATIVAS_COM_MOTORISTA: CorridaStatus[] = ["MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
 
 const ACCENT = "#3C82FF";

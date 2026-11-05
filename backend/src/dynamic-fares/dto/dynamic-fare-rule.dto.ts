@@ -70,6 +70,10 @@ export class CreateDynamicFareRuleDto {
   @ApiProperty({ required: false, enum: DynamicFareGeoScope })
   @IsOptional() @IsEnum(DynamicFareGeoScope) geoEscopo?: DynamicFareGeoScope;
 
+  // F2-12 — só vale com demanda alta (pedidos aguardando ÷ motoristas online ≥ X). null = sempre.
+  @ApiProperty({ required: false, nullable: true, example: 1.5 })
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.1) @Max(100) demandaMinima?: number | null;
+
   @ApiProperty({ required: false })
   @IsOptional() @IsUUID('4') tenantId?: string;
 }

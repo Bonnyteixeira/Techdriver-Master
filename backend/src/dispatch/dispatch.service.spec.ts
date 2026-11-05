@@ -1,10 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { DispatchService, matchDriverCategories, matchDriverServices } from './dispatch.service';
+import { DispatchService, disponivelPeloStatusOnline, matchDriverCategories, matchDriverServices } from './dispatch.service';
 import { DispatchSettings } from './entities/dispatch-settings.entity';
 import { DispatchCategoryRule } from './entities/dispatch-category-rule.entity';
 import { DispatchModel } from './entities/dispatch-model.entity';
-import { Motorista, MotoristaSatus } from '../motoristas/entities/motorista.entity';
+import { Motorista, MotoristaOnlineStatus, MotoristaSatus } from '../motoristas/entities/motorista.entity';
 import { DriverServiceOption } from '../motoristas/entities/driver-service-option.entity';
 import { DriverDocument, DriverDocumentStatus } from '../motoristas/entities/driver-document.entity';
 import { DriverDocumentType } from '../motoristas/entities/driver-document-type.entity';
@@ -14,6 +14,8 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { TrackingService } from '../tracking/tracking.service';
 import { MetricsService } from '../observability/metrics.service';
 import { Role } from '../roles/roles.enum';
+import { BUSCA_PROXIMIDADE } from './busca-proximidade';
+import { DiariaElegibilidadeService } from '../billing-plans/diaria-elegibilidade.service';
 
 // P3 (hardening) + Gate Enterprise Central de Despacho: antes desta
 // implementação, nada no backend consumia os métodos/raio/exceções
@@ -34,8 +36,10 @@ const mockAudit = { log: jest.fn() };
 const mockTracking = { getDriverPositions: jest.fn() };
 const mockMetrics = { startDispatchResolve: jest.fn(() => jest.fn()), observeDispatchConvocados: jest.fn(), incDispatchWaveExpanded: jest.fn(), incDispatchAutoCancelled: jest.fn() };
 
+// COMP-F4-01 — todo motorista de teste está ONLINE no servidor por padrão
+// (é o estado que o app grava ao tocar "Ficar online").
 const motorista = (id: string, overrides: Partial<Motorista> = {}): Partial<Motorista> => ({
-  id, tenantId: 'tenant-A', status: MotoristaSatus.ATIVO, rating: 4.5, lastRideAt: null,
+  id, tenantId: 'tenant-A', status: MotoristaSatus.ATIVO, onlineStatus: MotoristaOnlineStatus.ONLINE, rating: 4.5, lastRideAt: null,
   createdAt: new Date('2026-01-01T00:00:00Z') as any, profilePhotoUrl: 'https://x/photo.jpg' as any,
   ...overrides,
 });
@@ -205,6 +209,24 @@ describe('DispatchService.resolve — Dispatch Engine (Gate Enterprise)', () => 
     // PROXIMIDADE escolhe o mais PERTO, não o de melhor avaliação — prova que
     // não é mais um "sort por rating" disfarçado de FAVORITO.
     expect(result.convocados).toEqual(['d-nota-alta']);
+  });
+
+  // F4-03 (decisão registrada) — ESPECIFICO não tem "motorista solicitado" na
+  // corrida: o motor nunca finge uma escolha específica, convoca por
+  // Proximidade (um por vez, com timer de oferta e repasse — RN-053).
+  it('F4-03: ESPECIFICO sem motorista solicitado modelado cai em PROXIMIDADE (um convocado por vez)', async () => {
+    mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', metodos: { metodoAtivo: 'ESPECIFICO' } });
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd-longe', lat: -23.9, lng: -47.0, onlineSinceMinutes: 5 },
+      { driverId: 'd-perto', lat: -23.501, lng: -46.601, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d-longe'), motorista('d-perto')]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6 });
+
+    expect(result.metodo).toBe('ESPECIFICO');
+    expect(result.algoritmoAplicado).toBe('PROXIMIDADE');
+    expect(result.convocados).toEqual(['d-perto']);
   });
 
   it('OFERTA_ABERTA (Leilão): convoca até maxMotoristas mais próximos simultaneamente', async () => {
@@ -391,6 +413,55 @@ describe('DispatchService.resolve — Dispatch Engine (Gate Enterprise)', () => 
 
     expect(mockMotoristaRepo.find).toHaveBeenCalled();
     expect(result.convocados).toContain('d-sem-ping');
+  });
+
+  describe('COMP-F4-01 — estado online do servidor (motoristas.online_status)', () => {
+    it('motorista OFFLINE no servidor não é convocado mesmo com ping recente', async () => {
+      mockTracking.getDriverPositions.mockResolvedValue([
+        { driverId: 'd1', lat: -23.5, lng: -46.6, onlineSinceMinutes: 2 },
+        { driverId: 'd2', lat: -23.5, lng: -46.6, onlineSinceMinutes: 2 },
+      ]);
+      mockMotoristaRepo.find.mockResolvedValue([
+        motorista('d1', { onlineStatus: MotoristaOnlineStatus.OFFLINE }),
+        motorista('d2'),
+      ]);
+      mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', metodos: { metodoAtivo: 'OFERTA_ABERTA' } });
+
+      const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6 });
+
+      expect(result.convocados).toEqual(['d2']);
+    });
+
+    it('motorista que nunca ficou online (online_status nulo) não é convocado com exigeOnline padrão', async () => {
+      mockTracking.getDriverPositions.mockResolvedValue([{ driverId: 'd1', lat: -23.5, lng: -46.6, onlineSinceMinutes: 2 }]);
+      mockMotoristaRepo.find.mockResolvedValue([motorista('d1', { onlineStatus: null })]);
+
+      const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6 });
+
+      expect(result.convocados).toEqual([]);
+    });
+
+    it('exigeOnline=false: OFFLINE explícito continua fora, sem estado (nulo) entra', async () => {
+      mockSettingsRepo.findOne.mockResolvedValue({ id: 'settings-1', excecoes: { exigeOnline: false }, metodos: { metodoAtivo: 'OFERTA_ABERTA' } });
+      mockTracking.getDriverPositions.mockResolvedValue([]);
+      mockMotoristaRepo.find.mockResolvedValue([
+        motorista('d1', { onlineStatus: MotoristaOnlineStatus.OFFLINE }),
+        motorista('d2', { onlineStatus: null }),
+      ]);
+
+      const result = await service.resolve({ tenantId: 'tenant-A' });
+
+      expect(result.convocados).toEqual(['d2']);
+    });
+
+    it('disponivelPeloStatusOnline (função pura)', () => {
+      expect(disponivelPeloStatusOnline(MotoristaOnlineStatus.ONLINE, true)).toBe(true);
+      expect(disponivelPeloStatusOnline(MotoristaOnlineStatus.OFFLINE, true)).toBe(false);
+      expect(disponivelPeloStatusOnline(MotoristaOnlineStatus.BUSY, true)).toBe(false);
+      expect(disponivelPeloStatusOnline(null, true)).toBe(false);
+      expect(disponivelPeloStatusOnline(MotoristaOnlineStatus.OFFLINE, false)).toBe(false);
+      expect(disponivelPeloStatusOnline(null, false)).toBe(true);
+    });
   });
 
   it('M-18: corrida sem categoria convoca motorista mesmo sem match de categoria (comportamento oficial)', async () => {
@@ -878,5 +949,190 @@ describe('DispatchService.resolve — Dispatch Engine (Gate Enterprise)', () => 
       expect(r.raioMaximoKm).toBe(12);
       expect(r.expandirAteEncontrar).toBe(false); // `pick` preserva `false` explícito
     });
+  });
+});
+
+// D9 — com o provider BUSCA_PROXIMIDADE, o raio é decidido no Postgres
+// (ST_DWithin/earth_box + GIST): resolve() não usa mais o haversine em memória.
+describe('DispatchService.resolve — D9 filtro de proximidade no Postgres', () => {
+  let service: DispatchService;
+  const mockBusca = { nome: 'earthdistance' as const, distanciasNoRaio: jest.fn() };
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        DispatchService,
+        { provide: getRepositoryToken(DispatchSettings), useValue: mockSettingsRepo },
+        { provide: getRepositoryToken(DispatchCategoryRule), useValue: mockRuleRepo },
+        { provide: getRepositoryToken(DispatchModel), useValue: mockModelRepo },
+        { provide: getRepositoryToken(Motorista), useValue: mockMotoristaRepo },
+        { provide: getRepositoryToken(Veiculo), useValue: mockVeiculoRepo },
+        { provide: getRepositoryToken(DriverServiceOption), useValue: mockDriverServiceOptionRepo },
+        { provide: getRepositoryToken(DriverDocumentType), useValue: mockDriverDocumentTypeRepo },
+        { provide: getRepositoryToken(DriverDocument), useValue: mockDriverDocumentRepo },
+        { provide: getRepositoryToken(CustomService), useValue: mockCustomServiceRepo },
+        { provide: AuditLogsService, useValue: mockAudit },
+        { provide: TrackingService, useValue: mockTracking },
+        { provide: MetricsService, useValue: mockMetrics },
+        { provide: BUSCA_PROXIMIDADE, useValue: mockBusca },
+      ],
+    }).compile();
+    service = module.get(DispatchService);
+    jest.clearAllMocks();
+    mockSettingsRepo.findOne.mockResolvedValue(null);
+    mockSettingsRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'settings-1', ...v }));
+    mockSettingsRepo.create.mockImplementation((v: any) => v);
+    mockRuleRepo.findOne.mockResolvedValue(null);
+    mockVeiculoRepo.find.mockResolvedValue(veiculosPadrao());
+    mockDriverServiceOptionRepo.find.mockResolvedValue([]);
+    mockDriverDocumentTypeRepo.find.mockResolvedValue([]);
+    mockDriverDocumentRepo.find.mockResolvedValue([]);
+    mockCustomServiceRepo.find.mockResolvedValue([]);
+  });
+
+  it('passa ao banco só os elegíveis com posição, o raio atual e o corte de ping; quem o banco não devolve fica de fora', async () => {
+    // posições "mentem" (as duas no mesmo ponto da origem): quem decide é o banco
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd1', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      { driverId: 'd2', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d1'), motorista('d2')]);
+    mockBusca.distanciasNoRaio.mockResolvedValue(new Map([['d2', 1.2]]));
+
+    const antes = Date.now();
+    const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6, raioAtualKm: 4 });
+
+    expect(result.convocados).toEqual(['d2']);
+    const [p] = mockBusca.distanciasNoRaio.mock.calls[0];
+    expect(p).toMatchObject({ tenantId: 'tenant-A', lat: -23.5, lng: -46.6, raioKm: 4 });
+    expect(p.motoristaIds.sort()).toEqual(['d1', 'd2']);
+    expect(antes - p.desde.getTime()).toBeGreaterThanOrEqual(5 * 60 * 1000 - 50);
+  });
+
+  it('consulta do banco falhando não derruba o despacho: cai no haversine em memória', async () => {
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd1', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      { driverId: 'd2', lat: -22.9, lng: -43.2, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d1'), motorista('d2')]);
+    mockBusca.distanciasNoRaio.mockRejectedValue(new Error('function ll_to_earth does not exist'));
+
+    const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6, raioAtualKm: 4 });
+
+    expect(result.convocados).toEqual(['d1']);
+  });
+
+  it('sem origem conhecida não consulta o banco (distância 0, comportamento anterior)', async () => {
+    mockTracking.getDriverPositions.mockResolvedValue([{ driverId: 'd1', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 }]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d1')]);
+
+    const result = await service.resolve({ tenantId: 'tenant-A', origemLat: null as any, origemLng: null as any });
+
+    expect(mockBusca.distanciasNoRaio).not.toHaveBeenCalled();
+    expect(result.convocados).toEqual(['d1']);
+  });
+
+  // F2-07 — prévia do motorista mais próximo de cada categoria (ETA de chegada).
+  describe('motoristaMaisProximoPorCategoria (F2-07)', () => {
+    const base = { tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6, categoriaIds: ['cat-go', 'cat-black'] };
+
+    it('menor distância por categoria; ocupado, OFFLINE e fora do raio não contam; categoria sem ninguém = null', async () => {
+      mockVeiculoRepo.find.mockResolvedValue([
+        { motoristaId: 'd1', status: VeiculoStatus.ATIVO, serviceCategoryId: 'cat-go' },
+        { motoristaId: 'd2', status: VeiculoStatus.ATIVO, serviceCategoryId: 'cat-go' },
+        { motoristaId: 'd3', status: VeiculoStatus.ATIVO, serviceCategoryId: 'cat-go' },
+        { motoristaId: 'd4', status: VeiculoStatus.ATIVO, serviceCategoryId: 'cat-black' },
+        { motoristaId: 'd5', status: VeiculoStatus.ATIVO, serviceCategoryId: 'cat-black' },
+      ]);
+      mockMotoristaRepo.find.mockResolvedValue([
+        motorista('d1'), motorista('d2'), motorista('d4', { onlineStatus: MotoristaOnlineStatus.OFFLINE }), motorista('d5'),
+      ]);
+      // d5 está a 50 km — além do raio máximo efetivo padrão (10 km).
+      mockBusca.distanciasNoRaio.mockResolvedValue(new Map([['d1', 3.2], ['d2', 1.4], ['d5', 50]]));
+
+      const r = await service.motoristaMaisProximoPorCategoria({ ...base, ocupados: new Set(['d3']) });
+
+      expect(r.get('cat-go')).toBe(1.4);
+      expect(r.get('cat-black')).toBeNull();
+      const [p] = mockBusca.distanciasNoRaio.mock.calls[0];
+      expect(p.motoristaIds.sort()).toEqual(['d1', 'd2', 'd5']); // d3 ocupado, d4 OFFLINE
+      expect(mockVeiculoRepo.find).toHaveBeenCalledWith({ where: expect.objectContaining({ tenantId: 'tenant-A', status: VeiculoStatus.ATIVO }) });
+    });
+
+    it('sem veículo ativo na categoria não consulta o banco', async () => {
+      mockVeiculoRepo.find.mockResolvedValue([]);
+      const r = await service.motoristaMaisProximoPorCategoria({ ...base, ocupados: new Set() });
+      expect([...r.values()]).toEqual([null, null]);
+      expect(mockBusca.distanciasNoRaio).not.toHaveBeenCalled();
+    });
+
+    it('falha da consulta de proximidade vira "sem motorista", nunca erro', async () => {
+      mockVeiculoRepo.find.mockResolvedValue([{ motoristaId: 'd1', status: VeiculoStatus.ATIVO, serviceCategoryId: 'cat-go' }]);
+      mockMotoristaRepo.find.mockResolvedValue([motorista('d1')]);
+      mockBusca.distanciasNoRaio.mockRejectedValue(new Error('function ll_to_earth does not exist'));
+      const r = await service.motoristaMaisProximoPorCategoria({ ...base, ocupados: new Set() });
+      expect(r.get('cat-go')).toBeNull();
+    });
+  });
+});
+
+describe('DispatchService.resolve — DIA-02 diária paga como requisito de elegibilidade', () => {
+  let service: DispatchService;
+  const mockDiaria = { semDiariaPagaHoje: jest.fn() };
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        DispatchService,
+        { provide: getRepositoryToken(DispatchSettings), useValue: mockSettingsRepo },
+        { provide: getRepositoryToken(DispatchCategoryRule), useValue: mockRuleRepo },
+        { provide: getRepositoryToken(DispatchModel), useValue: mockModelRepo },
+        { provide: getRepositoryToken(Motorista), useValue: mockMotoristaRepo },
+        { provide: getRepositoryToken(Veiculo), useValue: mockVeiculoRepo },
+        { provide: getRepositoryToken(DriverServiceOption), useValue: mockDriverServiceOptionRepo },
+        { provide: getRepositoryToken(DriverDocumentType), useValue: mockDriverDocumentTypeRepo },
+        { provide: getRepositoryToken(DriverDocument), useValue: mockDriverDocumentRepo },
+        { provide: getRepositoryToken(CustomService), useValue: mockCustomServiceRepo },
+        { provide: AuditLogsService, useValue: mockAudit },
+        { provide: TrackingService, useValue: mockTracking },
+        { provide: MetricsService, useValue: mockMetrics },
+        { provide: DiariaElegibilidadeService, useValue: mockDiaria },
+      ],
+    }).compile();
+    service = module.get(DispatchService);
+    jest.clearAllMocks();
+    mockSettingsRepo.findOne.mockResolvedValue(null);
+    mockSettingsRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'settings-1', ...v }));
+    mockSettingsRepo.create.mockImplementation((v: any) => v);
+    mockRuleRepo.findOne.mockResolvedValue(null);
+    mockVeiculoRepo.find.mockResolvedValue(veiculosPadrao());
+    mockDriverServiceOptionRepo.find.mockResolvedValue([]);
+    mockDriverDocumentTypeRepo.find.mockResolvedValue([]);
+    mockDriverDocumentRepo.find.mockResolvedValue([]);
+    mockCustomServiceRepo.find.mockResolvedValue([]);
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd1', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      { driverId: 'd2', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d1'), motorista('d2')]);
+  });
+
+  it('motorista sem a diária de hoje paga não é convocado, mesmo online e no raio', async () => {
+    mockDiaria.semDiariaPagaHoje.mockResolvedValue(new Set(['d1']));
+
+    const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6 });
+
+    expect(result.convocados).toEqual(['d2']);
+    const [tenantId, ids] = mockDiaria.semDiariaPagaHoje.mock.calls[0];
+    expect(tenantId).toBe('tenant-A');
+    expect([...ids].sort()).toEqual(['d1', 'd2']);
+  });
+
+  it('diária paga (nenhum pendente) → todos seguem elegíveis', async () => {
+    mockDiaria.semDiariaPagaHoje.mockResolvedValue(new Set());
+
+    const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6 });
+
+    expect(result.convocados.sort()).toEqual(['d1', 'd2']);
   });
 });

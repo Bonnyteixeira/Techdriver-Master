@@ -226,3 +226,43 @@ function cruzamentoProprio(p1: Ponto, q1: Ponto, p2: Ponto, q2: Ponto, eps: numb
   return ((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps)) &&
          ((d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps));
 }
+
+export interface Retangulo {
+  sul: number;
+  oeste: number;
+  norte: number;
+  leste: number;
+}
+
+/**
+ * COMP-F1-03 — retângulo que envolve as cercas (polígonos e círculos), com
+ * margem em km. `null` quando não há geometria utilizável ou alguma cerca é
+ * CIDADE_INTEIRA (sem desenho — não há retângulo honesto a calcular).
+ */
+export function retanguloDasCercas(cercas: CercaGeometrica[], margemKm = 0): Retangulo | null {
+  if (!cercas.length || cercas.some((c) => c.tipoCobertura === 'CIDADE_INTEIRA')) return null;
+  const pts: Ponto[] = [];
+  for (const c of cercas) {
+    if (c.tipoDesenho === 'CIRCULO') {
+      if (!coordenadaValida(c.circuloCentro)) continue;
+      const raioKm = Number(c.circuloRaioMetros || 0) / 1000;
+      const dLat = raioKm / 111.32;
+      const dLng = raioKm / (111.32 * Math.max(0.01, Math.cos(deg2rad(c.circuloCentro.lat))));
+      pts.push({ lat: c.circuloCentro.lat - dLat, lng: c.circuloCentro.lng - dLng });
+      pts.push({ lat: c.circuloCentro.lat + dLat, lng: c.circuloCentro.lng + dLng });
+    } else {
+      for (const p of c.poligono ?? []) if (coordenadaValida(p)) pts.push(p);
+    }
+  }
+  if (!pts.length) return null;
+  const sul = Math.min(...pts.map((p) => p.lat));
+  const norte = Math.max(...pts.map((p) => p.lat));
+  const oeste = Math.min(...pts.map((p) => p.lng));
+  const leste = Math.max(...pts.map((p) => p.lng));
+  const mLat = margemKm / 111.32;
+  const mLng = margemKm / (111.32 * Math.max(0.01, Math.cos(deg2rad((sul + norte) / 2))));
+  return {
+    sul: Math.max(-90, sul - mLat), norte: Math.min(90, norte + mLat),
+    oeste: Math.max(-180, oeste - mLng), leste: Math.min(180, leste + mLng),
+  };
+}

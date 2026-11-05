@@ -6,6 +6,7 @@ import { PaymentRoutingRule } from './entities/payment-routing-rule.entity';
 import { TenantPaymentProvider } from './entities/tenant-payment-provider.entity';
 import { UpsertRoutingRuleDto } from './dto/upsert-routing-rule.dto';
 import { assertTenantAccess, ScopedRequester } from '../common/utils/tenant-scope.util';
+import { assertMetodoPermitidoNoContexto } from './payment-router.service';
 
 // Payment Routing Engine — Fase 1: uma linha por (tenant, contexto, método),
 // com até 4 gateways em cadeia de prioridade. Herança Matriz → Franquia: uma
@@ -53,6 +54,9 @@ export class PaymentRoutingRulesService {
   }
 
   async upsert(tenantId: string | null, dto: UpsertRoutingRuleDto): Promise<PaymentRoutingRule> {
+    // CAP-13 — a regra não pode nascer com um método que o contexto não aceita
+    // (ex.: BOLETO em CORRIDA, D3): o roteador recusaria em todo uso.
+    assertMetodoPermitidoNoContexto(dto.contexto, dto.metodoPagamento);
     await this.assertGatewaysPertencemAoTenant(tenantId, [
       dto.gatewayPrioridade1, dto.gatewayPrioridade2, dto.gatewayPrioridade3, dto.gatewayPrioridade4,
     ]);

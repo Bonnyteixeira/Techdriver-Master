@@ -81,7 +81,7 @@ export const rideLifecycleService = {
   },
 
   // Estado 10 — Avaliação do Passageiro pelo motorista.
-  async avaliar(corridaId: string, score: number, comentario?: string): Promise<void> {
-    await api.patch(Endpoints.CORRIDA_AVALIAR(corridaId), { score, comentario });
+  async avaliar(corridaId: string, score: number, comentario?: string, tags?: string[]): Promise<void> {
+    await api.patch(Endpoints.CORRIDA_AVALIAR(corridaId), { score, comentario, ...(tags?.length ? { tags } : {}) });
   },
 };

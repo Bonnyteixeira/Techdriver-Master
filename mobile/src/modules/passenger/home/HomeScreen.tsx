@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { MapType } from 'react-native-maps';
@@ -13,6 +13,9 @@ import { passengerService } from '../services/passenger.service';
 import PassengerMenu from './PassengerMenu';
 import HomeMap, { HomeMapHandle, NearbyDriver } from './HomeMap';
 import BiometricActivationModal from '@modules/auth/biometric/BiometricActivationModal';
+import { lembreteDaAbertura } from '@modules/shared/ratings/pendingRatings';
+import { favoritesService } from '../favorites/favorites.service';
+import { atalhosDaHome, AtalhoDestino } from './homeShortcuts';
 
 // Reconsulta os carrinhos próximos a cada 15s enquanto a Home está montada —
 // suficiente pra "sentir" movimento sem martelar o backend (sem polling
@@ -199,6 +202,9 @@ function createStyles(c: ThemeColors) {
     // retângulo com ícone solto de antes — mais próximo do padrão premium
     // dos grandes apps de mobilidade.
     searchWrap: { position: 'absolute', left: 16, right: 16, bottom: 32, zIndex: 6 },
+    shortcutRow: { flexDirection: 'row', gap: 8, marginBottom: 10 },
+    shortcutChip: { backgroundColor: c.authBg, borderRadius: 18, borderWidth: 1, borderColor: c.authBorder, paddingHorizontal: 16, paddingVertical: 8 },
+    shortcutText: { fontSize: 13, fontWeight: '700', color: c.text },
     searchBar: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -262,6 +268,25 @@ export default function HomeScreen() {
     }, []),
   );
 
+  // RN-076 / D7 — avaliação pulável com lembrete: na abertura do app, se
+  // houver corrida finalizada (últimos 7 dias) sem avaliação que ainda não
+  // ganhou lembrete, pergunta uma vez. "Depois" não volta a insistir nela.
+  useEffect(() => {
+    let vivo = true;
+    lembreteDaAbertura().then((p) => {
+      if (!vivo || !p) return;
+      Alert.alert(
+        'Avalie sua corrida',
+        `Como foi a corrida${p.nome ? ` com ${p.nome}` : ''}? Sua avaliação ajuda a manter a qualidade.`,
+        [
+          { text: 'Depois', style: 'cancel' },
+          { text: 'Avaliar', onPress: () => navigation.navigate(Routes.PASSENGER_RIDE_DETAIL, { id: p.rideId }) },
+        ],
+      );
+    });
+    return () => { vivo = false; };
+  }, [navigation]);
+
   // Perfil real do passageiro (nome/foto do autocadastro) — buscado uma vez
   // por sessão e cacheado no passenger.store, mesmo padrão de driver.store —
   // o User do AuthContext não guarda foto/dados extras do Passageiro.
@@ -271,6 +296,19 @@ export default function HomeScreen() {
     if (passengerProfile) return;
     passengerService.getMe().then(setPassengerProfile).catch(() => {});
   }, [passengerProfile, setPassengerProfile]);
+
+  // COMP-F1-02 — atalhos Casa/Trabalho (dos Favoritos salvos), recarregados
+  // ao voltar para a Home (o passageiro pode ter acabado de salvar um).
+  const [atalhos, setAtalhos] = useState<AtalhoDestino[]>([]);
+  useFocusEffect(
+    useCallback(() => {
+      favoritesService.list().then((l) => setAtalhos(atalhosDaHome(l))).catch(() => {});
+    }, []),
+  );
+  const irParaAtalho = (a: AtalhoDestino) => {
+    favoritesService.registrarUso(a.id).catch(() => {});
+    navigation.navigate(Routes.PASSENGER_RIDE_REQUEST, { atalhoDestino: a.destino });
+  };
 
   // Centro provisório da cidade da franquia (geocodificada) — pra Home abrir
   // na área operacional real em vez de coordenadas genéricas, mesmo padrão
@@ -408,6 +446,15 @@ export default function HomeScreen() {
 
       {/* ── Único input: Para onde vamos? ── */}
       <SafeAreaView edges={['bottom']} style={styles.searchWrap}>
+        {atalhos.length > 0 && (
+          <View style={styles.shortcutRow}>
+            {atalhos.map((a) => (
+              <TouchableOpacity key={a.id} style={styles.shortcutChip} onPress={() => irParaAtalho(a)} activeOpacity={0.85}>
+                <Text style={styles.shortcutText}>{a.rotulo}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
         <TouchableOpacity
           style={styles.searchBar}
           onPress={() => navigation.navigate(Routes.PASSENGER_RIDE_REQUEST)}

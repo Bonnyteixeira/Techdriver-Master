@@ -15,6 +15,29 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { ADMIN_ROLES, Role } from '../roles/roles.enum';
 import { CustomService } from '../custom-services/entities/custom-service.entity';
 import { servicoBloqueiaAgendamento } from '../custom-services/custom-service-operational-rules';
+import { CotacaoService } from './cotacao/cotacao.service';
+import { AgendarCorridaPassageiroDto } from './dto/agendar-corrida-passageiro.dto';
+import { dataHoraBrasilia } from './agendamento-regras';
+
+/** RN-078 — visão do agendamento para o próprio passageiro (sem dados internos). */
+export interface AgendamentoPassageiroView {
+  id: string;
+  status: StatusAgendamento;
+  agendadoPara: Date | null;
+  data: string;
+  hora: string;
+  origem: string;
+  destino: string;
+  paradas: { endereco?: string; lat: number; lng: number }[];
+  categoriaId: string | null;
+  categoria: string | null;
+  pagamentoMetodo: string | null;
+  valorCotado: number | null;
+  corridaId: string | null;
+  podeCancelar: boolean;
+}
+
+const STATUS_CANCELAVEIS = [StatusAgendamento.AGENDADA, StatusAgendamento.CONFIRMADA];
 
 export interface CorridaAgendadaView extends CorridaAgendada {
   passageiroNome: string;
@@ -62,6 +85,7 @@ export class CorridasAgendadasService {
     private readonly motoristasService: MotoristasService,
     private readonly tenantsService: TenantsService,
     private readonly auditLogsService: AuditLogsService,
+    private readonly cotacoes: CotacaoService,
   ) {}
 
   private async withNomes(agendadas: CorridaAgendada[]): Promise<CorridaAgendadaView[]> {
@@ -239,6 +263,129 @@ export class CorridasAgendadasService {
     return this.findOne(id);
   }
 
+  // ─── RN-078 — agendamento pelo passageiro (app) ──────────────────────────
+  // Passageiro e tenant SEMPRE do JWT. Exige cotação emitida para o mesmo
+  // horário (preço travado, inclusive a dinâmica daquele horário), categoria
+  // com allowsScheduling e antecedência dentro da janela da franquia. A
+  // cotação é consumida na mesma transação que grava o agendamento; a corrida
+  // disparada pelo scheduler herda o valor travado.
+
+  private async passageiroDoJwt(requester: RequestingUser) {
+    const passageiro = await this.cotacoes.passageiroDoUsuario(requester.sub);
+    if (!passageiro) throw new ForbiddenException('Usuário autenticado não corresponde a um passageiro');
+    return passageiro;
+  }
+
+  async criarPeloPassageiro(dto: AgendarCorridaPassageiroDto, requester: RequestingUser, ip?: string): Promise<AgendamentoPassageiroView> {
+    const passageiro = await this.passageiroDoJwt(requester);
+    const tenantId = passageiro.tenantId;
+    const agendadoPara = new Date(dto.agendadoPara);
+
+    const tenant = await this.tenantsService.findOne(tenantId).catch(() => null);
+    if (!tenant || tenant.status !== TenantStatus.ATIVO) {
+      throw new BadRequestException('Operação (tenant) inválida ou não está ativa para agendamento');
+    }
+
+    // Categoria agendável + antecedência (mesmas regras da estimativa).
+    const categoria = await this.corridasService.assertAgendavel(tenantId, dto.categoriaId ?? null, agendadoPara);
+
+    const servicoIds = (dto.serviceOptionIds ?? []).filter((s): s is string => !!s);
+    const servicos = servicoIds.length
+      ? await this.customServicesRepo.find({ where: { id: In(servicoIds), tenantId } })
+      : [];
+    const bloqueado = servicos.find((s) => servicoBloqueiaAgendamento(s));
+    if (bloqueado) {
+      throw new BadRequestException(`O serviço "${bloqueado.nome}" não permite agendamento.`);
+    }
+
+    // Cotação: dona, validade, mesmos pontos/categoria/serviços/cupom E o mesmo horário.
+    const cotacao = await this.cotacoes.validar(dto.quoteId, {
+      tenantId, passageiroId: passageiro.id,
+      entrada: { ...dto, serviceOptionIds: servicos.map((s) => s.id), agendadoPara },
+    });
+
+    const { data, hora } = dataHoraBrasilia(agendadoPara);
+    const salvo = await this.repo.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(CorridaAgendada);
+      const agendada = await repo.save(repo.create({
+        tenantId,
+        passageiroId: passageiro.id,
+        motoristaId: null,
+        data, hora, agendadoPara,
+        origem: dto.origemEndereco,
+        destino: dto.destinoEndereco,
+        origemLat: dto.origemLat, origemLng: dto.origemLng,
+        destinoLat: dto.destinoLat, destinoLng: dto.destinoLng,
+        paradas: dto.paradas?.length ? dto.paradas.map((p) => ({ endereco: p.endereco, lat: p.lat, lng: p.lng })) : null,
+        categoriaId: cotacao.categoriaId,
+        categoria: categoria.name,
+        pagamentoMetodo: dto.pagamentoMetodo ?? PagamentoMetodo.DINHEIRO,
+        cupomCodigo: dto.cupomCodigo?.trim() ? dto.cupomCodigo.trim().toUpperCase() : null,
+        serviceOptionIds: servicos.map((s) => s.id),
+        observacao: dto.observacaoPassageiro ?? null,
+        cotacaoId: cotacao.id,
+        valorCotado: Number(cotacao.total),
+      }));
+      await this.cotacoes.consumirParaAgendamento(manager, cotacao.id);
+      return agendada;
+    });
+
+    void this.auditLogsService.log({
+      tenantId, userId: requester.sub, action: 'SCHEDULED_RIDE_CREATED',
+      resource: 'corridas_agendadas', resourceId: salvo.id, ip,
+      metadata: { actorRole: requester.role, passageiroId: passageiro.id, agendadoPara: agendadoPara.toISOString(), cotacaoId: cotacao.id, valorCotado: Number(cotacao.total) },
+    });
+    return this.paraViewPassageiro(salvo);
+  }
+
+  async listarDoPassageiro(requester: RequestingUser): Promise<AgendamentoPassageiroView[]> {
+    const passageiro = await this.passageiroDoJwt(requester);
+    const agendadas = await this.repo.find({
+      where: { tenantId: passageiro.tenantId, passageiroId: passageiro.id },
+      order: { data: 'DESC', hora: 'DESC' },
+      take: 100,
+    });
+    return agendadas.map((a) => this.paraViewPassageiro(a));
+  }
+
+  async cancelarPeloPassageiro(id: string, requester: RequestingUser, ip?: string): Promise<AgendamentoPassageiroView> {
+    const passageiro = await this.passageiroDoJwt(requester);
+    const atual = await this.repo.findOne({ where: { id, tenantId: passageiro.tenantId, passageiroId: passageiro.id } });
+    // Agendamento de outro passageiro = 404 (não confirma que existe).
+    if (!atual) throw new NotFoundException('Agendamento não encontrado');
+    const claim = await this.repo.update(
+      { id, passageiroId: passageiro.id, status: In(STATUS_CANCELAVEIS), corridaId: IsNull() },
+      { status: StatusAgendamento.CANCELADA },
+    );
+    if (!claim.affected) {
+      throw new ConflictException('Agendamento não pode ser cancelado — já está em execução ou finalizado');
+    }
+    void this.auditLogsService.log({
+      tenantId: atual.tenantId, userId: requester.sub, action: 'SCHEDULED_RIDE_CANCELLED',
+      resource: 'corridas_agendadas', resourceId: id, ip,
+      metadata: { actorRole: requester.role },
+    });
+    return this.paraViewPassageiro({ ...atual, status: StatusAgendamento.CANCELADA });
+  }
+
+  private paraViewPassageiro(a: CorridaAgendada): AgendamentoPassageiroView {
+    const status = a.status ?? StatusAgendamento.AGENDADA;
+    return {
+      id: a.id,
+      status,
+      agendadoPara: a.agendadoPara ?? null,
+      data: a.data, hora: a.hora,
+      origem: a.origem, destino: a.destino,
+      paradas: a.paradas ?? [],
+      categoriaId: a.categoriaId ?? null,
+      categoria: a.categoria ?? null,
+      pagamentoMetodo: a.pagamentoMetodo ?? null,
+      valorCotado: a.valorCotado != null ? Number(a.valorCotado) : null,
+      corridaId: a.corridaId ?? null,
+      podeCancelar: STATUS_CANCELAVEIS.includes(status) && !a.corridaId,
+    };
+  }
+
   // Usado pelo scheduler — agendamentos ainda não disparados cujo horário já
   // chegou. `data`+`hora` são colunas separadas (mesmo shape da tela antiga),
   // comparadas como timestamp combinado em SQL bruto pra não precisar de
@@ -281,17 +428,37 @@ export class CorridasAgendadasService {
         throw new BadRequestException(`Tenant ${agendada.tenantId} não está ativo`);
       }
 
-      const corrida = await this.corridasService.create({
+      // RN-078 — agendamento do app leva pontos, paradas, categoria, pagamento
+      // e cupom, e a corrida herda o preço travado na cotação do agendamento.
+      // Agendamento do painel (só texto) segue como antes.
+      const doApp = agendada.cotacaoId != null && agendada.origemLat != null;
+      const dadosCorrida = {
         tenantId: agendada.tenantId,
         passageiroId: agendada.passageiroId,
         origemEndereco: agendada.origem,
         destinoEndereco: agendada.destino,
-        pagamentoMetodo: PagamentoMetodo.DINHEIRO,
+        pagamentoMetodo: doApp && agendada.pagamentoMetodo ? (agendada.pagamentoMetodo as PagamentoMetodo) : PagamentoMetodo.DINHEIRO,
         serviceOptionIds: agendada.serviceOptionIds ?? undefined,
         observacaoPassageiro: agendada.observacao ?? undefined,
         anexos: agendada.anexos ?? undefined,
-      });
+        ...(doApp ? {
+          origemLat: Number(agendada.origemLat), origemLng: Number(agendada.origemLng),
+          destinoLat: Number(agendada.destinoLat), destinoLng: Number(agendada.destinoLng),
+          paradas: (agendada.paradas ?? []).map((p) => ({ endereco: p.endereco ?? '', lat: p.lat, lng: p.lng })),
+          categoriaId: agendada.categoriaId ?? undefined,
+          cupomCodigo: agendada.cupomCodigo ?? undefined,
+        } : {}),
+      };
+      const corrida = doApp
+        ? await this.corridasService.create(dadosCorrida, undefined, undefined, {
+          cotacaoId: agendada.cotacaoId, valorCotado: agendada.valorCotado != null ? Number(agendada.valorCotado) : null,
+        })
+        : await this.corridasService.create(dadosCorrida);
       await this.repo.update(agendada.id, { corridaId: corrida.id });
+      if (doApp && agendada.cotacaoId) {
+        await this.cotacoes.vincularCorrida(agendada.cotacaoId, corrida.id).catch((e: Error) =>
+          this.logger.warn(`Cotação ${agendada.cotacaoId} não vinculada à corrida ${corrida.id}: ${e.message}`));
+      }
     } catch (err) {
       // Erro transiente — devolve o agendamento pra fila (sem corrida vinculada)
       // e propaga; o scheduler loga o erro por agendamento.

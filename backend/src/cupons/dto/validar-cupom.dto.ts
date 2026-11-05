@@ -10,4 +10,8 @@ export class ValidarCupomDto {
 
   @ApiPropertyOptional() @IsOptional() @IsNumber()
   valorCorrida?: number;
+
+  // F3-15 — a prévia confere a categoria escolhida (cupom de categoria só vale nela).
+  @ApiPropertyOptional() @IsOptional() @IsUUID()
+  categoriaId?: string;
 }

@@ -81,6 +81,14 @@ export class DynamicFareRule {
   @Column({ name: 'geo_escopo', type: 'enum', enum: DynamicFareGeoScope, default: DynamicFareGeoScope.QUALQUER })
   geoEscopo: DynamicFareGeoScope;
 
+  // F2-12 — índice mínimo de demanda (pedidos aguardando ÷ motoristas ONLINE)
+  // para a regra valer. NULL = não depende de demanda (migration 1700000233000).
+  @Column({
+    name: 'demanda_minima', type: 'decimal', precision: 6, scale: 2, nullable: true,
+    transformer: { to: (v: number | null | undefined) => v, from: (v: string | null) => (v == null ? null : Number(v)) },
+  })
+  demandaMinima: number | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

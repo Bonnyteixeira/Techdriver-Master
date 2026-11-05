@@ -1,6 +1,6 @@
 import {
   haversineKm, coordenadaValida, pontoEmPoligono, pontoEmCirculo, pontoEmCerca,
-  validarPoligono, areaKm2,
+  validarPoligono, areaKm2, retanguloDasCercas,
 } from './geo.util';
 
 // Quadrado ~1km de lado em torno da Sé (SP).
@@ -227,5 +227,33 @@ describe('geo.util — areaKm2', () => {
   });
   it('0 para polígono inválido', () => {
     expect(areaKm2([QUADRADO[0]])).toBe(0);
+  });
+});
+
+// COMP-F1-03 — retângulo da área de atendimento (busca de endereço do app).
+describe('retanguloDasCercas (COMP-F1-03)', () => {
+  it('envolve polígonos e círculos', () => {
+    const r = retanguloDasCercas([
+      { tipoDesenho: 'POLIGONO', poligono: [{ lat: -21.2, lng: -47.9 }, { lat: -21.1, lng: -47.9 }, { lat: -21.1, lng: -47.8 }] },
+      { tipoDesenho: 'CIRCULO', circuloCentro: { lat: -21.0, lng: -47.7 }, circuloRaioMetros: 1113.2 },
+    ])!;
+    expect(r.sul).toBeCloseTo(-21.2, 5);
+    expect(r.oeste).toBeCloseTo(-47.9, 5);
+    expect(r.norte).toBeCloseTo(-20.99, 3); // centro + ~0,01° (1,1 km)
+    expect(r.leste).toBeGreaterThan(-47.7);
+  });
+
+  it('margem em km amplia o retângulo', () => {
+    const base = retanguloDasCercas([{ tipoDesenho: 'POLIGONO', poligono: [{ lat: 0, lng: 0 }, { lat: 0, lng: 1 }, { lat: 1, lng: 1 }] }])!;
+    const comMargem = retanguloDasCercas([{ tipoDesenho: 'POLIGONO', poligono: [{ lat: 0, lng: 0 }, { lat: 0, lng: 1 }, { lat: 1, lng: 1 }] }], 11.132)!;
+    expect(base.sul).toBe(0);
+    expect(comMargem.sul).toBeCloseTo(-0.1, 4);
+    expect(comMargem.norte).toBeCloseTo(1.1, 4);
+  });
+
+  it('sem cerca, sem geometria válida ou com CIDADE_INTEIRA → null (não restringe)', () => {
+    expect(retanguloDasCercas([])).toBeNull();
+    expect(retanguloDasCercas([{ tipoDesenho: 'POLIGONO', poligono: [] }])).toBeNull();
+    expect(retanguloDasCercas([{ tipoDesenho: 'POLIGONO', tipoCobertura: 'CIDADE_INTEIRA', poligono: [] }])).toBeNull();
   });
 });

@@ -88,6 +88,21 @@ export const Endpoints = {
   PASSENGER_CARDS: '/passengers/me/cards',
   PASSENGER_CARD_BY_ID: (id: string) => `/passengers/me/cards/${id}`,
   PASSENGER_CARD_PRINCIPAL: (id: string) => `/passengers/me/cards/${id}/principal`,
+  // P0-01 / CAP-03 — cartão cadastrado no SDK do gateway (SetupIntent).
+  PASSENGER_CARD_SETUP: '/passengers/me/cards/setup',
+  // CAP-02 — formas de pagamento da corrida disponíveis no tenant + chave pública.
+  PASSENGER_PAYMENT_CONFIG: '/passengers/me/payment-config',
+  // TELA-18/19/20 · F3-13 · F3-16 — pagamento da própria corrida.
+  CORRIDA_PAGAMENTO: (id: string) => `/corridas/${id}/pagamento`,
+  CORRIDA_PAGAMENTO_NOVA_TENTATIVA: (id: string) => `/corridas/${id}/pagamento/nova-tentativa`,
+  CORRIDA_PAGAMENTO_PIX_REEMITIR: (id: string) => `/corridas/${id}/pagamento/pix/reemitir`,
+
+  // Motorista — mensalidade (parcelas) e diária por Pix (MEN-05/10/11, DIA-01).
+  DRIVER_MENSALIDADE_PARCELAS: '/motoristas/me/mensalidade/parcelas',
+  DRIVER_MENSALIDADE_PARCELA_COBRANCA: (id: string) => `/motoristas/me/mensalidade/parcelas/${id}/cobranca`,
+  DRIVER_DIARIA: '/motoristas/me/diaria',
+  DRIVER_DIARIA_PIX: '/motoristas/me/diaria/pix',
+  DRIVER_PLANO: '/motoristas/me/plano',
 
   // Carrinhos de motoristas próximos na Home (decorativo — ver
   // backend/src/passageiros/passenger-profile.controller.ts, reaproveita
@@ -119,6 +134,11 @@ export const Endpoints = {
   // backend/src/motoristas/driver-documents.controller.ts GET/POST
   // /motoristas/documentos/minhas*) — tudo dinâmico por tenant, nada fixo.
   VEICULO_ME: '/veiculos/me',
+  // TELA-40 — fotos do veículo do motorista logado.
+  VEICULO_FOTOS_POSICOES: '/veiculos/fotos/posicoes',
+  VEICULO_ME_FOTOS: '/veiculos/me/fotos',
+  VEICULO_ME_FOTO: (fotoId: string) => `/veiculos/me/fotos/${fotoId}`,
+  VEICULO_ME_FOTO_TIPO: (tipo: string) => `/veiculos/me/fotos/${encodeURIComponent(tipo)}`,
   MOTORISTA_ME_SERVICOS: '/motoristas/me/servicos-personalizados',
   MOTORISTA_ME_ATIVIDADES: '/motoristas/me/atividades',
   MOTORISTA_ME_PROFILE: '/motoristas/me/profile',
@@ -156,6 +176,10 @@ export const Endpoints = {
   // backend/src/corridas/corridas.controller.ts.
   CORRIDAS: '/corridas',
   CORRIDA_ESTIMAR: '/corridas/estimar',
+  CORRIDA_ESTIMAR_LOTE: '/corridas/estimar/lote',
+  // RN-078 — agendamentos do próprio passageiro (corridas-agendadas.controller.ts).
+  CORRIDAS_AGENDADAS_MINHAS: '/corridas/agendadas/minhas',
+  CORRIDA_AGENDADA_MINHA: (id: string) => `/corridas/agendadas/minhas/${id}`,
   SERVICE_CATEGORIES: '/service-categories',
   PASSENGER_AVAILABLE_SERVICES: '/passengers/me/available-services',
   PASSENGER_FAVORITE_PLACES: '/passengers/me/favorite-places',
@@ -191,6 +215,7 @@ export const Endpoints = {
   // os MESMOS filtros de CORRIDA_MINHAS (ver history.service.ts).
   CORRIDA_MINHAS_RESUMO: '/corridas/minhas/resumo-periodo',
   CORRIDA_MINHAS_GANHOS: '/corridas/minhas/ganhos',
+  CORRIDA_MINHAS_DESEMPENHO: '/corridas/minhas/desempenho', // RN-074
   CORRIDA_DETALHE: (id: string) => `/corridas/${id}`,
   CORRIDA_MOTORISTA: (id: string) => `/corridas/${id}/motorista`,
   // P0-18 — última posição do motorista (o resto chega por WS `driver.location`).
@@ -223,6 +248,13 @@ export const Endpoints = {
   // listagem, nunca apaga o registro real — ver corridas.service.ts).
   CORRIDA_OCULTAR_HISTORICO: (id: string) => `/corridas/${id}/ocultar-historico`,
   CORRIDA_AVALIAR: (id: string) => `/corridas/${id}/avaliar`,
+  // P1-08 / RN-069 — recibo detalhado gerado pelo servidor (+ reenvio por e-mail).
+  CORRIDA_RECIBO: (id: string) => `/corridas/${id}/recibo`,
+  CORRIDA_RECIBO_EMAIL: (id: string) => `/corridas/${id}/recibo/email`,
+  // P1-09 / RN-068 — contestação de valor (GET = a da corrida ou null; POST = abrir).
+  CONTESTACAO_CORRIDA: (corridaId: string) => `/contestacoes/corrida/${corridaId}`,
+  // RN-067 / TELA-36 — gorjeta ao motorista.
+  GORJETA_CORRIDA: (corridaId: string) => `/gorjetas/corrida/${corridaId}`,
   // Missão Enterprise Gold Final (achado M) — Regra Operacional
   // `exigirConfirmacaoPassageiro`: sem isto, `iniciar()` (Estado 04) fica
   // bloqueado pra sempre (ver corridas.service.ts).
@@ -287,6 +319,9 @@ export const Endpoints = {
   // (mobile/src/modules/shared/faq) — backend tem um controller espelhado
   // por perfil (help-articles-driver.controller.ts /
   // help-articles-passenger.controller.ts), por isso o `base` aqui.
+  // COMP-F8-01 — chat com o suporte (Central de Ajuda).
+  SUPPORT_CHAT: (base: ActorBase) => `/${base}/me/support-chat`,
+  SUPPORT_CHAT_MESSAGES: (base: ActorBase) => `/${base}/me/support-chat/messages`,
   HELP_CATEGORIES: (base: ActorBase) => `/${base}/me/help/categories`,
   HELP_ARTICLES: (base: ActorBase) => `/${base}/me/help/articles`,
   HELP_ARTICLES_POPULAR: (base: ActorBase) => `/${base}/me/help/articles/popular`,
@@ -367,6 +402,8 @@ export const Endpoints = {
 
   // Avaliações (backend real — ver backend/src/ratings/ratings.controller.ts)
   RATINGS: '/ratings',
+  // RN-076 / D7 — corridas ainda avaliáveis que o próprio usuário não avaliou.
+  RATINGS_PENDENTES: '/ratings/pendentes',
 
   // Profile
   PROFILE: '/users/me',

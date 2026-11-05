@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, Repository } from 'typeorm';
 import { DispatchSettings } from './entities/dispatch-settings.entity';
@@ -7,7 +7,7 @@ import { DispatchModel } from './entities/dispatch-model.entity';
 import { UpdateMetodosDto, UpdateRaioDto, UpdateExcecoesDto, UpdateGeraisDto, UpsertCategoryRuleDto, CreateModelDto, UpdateModelDto, METODOS_VALIDOS } from './dto/dispatch.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { ADMIN_ROLES, MASTER_ROLES, Role } from '../roles/roles.enum';
-import { Motorista, MotoristaSatus } from '../motoristas/entities/motorista.entity';
+import { Motorista, MotoristaOnlineStatus, MotoristaSatus } from '../motoristas/entities/motorista.entity';
 import { DriverServiceOption } from '../motoristas/entities/driver-service-option.entity';
 import { DriverDocument, DriverDocumentStatus } from '../motoristas/entities/driver-document.entity';
 import { DriverDocumentType } from '../motoristas/entities/driver-document-type.entity';
@@ -17,6 +17,8 @@ import { motoristaAtendeElegibilidade, servicoBloqueiaDespachoIncompativel } fro
 import { TrackingService } from '../tracking/tracking.service';
 import { haversineKm } from '../common/utils/haversine.util';
 import { MetricsService } from '../observability/metrics.service';
+import { BUSCA_PROXIMIDADE, BuscaProximidade } from './busca-proximidade';
+import { DiariaElegibilidadeService } from '../billing-plans/diaria-elegibilidade.service';
 
 export interface RequestingUser {
   sub?: string;
@@ -35,6 +37,9 @@ const DEFAULT_METODOS = {
   favorito: { ativo: false, tempoPrioridadeSeg: 30, aposTempoEsgotado: 'OFERTA_ABERTA' },
   especifico: { permiteFranquia: true, permiteMatriz: true },
 };
+
+// Mesmo corte de "online por ping" de TrackingService.getDriverPositions.
+const ONLINE_POR_PING_MS = 5 * 60 * 1000;
 
 const DEFAULT_RAIO = {
   raioInicialKm: 3, raioMaximoKm: 10, incrementoKm: 1, tempoEntreExpansoesSeg: 10,
@@ -119,6 +124,20 @@ export function matchDriverServices(driverServiceOptionIds: Set<string>, request
   return requestedServiceOptionIds.every((id) => driverServiceOptionIds.has(id));
 }
 
+// COMP-F4-01 — o filtro de elegibilidade só olhava o ping recente
+// (TrackingService): um motorista que tocou "Ficar offline" continuava sendo
+// convocado por até 5 min (o ping antigo ainda contava como "online"). O
+// estado online vem do servidor (motoristas.online_status, gravado por
+// MotoristasService.setOnlineStatus e zerado por forcarOffline — P0-16):
+//   • OFFLINE explícito nunca recebe oferta, nem com exigeOnline=false;
+//   • exigeOnline=true (padrão) exige ONLINE de fato (null = nunca ficou
+//     online, mesmo tratamento que o app dá em getMe/getAccountStatus);
+//   • exigeOnline=false aceita quem não está OFFLINE.
+export function disponivelPeloStatusOnline(status: MotoristaOnlineStatus | null | undefined, exigeOnline: boolean): boolean {
+  if (status === MotoristaOnlineStatus.OFFLINE) return false;
+  return exigeOnline ? status === MotoristaOnlineStatus.ONLINE : true;
+}
+
 export interface DispatchResolveParams {
   tenantId: string;
   origemLat?: number | null;
@@ -132,7 +151,7 @@ export interface DispatchResolveParams {
   ocupados?: Set<string>;
   /** Gate Enterprise: motoristas que já RECUSARAM esta corrida explicitamente
    * (ver CorridasService.recusar) — nunca reconvocados numa onda de expansão
-   * seguinte quando `reencaminharRecusadas=false`. Mesmo motivo de `ocupados`
+   * seguinte (RN-053; também quem deixou a oferta vencer). Mesmo motivo de `ocupados`
    * ser injetado pelo chamador em vez de consultado aqui. */
   excluirIds?: Set<string>;
   /** Gate Enterprise (Fila Rotativa — critério MENOS_CORRIDAS_DIA): contagem de
@@ -187,6 +206,8 @@ export class DispatchService {
     private readonly auditLogsService: AuditLogsService,
     private readonly trackingService: TrackingService,
     private readonly metricsService: MetricsService,
+    @Optional() @Inject(BUSCA_PROXIMIDADE) private readonly buscaProximidade?: BuscaProximidade,
+    @Optional() private readonly diariaElegibilidade?: DiariaElegibilidadeService,
   ) {}
 
   // ─── Cascata efetiva (Gate Enterprise — Critério 2/3) ──────────────────
@@ -310,6 +331,51 @@ export class DispatchService {
         return ordenados.length ? [ordenados[0].motorista.id] : [];
       }
     }
+  }
+
+  // ─── F2-07 — motorista mais próximo por categoria (ETA de chegada) ──────
+  // Para a lista de categorias do app: a distância (km) do motorista ONLINE
+  // mais próximo de cada categoria (veículo ATIVO da categoria, motorista
+  // ATIVO, não ocupado, ping recente), dentro do raio máximo efetivo da
+  // categoria. É uma prévia — o despacho real (resolve) aplica todas as
+  // exceções na hora do pedido. Sem motorista no raio → null (o app mostra
+  // "sem motoristas por perto", nunca um tempo inventado). Sem o provider de
+  // proximidade (testes unitários do motor) devolve tudo null.
+  async motoristaMaisProximoPorCategoria(params: {
+    tenantId: string; origemLat: number; origemLng: number; categoriaIds: string[]; ocupados: Set<string>;
+  }): Promise<Map<string, number | null>> {
+    const resultado = new Map<string, number | null>(params.categoriaIds.map((id) => [id, null]));
+    if (!this.buscaProximidade || params.categoriaIds.length === 0) return resultado;
+
+    const veiculos = await this.veiculoRepo.find({
+      where: { tenantId: params.tenantId, status: VeiculoStatus.ATIVO, serviceCategoryId: In(params.categoriaIds) },
+    });
+    const motoristaIds = [...new Set(veiculos.map((v) => v.motoristaId))].filter((id) => !params.ocupados.has(id));
+    if (motoristaIds.length === 0) return resultado;
+    const motoristas = await this.motoristaRepo.find({
+      where: { id: In(motoristaIds), tenantId: params.tenantId, status: In(STATUS_APTOS) },
+    });
+    const aptos = new Set(motoristas.filter((m) => disponivelPeloStatusOnline(m.onlineStatus, true)).map((m) => m.id));
+    if (aptos.size === 0) return resultado;
+
+    const raios = new Map<string, number>(await Promise.all(params.categoriaIds.map(async (id) =>
+      [id, (await this.resolveEffectiveDispatchConfig(params.tenantId, id)).raioMaximoKm] as [string, number])));
+    const distancias = await this.buscaProximidade.distanciasNoRaio({
+      tenantId: params.tenantId, lat: params.origemLat, lng: params.origemLng,
+      raioKm: Math.max(...raios.values()), motoristaIds: [...aptos], desde: new Date(Date.now() - ONLINE_POR_PING_MS),
+    }).catch((err: Error) => {
+      this.logger.warn(`Prévia de proximidade por categoria falhou (${this.buscaProximidade?.nome}): ${err.message}`);
+      return new Map<string, number>();
+    });
+
+    for (const v of veiculos) {
+      if (!v.serviceCategoryId || !aptos.has(v.motoristaId)) continue;
+      const km = distancias.get(v.motoristaId);
+      if (km == null || km > (raios.get(v.serviceCategoryId) ?? 0)) continue;
+      const atual = resultado.get(v.serviceCategoryId);
+      if (atual == null || km < atual) resultado.set(v.serviceCategoryId, km);
+    }
+    return resultado;
   }
 
   // ─── Matching real (Gate Enterprise) ────────────────────────────────────
@@ -462,8 +528,17 @@ export class DispatchService {
       }
     }
 
-    const elegiveis = (excecoes.permiteMultiplasCorridasSimultaneas ? candidatosRepo : candidatosRepo.filter((m) => !ocupados.has(m.id)))
+    // DIA-02 — modalidade por diária (DAILY_FEE/HYBRID) sem a diária de hoje
+    // paga (fuso do tenant) nunca recebe oferta, mesmo online: o servidor não
+    // confia no bloqueio do app.
+    const semDiariaPaga = this.diariaElegibilidade && candidatosIds.length > 0
+      ? await this.diariaElegibilidade.semDiariaPagaHoje(params.tenantId, candidatosIds)
+      : new Set<string>();
+
+    const preElegiveis = (excecoes.permiteMultiplasCorridasSimultaneas ? candidatosRepo : candidatosRepo.filter((m) => !ocupados.has(m.id)))
+      .filter((m) => disponivelPeloStatusOnline(m.onlineStatus, exigeOnline))
       .filter((m) => !excluidos.has(m.id))
+      .filter((m) => !semDiariaPaga.has(m.id))
       .filter((m) => !exigeCnhValida || !m.cnhExpiry || new Date(m.cnhExpiry) >= agora)
       .filter((m) => !exigeVeiculoAprovado || veiculoAtivoPorMotorista.has(m.id))
       .filter((m) => !comDocumentoVencido.has(m.id))
@@ -472,14 +547,32 @@ export class DispatchService {
       .filter((m) => matchDriverServices(servicosPorMotorista.get(m.id) ?? new Set(), params.serviceOptionIds))
       .filter((m) => servicosSolicitados.every((s) =>
         motoristaAtendeElegibilidade(s, m, veiculoPorMotorista.get(m.id) ?? null, comDocumentoVencido.has(m.id), agora),
-      ))
+      ));
+
+    // D9 — o raio é decidido no Postgres (ST_DWithin/earth_box + GIST, ver
+    // busca-proximidade.ts) para quem tem posição recente; sem o provider
+    // (testes unitários do motor) cai no haversine em memória de antes.
+    const origemConhecida = params.origemLat != null && params.origemLng != null;
+    const comPosicao = preElegiveis.filter((m) => posicaoPorMotorista.has(m.id)).map((m) => m.id);
+    // Falha da consulta (extensão removida, índice em manutenção) nunca derruba
+    // o despacho: cai no haversine em memória, com aviso no log.
+    const distanciasDb = this.buscaProximidade && origemConhecida && comPosicao.length > 0
+      ? await this.buscaProximidade.distanciasNoRaio({
+        tenantId: params.tenantId, lat: Number(params.origemLat), lng: Number(params.origemLng),
+        raioKm: raioAtual, motoristaIds: comPosicao, desde: new Date(Date.now() - ONLINE_POR_PING_MS),
+      }).catch((err: Error) => {
+        this.logger.warn(`Busca de proximidade no banco falhou (${this.buscaProximidade?.nome}) — usando haversine: ${err.message}`);
+        return null;
+      })
+      : null;
+    const elegiveis = preElegiveis
       .map((m) => {
         const pos = posicaoPorMotorista.get(m.id);
-        const distanciaKm = pos
-          ? (params.origemLat != null && params.origemLng != null
-            ? haversineKm(Number(params.origemLat), Number(params.origemLng), Number(pos.lat), Number(pos.lng))
-            : 0)
-          : null;
+        let distanciaKm: number | null;
+        if (!pos) distanciaKm = null;
+        else if (!origemConhecida) distanciaKm = 0;
+        else if (distanciasDb) distanciaKm = distanciasDb.has(m.id) ? distanciasDb.get(m.id)! : Number.POSITIVE_INFINITY;
+        else distanciaKm = haversineKm(Number(params.origemLat), Number(params.origemLng), Number(pos.lat), Number(pos.lng));
         return { motorista: m, distanciaKm };
       })
       .filter((c) => c.distanciaKm === null || c.distanciaKm <= raioAtual);

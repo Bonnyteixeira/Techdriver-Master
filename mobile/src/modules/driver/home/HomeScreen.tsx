@@ -15,6 +15,7 @@ import { homeIntelligenceService, GeofenceOverlay, GasStation, StatusOperacional
 import { useDriverStore } from '../store/driver.store';
 import { motoristaService } from '../services/motorista.service';
 import { driverService } from '../services/driver.service';
+import { classificarErroFicarOnline } from './onlineToggleErro';
 import { historyService } from '@modules/driver/services/history.service';
 import { walletService } from '@modules/driver/services/wallet.service';
 import { useDriverLocationTracking } from '../rides/useDriverLocationTracking';
@@ -600,12 +601,22 @@ export default function HomeScreen() {
       await driverService.setOnlineStatus(driverProfile.id, next ? 'ONLINE' : 'OFFLINE');
       setIsOnline(next);
     } catch (err: any) {
-      if (err?.response?.status === 403) {
+      const erro = classificarErroFicarOnline(err);
+      if (erro.tipo === 'DIARIA_PENDENTE') {
+        // DIA-02 — o servidor recusa sem a diária de hoje paga; a conta segue
+        // ativa. O CTA leva à Carteira, onde fica a cobrança Pix da diária
+        // (gerada pelo DIA-01).
+        setIsOnline(false);
+        Alert.alert('Diária pendente', erro.mensagem, [
+          { text: 'Agora não', style: 'cancel' },
+          { text: 'Pagar diária via Pix', onPress: () => navigation.navigate(Routes.DRIVER_PLAN_AND_PAYMENTS as never) },
+        ]);
+      } else if (erro.tipo === 'CONTA_INATIVA') {
         setIsOnline(false);
         setDriverOperational(false);
         navigation.reset({ index: 0, routes: [{ name: Routes.DRIVER_ACCOUNT_STATUS }] });
       } else {
-        Alert.alert('Não foi possível mudar seu status', err?.response?.data?.message ?? 'Verifique sua conexão e tente novamente.');
+        Alert.alert('Não foi possível mudar seu status', erro.mensagem);
       }
     } finally {
       setToggling(false);

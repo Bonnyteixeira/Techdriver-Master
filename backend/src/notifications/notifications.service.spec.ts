@@ -26,8 +26,8 @@ const mockRepo = {
   count: jest.fn(),
   createQueryBuilder: jest.fn(),
 };
-const mockMotoristaRepo = { update: jest.fn() };
-const mockPassageiroRepo = { update: jest.fn() };
+const mockMotoristaRepo = { update: jest.fn(), findOne: jest.fn() };
+const mockPassageiroRepo = { update: jest.fn(), findOne: jest.fn() };
 const mockFcm = { sendToToken: jest.fn(), sendToMultiple: jest.fn() };
 const mockEventsGateway = { notifyUser: jest.fn() };
 
@@ -165,6 +165,39 @@ describe('NotificationsService', () => {
       mockPassageiroRepo.update.mockResolvedValue({ affected: 0 });
 
       await expect(service.registerPushToken('user-1', 'device-token-abc')).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  // RN-070 (PUSH-05/06/07): antes só existia o registro in-app.
+  describe('notifyWithPush', () => {
+    beforeEach(() => {
+      const entity = { id: 'n9', userId: 'user-1', tenantId: 't1' };
+      mockRepo.create.mockReturnValue(entity);
+      mockRepo.save.mockResolvedValue(entity);
+    });
+
+    it('grava uma notificação PUSH com referência e entrega no fcmToken do motorista', async () => {
+      mockMotoristaRepo.findOne.mockResolvedValue({ id: 'm1', fcmToken: 'tok-mot' });
+      await service.notifyWithPush('user-1', 't1', 'Cadastro aprovado!', 'Parabéns', 'm1', 'motorista_status');
+      expect(mockRepo.create).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1', channel: NotificationChannel.PUSH, referenceId: 'm1', referenceType: 'motorista_status' }));
+      expect(mockRepo.save).toHaveBeenCalledTimes(1);
+      expect(mockFcm.sendToToken).toHaveBeenCalledWith('t1', 'tok-mot', 'Cadastro aprovado!', 'Parabéns',
+        { notificationId: 'n9', type: 'motorista_status', referenceId: 'm1' }, undefined, { channelId: 'media_prioridade' });
+    });
+
+    it('cai para o fcmToken do passageiro quando o userId não é motorista', async () => {
+      mockMotoristaRepo.findOne.mockResolvedValue(null);
+      mockPassageiroRepo.findOne.mockResolvedValue({ id: 'p1', fcmToken: 'tok-pas' });
+      await service.notifyWithPush('user-1', 't1', 'T', 'B');
+      expect(mockFcm.sendToToken).toHaveBeenCalledWith('t1', 'tok-pas', 'T', 'B', { notificationId: 'n9' }, undefined, expect.anything());
+    });
+
+    it('sem token: mantém o registro in-app e não chama o FCM', async () => {
+      mockMotoristaRepo.findOne.mockResolvedValue({ id: 'm1', fcmToken: null });
+      mockPassageiroRepo.findOne.mockResolvedValue(null);
+      await service.notifyWithPush('user-1', 't1', 'T', 'B');
+      expect(mockRepo.save).toHaveBeenCalledTimes(1);
+      expect(mockFcm.sendToToken).not.toHaveBeenCalled();
     });
   });
 });

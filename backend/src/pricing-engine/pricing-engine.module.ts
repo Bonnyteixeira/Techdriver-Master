@@ -4,6 +4,7 @@ import { CustomService } from '../custom-services/entities/custom-service.entity
 import { Tenant } from '../tenants/entities/tenant.entity';
 import { PricingRulesModule } from '../pricing-rules/pricing-rules.module';
 import { DynamicFaresModule } from '../dynamic-fares/dynamic-fares.module';
+import { GeofencesModule } from '../geofences/geofences.module';
 import { CategoryPricingEngine } from './category-pricing.engine';
 
 // Motor único de tarifa (CAT-04). Reúne as três fontes — PricingRule,
@@ -15,6 +16,8 @@ import { CategoryPricingEngine } from './category-pricing.engine';
     TypeOrmModule.forFeature([CustomService, Tenant]),
     PricingRulesModule,
     DynamicFaresModule,
+    // RN-044 — multiplicador de tarifa da cerca da origem.
+    GeofencesModule,
   ],
   providers: [CategoryPricingEngine],
   exports: [CategoryPricingEngine],

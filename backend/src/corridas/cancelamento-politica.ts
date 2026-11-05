@@ -9,6 +9,12 @@ import { CancelamentoMotivo, CorridaStatus } from './entities/corrida.entity';
 
 const ADMIN_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER];
 
+// Estados em que ainda não há motorista designado (AGUARDANDO_PAGAMENTO veio
+// da Etapa 2: cartão recusado / Pix pendente antes do despacho).
+export const STATUS_SEM_MOTORISTA = [
+  CorridaStatus.SOLICITADA, CorridaStatus.AGUARDANDO_PAGAMENTO, CorridaStatus.BUSCANDO_MOTORISTA,
+];
+
 // RN-056 — motivo validado por papel. Antes o motivo vinha do cliente sem
 // checagem (`ctl:72-75`): um passageiro mandava MOTORISTA_CANCELOU e escapava
 // da taxa; um motorista mandava PASSAGEIRO_AUSENTE em qualquer status.
@@ -30,7 +36,7 @@ export function motivosPermitidos(role: Role, status?: CorridaStatus): Cancelame
   // O app do passageiro cancela a corrida ainda sem motorista quando o Pix
   // expira na tela (ConfirmPaymentScreen) — sem motorista não há taxa, então
   // o motivo não abre brecha.
-  if (role === Role.PASSENGER && status && [CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA].includes(status)) {
+  if (role === Role.PASSENGER && status && STATUS_SEM_MOTORISTA.includes(status)) {
     return [...base, CancelamentoMotivo.TEMPO_ESGOTADO];
   }
   return base;
@@ -68,7 +74,7 @@ export function calcularTaxaCancelamento(p: {
 }): TaxaCancelamento {
   const valor = arred(Math.max(0, Number(p.cancellationFee) || 0));
   const gratis = (motivo: string, gratisAte: string | null = null): TaxaCancelamento => ({ cobravel: false, valor: 0, gratisAte, motivo });
-  if ([CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA].includes(p.status)) return gratis('Ainda sem motorista designado');
+  if (STATUS_SEM_MOTORISTA.includes(p.status)) return gratis('Ainda sem motorista designado');
   if (!STATUS_REDESPACHO.includes(p.status)) return gratis('Corrida não pode ser cancelada no status atual');
   if (valor <= 0) return gratis('Categoria sem taxa de cancelamento');
   if (p.status === CorridaStatus.MOTORISTA_CHEGOU) return { cobravel: true, valor, gratisAte: null, motivo: 'Motorista já está no local de embarque' };

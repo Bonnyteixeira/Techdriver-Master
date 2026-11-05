@@ -1,9 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { randomUUID, createHash } from 'crypto';
+import { createHash } from 'crypto';
 import {
   IPaymentProvider, PaymentProviderCredentials, CreateChargeParams, ChargeResult, WebhookResult,
+  CapacidadesGateway, StatusGateway, EstornoOpcoes, SituacaoGateway, GatewayConfiguracaoError,
 } from '../interfaces/payment-provider.interface';
 import { constantTimeEqual } from '../../common/utils/constant-time-equal.util';
+import { erroDaResposta, exigirCredencialOuDryRun, fetchGateway } from '../utils/gateway-http.util';
 
 // Adapter real do PagBank (rebranding da PagSeguro — mesma Orders API v4).
 // Autenticação simples: Bearer token (a mesma chave usada pra tudo, inclusive
@@ -14,6 +16,16 @@ export class PagBankAdapter implements IPaymentProvider {
   readonly code = 'PAGBANK';
   private readonly logger = new Logger(PagBankAdapter.name);
 
+  // GAP-05 — cartão (encriptação com chave pública) e pré-autorização ainda
+  // não implementados. Webhook assinado (SHA-256 sobre token+corpo cru).
+  // Idempotência só no cancelamento, com chave determinística (CAP-06).
+  capacidades(): CapacidadesGateway {
+    return {
+      pix: true, boleto: true, tokenizacaoCliente: false, cartaoSalvo: false, preAutorizacao: false,
+      capturaParcial: false, estornoParcial: false, webhookAssinado: true, idempotencia: true, expiracaoPixMinutos: true,
+    };
+  }
+
   private baseUrl(credentials: PaymentProviderCredentials): string {
     return credentials.ambiente === 'Produção' ? 'https://api.pagseguro.com' : 'https://sandbox.api.pagseguro.com';
   }
@@ -21,19 +33,22 @@ export class PagBankAdapter implements IPaymentProvider {
   private async request<T>(credentials: PaymentProviderCredentials, method: string, path: string, body?: unknown, extraHeaders?: Record<string, string>): Promise<T> {
     const token = credentials.secretKey?.trim();
     if (!token) {
-      this.logger.warn(`[DRY-RUN] PagBank sem token configurado — ${method} ${path}`);
-      return { id: `dry_${Date.now()}`, status: 'WAITING' } as unknown as T;
+      exigirCredencialOuDryRun(this.logger, 'PagBank', `${method} ${path}`);
+      return { id: `dry_${Date.now()}`, status: 'WAITING', dryRun: true } as unknown as T;
     }
-    const res = await fetch(`${this.baseUrl(credentials)}${path}`, {
+    const res = await fetchGateway('PagBank', `${this.baseUrl(credentials)}${path}`, {
       method,
       headers: { 'Content-Type': 'application/json', accept: 'application/json', Authorization: `Bearer ${token}`, ...extraHeaders },
       body: body ? JSON.stringify(body) : undefined,
     });
-    if (!res.ok) {
-      const err = await res.text();
-      throw new Error(`PagBank ${method} ${path} → ${res.status}: ${err}`);
-    }
+    if (!res.ok) throw await erroDaResposta('PagBank', method, path, res);
     return res.json() as Promise<T>;
+  }
+
+  // CAP-14 — validade do QR em minutos quando informada; senão, fim do dia.
+  private expiracaoPix(params: CreateChargeParams): string {
+    if (params.expiraEmMinutos) return new Date(Date.now() + params.expiraEmMinutos * 60_000).toISOString();
+    return `${params.dueDate}T23:59:59-03:00`;
   }
 
   private customerPayload(params: CreateChargeParams) {
@@ -50,28 +65,28 @@ export class PagBankAdapter implements IPaymentProvider {
       reference_id: params.externalReference,
       customer: this.customerPayload(params),
       items: [{ name: params.description ?? 'Corrida TechDriver', quantity: 1, unit_amount: Math.round(params.value * 100) }],
-      qr_codes: [{ amount: { value: Math.round(params.value * 100) }, expiration_date: `${params.dueDate}T23:59:59-03:00` }],
+      qr_codes: [{ amount: { value: Math.round(params.value * 100) }, expiration_date: this.expiracaoPix(params) }],
     });
 
     const qrCode = order.qr_codes?.[0];
     const imagemLink = qrCode?.links?.find((l: any) => l.rel === 'QRCODE.PNG')?.href;
+    const dry = order.dryRun === true;
     return {
       externalId: order.id,
       status: 'WAITING',
-      pixQrCode: imagemLink ?? 'dry_run_qr_base64',
-      pixPayload: qrCode?.text ?? `00020126360014br.gov.bcb.pix0114dry_${order.id}`,
+      pixQrCode: imagemLink ?? (dry ? 'dry_run_qr_base64' : undefined),
+      pixPayload: qrCode?.text ?? (dry ? `00020126360014br.gov.bcb.pix0114dry_${order.id}` : undefined),
     };
   }
 
-  // Cartão via Orders API exige encriptação client-side com a chave pública
-  // do PagBank (card encryption/3DS) — não coletado por este painel
-  // administrativo, mesma limitação honesta já usada nos outros adapters.
+  // GAP-05 — cartão via Orders API exige encriptação client-side com a chave
+  // pública do PagBank (card encryption/3DS).
   async createCreditCard(): Promise<ChargeResult> {
-    throw new Error('PagBank: cobrança de cartão requer encriptação client-side com a chave pública do PagBank, não coletada por este painel administrativo.');
+    throw new GatewayConfiguracaoError('PagBank: cobrança de cartão requer encriptação client-side com a chave pública do PagBank — GAP-05.');
   }
 
   async createDebitCard(): Promise<ChargeResult> {
-    throw new Error('PagBank: cobrança de cartão requer encriptação client-side com a chave pública do PagBank, não coletada por este painel administrativo.');
+    throw new GatewayConfiguracaoError('PagBank: cobrança de cartão requer encriptação client-side com a chave pública do PagBank — GAP-05.');
   }
 
   // O boleto do PagBank exige endereço completo do pagador (compliance de
@@ -108,11 +123,12 @@ export class PagBankAdapter implements IPaymentProvider {
     const charge = order.charges?.[0];
     const boleto = charge?.payment_method?.boleto;
     const linkPdf = charge?.links?.find((l: any) => l.media === 'application/pdf')?.href;
+    const dry = order.dryRun === true;
     return {
       externalId: charge?.id ?? order.id,
       status: charge?.status ?? 'WAITING',
-      boletoUrl: linkPdf ?? `https://boleto.pagseguro.com.br/dry-run/${order.id}.pdf`,
-      boletoLinhaDigitavel: boleto?.formatted_barcode ?? '00000.00000 00000.000000 00000.000000 0 00000000000000',
+      boletoUrl: linkPdf ?? (dry ? `https://boleto.pagseguro.com.br/dry-run/${order.id}.pdf` : undefined),
+      boletoLinhaDigitavel: boleto?.formatted_barcode ?? (dry ? '00000.00000 00000.000000 00000.000000 0 00000000000000' : undefined),
     };
   }
 
@@ -125,13 +141,24 @@ export class PagBankAdapter implements IPaymentProvider {
     throw new Error('PagBank: assinatura recorrente exige um plano pré-cadastrado na API de Assinaturas (produto separado da Orders API), não modelado neste sistema ainda.');
   }
 
-  async getStatus(credentials: PaymentProviderCredentials, externalId: string) {
+  private static readonly SITUACAO: Record<string, SituacaoGateway> = {
+    PAID: 'APROVADO', AUTHORIZED: 'AUTORIZADO', WAITING: 'PENDENTE', IN_ANALYSIS: 'PENDENTE',
+    DECLINED: 'RECUSADO', CANCELED: 'CANCELADO', REFUNDED: 'ESTORNADO',
+  };
+
+  async getStatus(credentials: PaymentProviderCredentials, externalId: string): Promise<StatusGateway> {
     const charge = await this.request<any>(credentials, 'GET', `/charges/${externalId}`);
-    return { status: charge.status, value: Number(charge.amount?.value ?? 0) / 100 };
+    return { status: charge.status, value: Number(charge.amount?.value ?? 0) / 100, situacao: PagBankAdapter.SITUACAO[charge.status] };
   }
 
-  async refund(credentials: PaymentProviderCredentials, externalId: string) {
-    const result = await this.request<{ status?: string }>(credentials, 'POST', `/charges/${externalId}/cancel`, undefined, { 'x-idempotency-key': randomUUID() });
+  // CAP-06 — antes `x-idempotency-key: randomUUID()` a cada chamada anulava a
+  // idempotência (retry = novo cancelamento). Agora a chave é determinística
+  // (a do chamador, ou derivada da cobrança): o mesmo estorno nunca duplica.
+  // GAP-05 — sem devolução parcial: valor parcial é recusado.
+  async refund(credentials: PaymentProviderCredentials, externalId: string, opcoes?: EstornoOpcoes) {
+    if (opcoes?.valor != null) throw new GatewayConfiguracaoError('PagBank: devolução parcial não implementada (GAP-05).');
+    const chave = opcoes?.idempotencyKey ?? `estorno:${externalId}`;
+    const result = await this.request<{ status?: string }>(credentials, 'POST', `/charges/${externalId}/cancel`, undefined, { 'x-idempotency-key': chave });
     return { status: result?.status ?? 'CANCELED' };
   }
 
@@ -168,6 +195,7 @@ export class PagBankAdapter implements IPaymentProvider {
     };
     const status = statusMap[charge.status];
     if (!status) return null;
-    return { externalId: charge.id, externalReference: charge.reference_id, status };
+    // Sem id de evento documentado: cobrança + status identifica a notificação (RN-051).
+    return { externalId: charge.id, externalReference: charge.reference_id, status, eventId: `${charge.id}:${charge.status}` };
   }
 }

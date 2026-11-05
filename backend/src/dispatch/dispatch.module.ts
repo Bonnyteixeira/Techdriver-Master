@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
+import { BUSCA_PROXIMIDADE, BuscaProximidadeSelecionada } from './busca-proximidade';
 import { DispatchService } from './dispatch.service';
 import { DispatchController } from './dispatch.controller';
 import { DispatchSettings } from './entities/dispatch-settings.entity';
@@ -13,6 +15,7 @@ import { DriverDocumentType } from '../motoristas/entities/driver-document-type.
 import { Veiculo } from '../veiculos/entities/veiculo.entity';
 import { CustomService } from '../custom-services/entities/custom-service.entity';
 import { TrackingModule } from '../tracking/tracking.module';
+import { DiariaElegibilidadeService } from '../billing-plans/diaria-elegibilidade.service';
 
 @Module({
   imports: [
@@ -21,7 +24,17 @@ import { TrackingModule } from '../tracking/tracking.module';
     TrackingModule,
   ],
   controllers: [DispatchController],
-  providers: [DispatchService],
+  providers: [
+    DispatchService,
+    // DIA-02 — diária paga como requisito de elegibilidade.
+    DiariaElegibilidadeService,
+    // D9 — filtro de proximidade no Postgres (PostGIS ou fallback cube+earthdistance, B-06).
+    {
+      provide: BUSCA_PROXIMIDADE,
+      inject: [DataSource],
+      useFactory: (ds: DataSource) => new BuscaProximidadeSelecionada(ds, process.env.DESPACHO_BUSCA_PROXIMIDADE),
+    },
+  ],
   exports: [DispatchService],
 })
 export class DispatchModule {}

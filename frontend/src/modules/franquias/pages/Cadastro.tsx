@@ -49,12 +49,14 @@ interface GatewayDraft {
 // regra independente — o wizard só configura a prioridade 1 de um conjunto
 // inicial de combos comuns; prioridades 2-4 (failover) e outros contextos
 // ficam pra tela completa de Roteamento Financeiro depois da franquia criada.
+// MEN-09 / D3 — boleto só na mensalidade do motorista, nunca na corrida
+// (o servidor recusa CORRIDA/BOLETO, CAP-13).
 const OPERACOES_FINANCEIRAS: { key: string; contexto: ContextoNegocio; metodoPagamento: MetodoPagamento; label: string }[] = [
   { key: "corrida-pix", contexto: "CORRIDA", metodoPagamento: "PIX", label: "Corrida — PIX" },
-  { key: "corrida-boleto", contexto: "CORRIDA", metodoPagamento: "BOLETO", label: "Corrida — Boleto" },
   { key: "corrida-cartao", contexto: "CORRIDA", metodoPagamento: "CARTAO_CREDITO", label: "Corrida — Cartão de Crédito" },
   { key: "royalty-boleto", contexto: "ROYALTY", metodoPagamento: "BOLETO", label: "Royalty — Boleto" },
   { key: "mensalidade-pix", contexto: "MENSALIDADE", metodoPagamento: "PIX", label: "Mensalidade — PIX" },
+  { key: "mensalidade-boleto", contexto: "MENSALIDADE", metodoPagamento: "BOLETO", label: "Mensalidade — Boleto" },
   { key: "assinatura-pix", contexto: "ASSINATURA", metodoPagamento: "PIX", label: "Assinatura — PIX" },
 ];
 

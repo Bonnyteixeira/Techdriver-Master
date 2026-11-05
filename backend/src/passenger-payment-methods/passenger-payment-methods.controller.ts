@@ -1,11 +1,10 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, ParseUUIDPipe, UseGuards, Req } from '@nestjs/common';
-import type { Request } from 'express';
+import { Controller, Get, Post, Patch, Delete, Body, Param, ParseUUIDPipe, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { PassengerPaymentMethodsService } from './passenger-payment-methods.service';
 import { CreatePassengerPixKeyDto } from './dto/create-passenger-pix-key.dto';
 import { UpdatePassengerPixKeyDto } from './dto/update-passenger-pix-key.dto';
 import { UpdateCashPreferenceDto } from './dto/update-cash-preference.dto';
-import { TokenizeCardDto } from './dto/tokenize-card.dto';
+import { ConfirmarCartaoDto } from './dto/confirmar-cartao.dto';
 import { UpdateDefaultPaymentMethodDto } from './dto/update-default-payment-method.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -89,10 +88,28 @@ export class PassengerPaymentMethodsController {
     return { success: true, data };
   }
 
+  // CAP-02 — métodos da corrida disponíveis no tenant do JWT, provider de
+  // cartão resolvido pelo roteador e a chave PÚBLICA dele (nunca a secreta).
+  @Get('payment-config')
+  @ApiOperation({ summary: 'Configuração de pagamento da corrida para o app — GET /passengers/me/payment-config' })
+  async paymentConfig(@CurrentUser() user: { sub: string }) {
+    const data = await this.svc.paymentConfig(user.sub);
+    return { success: true, data };
+  }
+
+  // P0-01 / CAP-03 — o cartão é digitado no SDK do gateway no aparelho; o
+  // backend só prepara a intenção (SetupIntent) e confirma o resultado.
+  @Post('cards/setup')
+  @ApiOperation({ summary: 'Preparar o cadastro de cartão no SDK do gateway — POST /passengers/me/cards/setup' })
+  async prepararCadastroCartao(@CurrentUser() user: { sub: string }) {
+    const data = await this.svc.prepararCadastroCartao(user.sub);
+    return { success: true, data };
+  }
+
   @Post('cards')
-  @ApiOperation({ summary: 'Tokenizar e salvar um cartão — POST /passengers/me/cards' })
-  async tokenizeCard(@CurrentUser() user: { sub: string }, @Body() dto: TokenizeCardDto, @Req() req: Request) {
-    const data = await this.svc.tokenizeCard(user.sub, dto, req.ip);
+  @ApiOperation({ summary: 'Confirmar o cartão cadastrado no aparelho (só o id do SetupIntent) — POST /passengers/me/cards' })
+  async confirmarCadastroCartao(@CurrentUser() user: { sub: string }, @Body() dto: ConfirmarCartaoDto) {
+    const data = await this.svc.confirmarCadastroCartao(user.sub, dto);
     return { success: true, data };
   }
 

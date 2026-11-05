@@ -1,12 +1,12 @@
 import {
   Controller, Get, Post, Patch, Body, Param, Query,
-  UseGuards, UseInterceptors, ParseUUIDPipe, ParseIntPipe, ParseEnumPipe, BadRequestException,
+  UseGuards, UseInterceptors, ParseUUIDPipe, ParseIntPipe, ParseEnumPipe, BadRequestException, Headers,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { IsEnum, IsOptional, IsString, IsNumber, IsUUID, IsBoolean, Min, Max, MaxLength } from 'class-validator';
+import { IsEnum, IsOptional, IsString, IsNumber, IsUUID, IsBoolean, Min, Max, MaxLength, IsArray, ArrayMaxSize } from 'class-validator';
 import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
-import { CorridasService, RequestingUser, scopedTenantId, readScopeOrDeny, MinhasFiltros } from './corridas.service';
+import { CorridasService, RequestingUser, readScopeOrDeny, MinhasFiltros } from './corridas.service';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
 import { UpdateCorridaDto } from './dto/update-corrida.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -23,6 +23,20 @@ import { PaymentsService } from '../payments/payments.service';
 import { assertValidTenantIdParam } from '../common/utils/tenant-scope.util';
 import { HeatmapService } from '../heatmap/heatmap.service';
 import { OcultarSegredosEmbarqueInterceptor } from './ocultar-segredos-embarque.interceptor';
+import { RatingsService } from '../ratings/ratings.service';
+import { RatingTarget } from '../ratings/entities/rating.entity';
+import { RATING_TAGS_MAX } from '../ratings/rating-tags';
+import { ReciboCorridaService } from './recibo-corrida.service';
+
+// F3-13 — nova tentativa de pagamento na MESMA corrida (outro cartão ou Pix).
+class NovaTentativaPagamentoDto {
+  @ApiProperty({ enum: [PagamentoMetodo.CARTAO_CREDITO, PagamentoMetodo.CARTAO_DEBITO, PagamentoMetodo.PIX] })
+  @IsEnum(PagamentoMetodo)
+  metodo: PagamentoMetodo;
+
+  @ApiPropertyOptional() @IsOptional() @IsUUID()
+  cartaoId?: string;
+}
 
 class AceitarCorridaDto {
   @ApiProperty() @IsUUID() motoristaId: string;
@@ -84,31 +98,10 @@ class AtualizarStatusDto {
 class AvaliarPassageiroDto {
   @ApiProperty({ minimum: 1, maximum: 5 }) @IsNumber() score: number;
   @ApiPropertyOptional() @IsOptional() @IsString() comentario?: string;
+  // F7-03: validadas contra RATING_TAGS.PASSENGER no RatingsService.
+  @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @ArrayMaxSize(RATING_TAGS_MAX) @IsString({ each: true }) @MaxLength(40, { each: true }) tags?: string[];
 }
 
-class EstimarParadaDto {
-  @ApiProperty() @IsNumber() lat: number;
-  @ApiProperty() @IsNumber() lng: number;
-}
-
-// Tela de Solicitar Corrida (app passageiro) — estimativa ANTES de criar a
-// corrida. Só coordenadas: nenhum campo de identidade do passageiro
-// (tenantId/categoriaId/serviços já bastam pra calcular, sem precisar saber
-// QUEM está pedindo).
-class EstimarCorridaDto {
-  @ApiProperty() @IsUUID() tenantId: string;
-  @ApiProperty() @IsNumber() origemLat: number;
-  @ApiProperty() @IsNumber() origemLng: number;
-  @ApiProperty() @IsNumber() destinoLat: number;
-  @ApiProperty() @IsNumber() destinoLng: number;
-  @ApiPropertyOptional({ type: [EstimarParadaDto] }) @IsOptional() paradas?: EstimarParadaDto[];
-  @ApiPropertyOptional() @IsOptional() @IsUUID() categoriaId?: string;
-  @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsUUID('4', { each: true }) serviceOptionIds?: string[];
-  // Aplica o desconto na pré-visualização (Solicitar Corrida). Código
-  // inválido/expirado aqui nunca bloqueia a estimativa — só cai pro valor
-  // cheio (ver CorridasService.estimarCorrida / cupomMensagem na resposta).
-  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(30) cupomCodigo?: string;
-}
 
 // Gate Mapa de Calor (auditoria ofensiva) — ver comentário em getHeatmap().
 // Isolado nesta função (em vez de ir para tenant-scope.util.ts) para não
@@ -153,6 +146,8 @@ export class CorridasController {
     private readonly corrService: CorridasService,
     private readonly paymentsService: PaymentsService,
     private readonly heatmapService: HeatmapService,
+    private readonly ratingsService: RatingsService,
+    private readonly reciboService: ReciboCorridaService,
   ) {}
 
   @Get()
@@ -397,6 +392,15 @@ export class CorridasController {
     return { success: true, data };
   }
 
+  // RN-074 — Meu desempenho (taxa de aceitação, cancelamento e nota, 30 dias).
+  @Get('minhas/desempenho')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Desempenho do motorista logado nos últimos 30 dias (aceitação, cancelamento, nota)' })
+  async getMeuDesempenho(@CurrentUser('sub') userId: string) {
+    const data = await this.corrService.getDesempenhoComoMotorista(userId);
+    return { success: true, data };
+  }
+
   // Menu do Motorista — Ganhos.
   @Get('minhas/ganhos')
   @Roles(Role.DRIVER)
@@ -436,6 +440,36 @@ export class CorridasController {
     return { success: true, data };
   }
 
+  // TELA-18/19/20 · F3-16 — status real do pagamento da própria corrida
+  // (Pix com QR/copia-e-cola e validade do servidor, recusa com motivo).
+  @Get(':id/pagamento')
+  @Roles(Role.PASSENGER)
+  @ApiOperation({ summary: 'Pagamento da corrida (passageiro dono)' })
+  async pagamento(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.corrService.getPagamentoComoPassageiro(id, user.sub);
+    return { success: true, data };
+  }
+
+  @Post(':id/pagamento/nova-tentativa')
+  @Roles(Role.PASSENGER)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @ApiOperation({ summary: 'Nova tentativa de pagamento na mesma corrida após recusa (F3-13)' })
+  async novaTentativaPagamento(
+    @Param('id', ParseUUIDPipe) id: string, @Body() dto: NovaTentativaPagamentoDto, @CurrentUser() user: RequestingUser & { sub: string },
+  ) {
+    const data = await this.corrService.novaTentativaPagamento(id, user.sub, dto.metodo, dto.cartaoId ?? null);
+    return { success: true, data };
+  }
+
+  @Post(':id/pagamento/pix/reemitir')
+  @Roles(Role.PASSENGER)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @ApiOperation({ summary: 'Gerar novo Pix da corrida depois do vencimento (CAP-11)' })
+  async reemitirPix(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.corrService.reemitirPixComoPassageiro(id, user.sub);
+    return { success: true, data };
+  }
+
   @Get(':id')
   @AllowAnyAuthenticated() // DRIVER/PASSENGER só a própria corrida (branch por role no service); admin travado no tenant
   @ApiOperation({ summary: 'Buscar corrida por ID' })
@@ -465,43 +499,49 @@ export class CorridasController {
     return { success: true, data };
   }
 
-  // Rota de UM segmento fixo — precisa vir antes de qualquer coisa que possa
-  // colidir por engano; POST aqui não conflita com o POST() base (verbos
-  // diferentes de path), mas mantém o mesmo cuidado documentado no resto do
-  // projeto.
-  @Post('estimar')
-  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.PASSENGER)
-  @Throttle({ default: { limit: 60, ttl: 60000 } })
-  @ApiOperation({ summary: 'Estimar distância/tempo/valor ANTES de solicitar (BR-RIDE-024 — recalculado a cada mudança de categoria/serviços)' })
-  async estimar(@Body() dto: EstimarCorridaDto, @CurrentUser() user: RequestingUser & { sub?: string }) {
-    // C-07 (hardening): papéis franquia (PASSENGER/TENANT_ADMIN/MANAGER) só
-    // estimam no PRÓPRIO tenant — o `tenantId` do corpo é ignorado. Antes, um
-    // passageiro passava qualquer tenantId e enumerava a estratégia de preço de
-    // outra franquia. Só papéis Matriz escolhem o tenant alvo.
-    const tenantId = scopedTenantId(user, dto.tenantId) ?? dto.tenantId;
-    // Cupom: nesta pré-visualização (antes de existir uma corrida) o
-    // `Passageiro.id` ainda não foi resolvido do JWT aqui no controller — o
-    // desconto geral (elegibilidade/tenant/categoria/limite total) ainda é
-    // aplicado; só o check de limiteUsoPorUsuario fica pra a validação
-    // AUTORITATIVA em create()/finalizar() (que sempre resolvem o passageiro
-    // real). Nunca superestima: se o limite por usuário for o único motivo
-    // de recusa, o pior caso aqui é mostrar um desconto que create() rejeita
-    // em seguida com uma mensagem clara — nunca o contrário.
-    const data = await this.corrService.estimarCorrida({ ...dto, tenantId });
+  // POST /corridas/estimar (e /estimar/lote) vivem em CotacaoController
+  // (corridas/cotacao/) — a estimativa passou a emitir cotação travada (RN-041).
+
+  // P1-08 / RN-069 — recibo detalhado montado no servidor (composição do valor
+  // a partir do que o fechamento gravou). Passageiro/motorista só da própria
+  // corrida; administração travada no tenant (ReciboCorridaService).
+  @Get(':id/recibo')
+  @Roles(Role.PASSENGER, Role.DRIVER, Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Recibo detalhado da corrida finalizada' })
+  async recibo(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.reciboService.obter(id, user);
     return { success: true, data };
+  }
+
+  @Post(':id/recibo/email')
+  @Roles(Role.PASSENGER)
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Reenvia o recibo ao e-mail do passageiro' })
+  async reenviarRecibo(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.reciboService.reenviarAoPassageiro(id, user);
+    return { success: true, message: 'Recibo enviado', data };
   }
 
   @Post()
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER, Role.PASSENGER)
   @Throttle({ default: { limit: 20, ttl: 60000 } })
   @ApiOperation({ summary: 'Solicitar corrida' })
-  async create(@Body() dto: CreateCorridaDto, @CurrentUser() user: RequestingUser & { sub: string }) {
-    const data = await this.corrService.create(dto, user);
-    // Pix — o app precisa do QR/payload pra mostrar a cobrança e aguardar
-    // confirmação; os outros métodos não têm nada aqui (Cartão já veio
-    // aprovado/recusado, Dinheiro/Carteira nunca criam Payment).
-    const payment = dto.pagamentoMetodo === PagamentoMetodo.PIX ? await this.paymentsService.findByRideId(data.id) : null;
-    const pagamento = payment ? { status: payment.status, pixQrCode: payment.pixQrCode ?? null, pixPayload: payment.pixPayload ?? null } : null;
+  async create(
+    @Body() dto: CreateCorridaDto,
+    @CurrentUser() user: RequestingUser & { sub: string },
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ) {
+    // RN-051 / T-04 — a chave do app (uuid por tentativa de solicitar) faz o
+    // retry depois de uma queda de rede devolver a MESMA corrida.
+    const chave = idempotencyKey?.trim();
+    if (chave && !/^[A-Za-z0-9_.:-]{8,200}$/.test(chave)) throw new BadRequestException('Idempotency-Key inválida');
+    const data = await this.corrService.create(dto, user, chave || undefined);
+    // Cartão: resultado real da pré-autorização (GARANTIDO → busca; RECUSADO →
+    // tela de falha com nova tentativa na mesma corrida). Pix é pós-pago (D3):
+    // nada a pagar agora — o QR chega no fim da corrida.
+    const payment = dto.pagamentoMetodo === PagamentoMetodo.CARTAO_CREDITO || dto.pagamentoMetodo === PagamentoMetodo.CARTAO_DEBITO
+      ? await this.paymentsService.findByRideId(data.id) : null;
+    const pagamento = payment ? { status: payment.status, motivoRecusa: payment.status === 'RECUSADO' ? payment.ultimoErro : null } : null;
     return { success: true, message: 'Corrida solicitada com sucesso', data, pagamento };
   }
 
@@ -690,7 +730,11 @@ export class CorridasController {
     @Body() dto: AvaliarPassageiroDto,
     @CurrentUser() user: RequestingUser & { sub: string },
   ) {
-    const data = await this.corrService.avaliarComoMotorista(id, user.sub, dto.score, dto.comentario);
+    // F7-05: mesma regra e mesma fonte do POST /ratings (target=PASSENGER) —
+    // antes esta rota gravava só na corrida e recalculava a nota por conta
+    // própria, sobrescrevendo a média calculada pela tabela ratings.
+    await this.ratingsService.create({ rideId: id, target: RatingTarget.PASSENGER, score: dto.score, comment: dto.comentario, tags: dto.tags }, user);
+    const data = await this.corrService.findOne(id);
     return { success: true, message: 'Avaliação registrada', data };
   }
 

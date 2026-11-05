@@ -1,4 +1,5 @@
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn } from 'typeorm';
+import { decimalTransformer } from '../../common/utils/decimal.transformer';
 
 export enum StatusAgendamento {
   AGENDADA = 'AGENDADA',
@@ -63,6 +64,44 @@ export class CorridaAgendada {
 
   @Column({ type: 'jsonb', nullable: true })
   anexos: string[] | null;
+
+  // RN-078 — agendamento feito pelo passageiro no app (migration 1700000231000).
+  // Guarda o que a corrida real precisa no disparo: pontos e paradas,
+  // categoria, pagamento, cupom e o preço travado da cotação (`valorCotado`,
+  // herdado pela corrida). NULL nos agendamentos do painel (só texto).
+  @Column({ name: 'origem_lat', type: 'decimal', precision: 10, scale: 7, nullable: true, transformer: decimalTransformer })
+  origemLat: number | null;
+
+  @Column({ name: 'origem_lng', type: 'decimal', precision: 10, scale: 7, nullable: true, transformer: decimalTransformer })
+  origemLng: number | null;
+
+  @Column({ name: 'destino_lat', type: 'decimal', precision: 10, scale: 7, nullable: true, transformer: decimalTransformer })
+  destinoLat: number | null;
+
+  @Column({ name: 'destino_lng', type: 'decimal', precision: 10, scale: 7, nullable: true, transformer: decimalTransformer })
+  destinoLng: number | null;
+
+  @Column({ type: 'jsonb', nullable: true })
+  paradas: { endereco?: string; lat: number; lng: number }[] | null;
+
+  @Column({ name: 'categoria_id', type: 'uuid', nullable: true })
+  categoriaId: string | null;
+
+  @Column({ name: 'pagamento_metodo', type: 'varchar', length: 30, nullable: true })
+  pagamentoMetodo: string | null;
+
+  @Column({ name: 'cupom_codigo', type: 'varchar', length: 30, nullable: true })
+  cupomCodigo: string | null;
+
+  @Column({ name: 'cotacao_id', type: 'uuid', nullable: true })
+  cotacaoId: string | null;
+
+  @Column({ name: 'valor_cotado', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
+  valorCotado: number | null;
+
+  /** Instante agendado (com fuso). `data`/`hora` seguem em horário de Brasília para o scheduler. */
+  @Column({ name: 'agendado_para', type: 'timestamptz', nullable: true })
+  agendadoPara: Date | null;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

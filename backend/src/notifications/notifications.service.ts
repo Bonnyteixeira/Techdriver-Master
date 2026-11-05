@@ -59,6 +59,38 @@ export class NotificationsService {
     }
   }
 
+  // RN-070 (PUSH-05/06/07): transições da conta do motorista (cadastro,
+  // documento, saque) só viravam notificação in-app — com o app fechado o
+  // motorista nunca sabia que foi aprovado ou que o saque caiu. Grava UMA
+  // notificação (com a referência, para o app abrir a tela certa) e entrega
+  // o push no fcmToken do motorista/passageiro dono do userId. Sem token, o
+  // registro in-app continua valendo; falha do FCM nunca derruba o fluxo.
+  async notifyWithPush(
+    userId: string,
+    tenantId: string,
+    title: string,
+    body: string,
+    referenceId?: string,
+    referenceType?: string,
+  ): Promise<Notification> {
+    const notification = await this.create(userId, tenantId, title, body, NotificationChannel.PUSH, referenceId, referenceType);
+    const fcmToken = await this.resolveFcmToken(userId);
+    if (fcmToken) {
+      const data: Record<string, string> = { notificationId: notification.id };
+      if (referenceType) data.type = referenceType;
+      if (referenceId) data.referenceId = referenceId;
+      await this.fcm.sendToToken(tenantId, fcmToken, title, body, data, undefined, this.MEDIA_PRIORIDADE);
+    }
+    return notification;
+  }
+
+  private async resolveFcmToken(userId: string): Promise<string | null> {
+    const motorista = await this.motoristaRepo.findOne({ where: { userId }, select: { id: true, fcmToken: true } });
+    if (motorista?.fcmToken) return motorista.fcmToken;
+    const passageiro = await this.passageiroRepo.findOne({ where: { userId }, select: { id: true, fcmToken: true } });
+    return passageiro?.fcmToken ?? null;
+  }
+
   // Prioridade média (RN de priorização do prompt de reconstrução da Central
   // de Som): atualizações de uma corrida já em andamento/paga, não a oferta
   // em si — essa (notifyNewRideOffer, abaixo) é a única de prioridade alta,
@@ -86,8 +118,24 @@ export class NotificationsService {
     await this.sendPush(passengerUserId, tenantId, 'Procurando Outro Motorista', 'O motorista não pôde seguir com a corrida. Já estamos buscando outro para você.', passengerFcmToken, { rideId, type: 'RIDE_REDISPATCHED' }, this.MEDIA_PRIORIDADE);
   }
 
-  async notifyRideCancelled(fcmToken: string, userId: string, tenantId: string, rideId: string, cancelledBy: string): Promise<void> {
-    await this.sendPush(userId, tenantId, 'Corrida Cancelada', `Cancelada por: ${cancelledBy}`, fcmToken, { rideId, type: 'RIDE_CANCELLED' }, this.MEDIA_PRIORIDADE);
+  // `motivo` (CancelamentoMotivo) vai no payload pro app distinguir a causa
+  // (EST-03) sem depender do texto do corpo.
+  async notifyRideCancelled(fcmToken: string, userId: string, tenantId: string, rideId: string, cancelledBy: string, motivo?: string): Promise<void> {
+    await this.sendPush(
+      userId, tenantId, 'Corrida Cancelada', `Cancelada por: ${cancelledBy}`, fcmToken,
+      { rideId, type: 'RIDE_CANCELLED', ...(motivo ? { motivo } : {}) }, this.MEDIA_PRIORIDADE,
+    );
+  }
+
+  // P0-22 / PUSH-03 — fim da janela de despacho sem aceite. Tipo próprio
+  // (NO_DRIVER_FOUND) porque o toque abre PASSENGER_NO_DRIVER_FOUND (tentar
+  // de novo), não o detalhe genérico da notificação.
+  async notifyNoDriverFound(passengerFcmToken: string, passengerUserId: string, tenantId: string, rideId: string): Promise<void> {
+    await this.sendPush(
+      passengerUserId, tenantId, 'Nenhum motorista disponível',
+      'Não encontramos motorista para a sua corrida e o pagamento foi revertido. Toque para tentar de novo.',
+      passengerFcmToken, { rideId, type: 'NO_DRIVER_FOUND', motivo: 'MOTORISTA_NAO_ENCONTRADO' }, this.MEDIA_PRIORIDADE,
+    );
   }
 
   async notifyPaymentApproved(passengerFcmToken: string, passengerId: string, tenantId: string, value: string): Promise<void> {

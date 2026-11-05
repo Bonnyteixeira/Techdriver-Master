@@ -21,13 +21,17 @@ import { resolveDefaultPaymentMethod } from '../services/defaultPaymentMethod';
 import { favoritesService } from '../favorites/favorites.service';
 import {
   RideServiceCategoryDto, CustomServiceOptionDto, PlaceSuggestionDto,
-  FavoritePlaceDto, RecentDestinationDto, RideEstimateDto, RidePaymentMethod, CouponValidationDto,
+  FavoritePlaceDto, RecentDestinationDto, RideEstimateDto, RidePaymentMethod, CouponValidationDto, RideDriverEtaDto,
 } from '../types/rideRequest.types';
+import { MAX_PARADAS, pontosDaPolyline, rotaDaEstimativa } from './rideRoute';
+import { ErroEstimativa, classificarErroEstimativa, bloqueiaSolicitacao } from './estimateError';
+import { resumoAtributos } from './categoryAttributes';
+import { estimativasPorCategoria, indisponiveisPorCategoria, etaPorCategoria, rotuloEta, MENSAGEM_FALHA_CATEGORIAS } from './categoryEstimates';
 
 // Defaults sensíveis — ainda não configuráveis via Painel Master (auditoria
 // confirmou que nenhum dos dois existe hoje em nenhuma tabela/regra).
 // Prontos pra virar campo de configuração depois, sem precisar redesenhar a tela.
-const MAX_PARADAS = 3;
+// O teto de paradas (MAX_PARADAS, rideRoute.ts) é validado no backend (P0-14).
 const NOTES_MAX_LENGTH = 200;
 const ESTIMATE_DEBOUNCE_MS = 450;
 const AUTOCOMPLETE_DEBOUNCE_MS = 350;
@@ -132,8 +136,15 @@ export default function RideRequestScreen() {
 
   const [estimate, setEstimate] = useState<RideEstimateDto | null>(null);
   const [categoryEstimates, setCategoryEstimates] = useState<Record<string, RideEstimateDto>>({});
+  // F2-08 — motivo de cada categoria indisponível no trajeto + falha ao carregar a lista.
+  const [categoryUnavailable, setCategoryUnavailable] = useState<Record<string, string>>({});
+  // F2-07 — chegada do motorista mais próximo por categoria (lote).
+  const [categoryEtas, setCategoryEtas] = useState<Record<string, RideDriverEtaDto | null>>({});
+  const [categoriesError, setCategoriesError] = useState<string | null>(null);
+  const [categoriesReload, setCategoriesReload] = useState(0);
   const [estimating, setEstimating] = useState(false);
-  const [routePolylinePoints, setRoutePolylinePoints] = useState<{ latitude: number; longitude: number }[] | null>(null);
+  // P0-13 / F2-08 — falha da estimativa visível (fora da área, cerca, rede).
+  const [estimateError, setEstimateError] = useState<ErroEstimativa | null>(null);
 
   const [paymentMethods, setPaymentMethods] = useState<{
     aceitaDinheiro: boolean; metodoPagamentoPadrao: RidePaymentMethod | null;
@@ -187,6 +198,38 @@ export default function RideRequestScreen() {
     return () => { cancelled = true; };
   }, []);
 
+  // COMP-F1-02 — atalho Casa/Trabalho da Home: destino já escolhido, origem
+  // pelo GPS (diferente do "Solicitar novamente", que repete a origem).
+  const atalhoDestino: LocalPoint | undefined = route.params?.atalhoDestino;
+  useEffect(() => {
+    if (!atalhoDestino) return;
+    setDestinationLocal(atalhoDestino);
+    setPhase('confirm');
+  }, [atalhoDestino]);
+
+  // TELA-12 — ponto de embarque ajustado no mapa (PickupAdjustScreen devolve
+  // por params). Trocar a origem dispara a recotação normal da tela.
+  const pickupAjustado: LocalPoint | undefined = route.params?.pickupAjustado;
+  useEffect(() => {
+    if (!pickupAjustado) return;
+    setOrigin(pickupAjustado);
+    setOriginLoading(false);
+  }, [pickupAjustado]);
+  // TELA-15 — "Escolher" no detalhe da categoria devolve o id por params.
+  const categoriaEscolhida: string | undefined = route.params?.categoriaEscolhida;
+  useEffect(() => {
+    if (categoriaEscolhida) setSelectedCategoryId(categoriaEscolhida);
+  }, [categoriaEscolhida]);
+  const abrirDetalheCategoria = (cat: RideServiceCategoryDto, total: number | null) => {
+    navigation.navigate(Routes.PASSENGER_CATEGORY_DETAIL, {
+      categoria: cat, total, ...(cat.id in categoryEtas ? { eta: categoryEtas[cat.id] } : {}),
+    });
+  };
+
+  const ajustarEmbarque = () => {
+    if (origin) navigation.navigate(Routes.PASSENGER_PICKUP_ADJUST, { ponto: origin });
+  };
+
   // ── Destinos recentes + favoritos (BR-RIDE — vêm do backend, nunca só local) ──
   useEffect(() => {
     rideRequestService.getRecentDestinations().then(setRecent).catch(() => {});
@@ -196,11 +239,13 @@ export default function RideRequestScreen() {
   // ── Categorias (dinâmicas, Painel Master — BR-RIDE-021) ──
   useEffect(() => {
     if (!tenantId) return;
-    rideRequestService.getServiceCategories(tenantId)
+    // F2-08 — falha ao carregar não pode virar "Nenhuma categoria disponível".
+    setCategoriesError(null);
+    rideRequestService.getServiceCategories(tenantId, { soCorrida: true })
       .then((cats) => { setCategories(cats); if (cats.length && !selectedCategoryId) setSelectedCategoryId(cats[0].id); })
-      .catch(() => {});
+      .catch(() => setCategoriesError(MENSAGEM_FALHA_CATEGORIAS));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenantId]);
+  }, [tenantId, categoriesReload]);
 
   // ── Serviços Adicionais — refeito a cada troca de categoria (BR-RIDE-022):
   // um serviço pode ser restrito a uma categoria específica (Executivo, por
@@ -278,8 +323,8 @@ export default function RideRequestScreen() {
         categoriaId: selectedCategoryId ?? undefined,
         serviceOptionIds: selectedServiceIds,
       })
-        .then(setEstimate)
-        .catch(() => setEstimate(null))
+        .then((est) => { setEstimate(est); setEstimateError(null); })
+        .catch((err) => { setEstimate(null); setEstimateError(classificarErroEstimativa(err)); })
         .finally(() => setEstimating(false));
     }, ESTIMATE_DEBOUNCE_MS);
     return () => clearTimeout(id);
@@ -311,42 +356,25 @@ export default function RideRequestScreen() {
   // específicos da categoria já selecionada) pra o passageiro comparar
   // antes de escolher. A categoria selecionada continua usando `estimate`
   // acima (que já inclui os adicionais marcados) — isto aqui é só a base
-  // das demais.
+  // das demais. P2-08: uma chamada só (POST /corridas/estimar/lote) em vez de
+  // um /estimar por categoria (que estourava o limite de 60/min).
   useEffect(() => {
     if (phase !== 'confirm' || !origin || !destination || !tenantId || categories.length === 0) return;
     const id = setTimeout(() => {
-      Promise.all(categories.map((cat) =>
-        rideRequestService.estimateRide({
-          tenantId,
-          origemLat: origin.lat, origemLng: origin.lng,
-          destinoLat: destination.lat, destinoLng: destination.lng,
-          paradas: stops.map((p) => ({ lat: p.lat, lng: p.lng })),
-          categoriaId: cat.id,
-        }).then((est) => [cat.id, est] as const).catch(() => null),
-      )).then((results) => {
-        const map: Record<string, RideEstimateDto> = {};
-        for (const r of results) if (r) map[r[0]] = r[1];
-        setCategoryEstimates(map);
-      });
+      rideRequestService.estimateRideBatch({
+        tenantId,
+        origemLat: origin.lat, origemLng: origin.lng,
+        destinoLat: destination.lat, destinoLng: destination.lng,
+        paradas: stops.map((p) => ({ lat: p.lat, lng: p.lng })),
+        categoriaIds: categories.map((c) => c.id),
+      })
+        .then((itens) => { setCategoryEstimates(estimativasPorCategoria(itens)); setCategoryUnavailable(indisponiveisPorCategoria(itens)); setCategoryEtas(etaPorCategoria(itens)); })
+        // Falha do lote inteiro (fora da área, rede): o motivo já aparece no
+        // aviso da estimativa principal logo acima — aqui só limpa os preços.
+        .catch(() => { setCategoryEstimates({}); setCategoryUnavailable({}); setCategoryEtas({}); });
     }, ESTIMATE_DEBOUNCE_MS);
     return () => clearTimeout(id);
   }, [phase, origin, destination, stops, tenantId, categories]);
-
-  // ── Rota real (Directions) só pro desenho do mapa — o preço usa sempre a
-  // mesma estimativa em linha reta do backend (calcularTarifaPorDistancia),
-  // pra nunca cotar um valor e cobrar outro por causa de duas fontes de
-  // distância diferentes. ──
-  useEffect(() => {
-    if (phase !== 'confirm' || !origin || !destination) { setRoutePolylinePoints(null); return; }
-    let cancelled = false;
-    rideRequestService.calculateRoute(origin.lat, origin.lng, destination.lat, destination.lng)
-      .then((route) => {
-        if (cancelled || !route.polyline) return;
-        setRoutePolylinePoints(decodePolyline(route.polyline));
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [phase, origin, destination]);
 
   const applyPoint = useCallback((p: LocalPoint) => {
     setEditingField((field) => {
@@ -429,7 +457,9 @@ export default function RideRequestScreen() {
     setCouponLoading(true);
     try {
       const passenger = await passengerService.getMe();
-      const result = await rideRequestService.validateCoupon(couponCode.trim().toUpperCase(), passenger.id, estimate?.total);
+      // F3-15 — a categoria escolhida vai junto: cupom de outra categoria é
+      // recusado já na prévia (o servidor também confere o limite por usuário).
+      const result = await rideRequestService.validateCoupon(couponCode.trim().toUpperCase(), passenger.id, estimate?.total, selectedCategoryId ?? undefined);
       setCouponResult(result);
     } catch {
       setCouponResult({ valido: false, desconto: 0, mensagem: 'Não foi possível validar o cupom agora.' });
@@ -472,8 +502,9 @@ export default function RideRequestScreen() {
         estimate,
         notes: notes.trim() || undefined,
         anexos: anexos.length > 0 ? anexos : undefined,
+        // F3-01 — só o código; o desconto e o total vêm da cotação do servidor
+        // (a ConfirmPaymentScreen recota com o cupom ao abrir).
         cupomCodigo: couponResult?.valido ? couponCode.trim().toUpperCase() : undefined,
-        couponDesconto: couponResult?.valido ? couponResult.desconto : 0,
         selectedPayment, paymentMethods, walletBalance,
       });
     } catch (err: any) {
@@ -627,6 +658,11 @@ export default function RideRequestScreen() {
                   {originLoading ? 'Localizando...' : origin?.address ?? 'Toque para definir'}
                 </Text>
               </View>
+              {origin && !originLoading && (
+                <TouchableOpacity onPress={ajustarEmbarque} activeOpacity={0.7} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                  <Text style={s.adjustLink}>Ajustar no mapa</Text>
+                </TouchableOpacity>
+              )}
             </TouchableOpacity>
 
             {stops.map((stop, i) => (
@@ -690,7 +726,8 @@ export default function RideRequestScreen() {
                   />
                 ))}
                 <Polyline
-                  coordinates={routePolylinePoints ?? routeMarkers.map((m) => ({ latitude: m.lat, longitude: m.lng }))}
+                  // COMP-F2-01 — a mesma rota da distância/preço exibidos.
+                  coordinates={pontosDaPolyline(origin, stops, destination, rotaDaEstimativa(estimate))}
                   strokeColor={colors.turquoise}
                   strokeWidth={3}
                 />
@@ -718,9 +755,32 @@ export default function RideRequestScreen() {
             </View>
           </View>
 
+          {/* P0-13 — fora da área / região bloqueada / falha: sempre visível */}
+          {estimateError && !estimating && (
+            <View style={[s.estimateErrorBox, bloqueiaSolicitacao(estimateError) && s.estimateErrorBoxBlock]}>
+              <Text style={s.estimateErrorTitle}>
+                {estimateError.tipo === 'FORA_DA_AREA' ? 'Fora da área de atendimento'
+                  : estimateError.tipo === 'REGIAO_BLOQUEADA' ? 'Local não permitido' : 'Não foi possível calcular'}
+              </Text>
+              <Text style={s.estimateErrorText}>{estimateError.mensagem}</Text>
+              {estimateError.tipo === 'FORA_DA_AREA' && (
+                <TouchableOpacity onPress={() => openSearch('origin')} activeOpacity={0.8}>
+                  <Text style={s.estimateErrorAction}>Alterar local de embarque</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
+
           {/* Categoria */}
           <Text style={s.sectionTitle}>Categoria</Text>
-          {categories.length === 0 ? (
+          {categoriesError ? (
+            <View style={[s.estimateErrorBox, s.estimateErrorBoxBlock]}>
+              <Text style={s.estimateErrorText}>{categoriesError}</Text>
+              <TouchableOpacity onPress={() => setCategoriesReload((n) => n + 1)} activeOpacity={0.8}>
+                <Text style={s.estimateErrorAction}>Tentar novamente</Text>
+              </TouchableOpacity>
+            </View>
+          ) : categories.length === 0 ? (
             <Text style={s.emptyHintInline}>Nenhuma categoria disponível nesta operação no momento.</Text>
           ) : (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.categoryScroll}>
@@ -732,22 +792,31 @@ export default function RideRequestScreen() {
                 // valores reais entre categorias antes de escolher — nunca
                 // um preço fixo/mockado, sempre vindo do Painel Master.
                 const preview = sel && estimate ? estimate : categoryEstimates[cat.id];
+                const indisponivel = !preview ? categoryUnavailable[cat.id] : undefined;
                 return (
                   <TouchableOpacity
                     key={cat.id}
-                    style={[s.categoryCard, sel && s.categoryCardSel]}
+                    style={[s.categoryCard, sel && s.categoryCardSel, !!indisponivel && s.categoryCardOff]}
                     onPress={() => setSelectedCategoryId(cat.id)}
+                    onLongPress={() => abrirDetalheCategoria(cat, preview?.total ?? null)}
                     activeOpacity={0.8}
                   >
                     <Text style={[s.categoryName, sel && s.categoryNameSel]} numberOfLines={1}>{cat.name}</Text>
+                    {/* RN-077 — capacidade/pet informados pela franquia. */}
+                    {!!resumoAtributos(cat) && <Text style={s.categoryAttr} numberOfLines={1}>{resumoAtributos(cat)}</Text>}
                     {preview ? (
                       <>
-                        <Text style={s.categoryEta}>{fmtDuration(preview.tempoMin)}</Text>
+                        <Text style={s.categoryEta}>{rotuloEta(cat.id, categoryEtas) ?? `Viagem ${fmtDuration(preview.tempoMin)}`}</Text>
                         <Text style={[s.categoryPrice, sel && s.categoryPriceSel]}>{fmtBRL(preview.total)}</Text>
                       </>
+                    ) : indisponivel ? (
+                      <Text style={s.categoryOff} numberOfLines={3}>{indisponivel}</Text>
                     ) : (
                       <Text style={s.categoryDesc} numberOfLines={2}>{cat.description ?? ''}</Text>
                     )}
+                    <TouchableOpacity onPress={() => abrirDetalheCategoria(cat, preview?.total ?? null)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }} activeOpacity={0.7}>
+                      <Text style={s.categoryInfoLink}>Detalhes</Text>
+                    </TouchableOpacity>
                   </TouchableOpacity>
                 );
               })}
@@ -879,9 +948,9 @@ export default function RideRequestScreen() {
         {/* Botão fixo no rodapé */}
         <View style={s.footer}>
           <TouchableOpacity
-            style={[s.submitBtn, (submitting || !destination || !selectedCategoryId || !selectedPayment) && s.submitBtnDisabled]}
+            style={[s.submitBtn, (submitting || !destination || !selectedCategoryId || !selectedPayment || bloqueiaSolicitacao(estimateError)) && s.submitBtnDisabled]}
             onPress={handleSubmit}
-            disabled={submitting || !destination || !selectedCategoryId || !selectedPayment}
+            disabled={submitting || !destination || !selectedCategoryId || !selectedPayment || bloqueiaSolicitacao(estimateError)}
             activeOpacity={0.85}
           >
             {submitting ? <ActivityIndicator color={colors.black} /> : <Text style={s.submitBtnText}>Solicitar Corrida  →</Text>}
@@ -890,23 +959,6 @@ export default function RideRequestScreen() {
       </SafeAreaView>
     </ScreenBackground>
   );
-}
-
-// Decodificador padrão de polyline do Google (Directions/Routes) — só usado
-// pro desenho visual da rota no mapa embutido, nunca pro cálculo de preço.
-function decodePolyline(encoded: string): { latitude: number; longitude: number }[] {
-  const points: { latitude: number; longitude: number }[] = [];
-  let index = 0, lat = 0, lng = 0;
-  while (index < encoded.length) {
-    let result = 1, shift = 0, b: number;
-    do { b = encoded.charCodeAt(index++) - 63 - 1; result += b << shift; shift += 5; } while (b >= 0x1f);
-    lat += (result & 1) !== 0 ? ~(result >> 1) : result >> 1;
-    result = 1; shift = 0;
-    do { b = encoded.charCodeAt(index++) - 63 - 1; result += b << shift; shift += 5; } while (b >= 0x1f);
-    lng += (result & 1) !== 0 ? ~(result >> 1) : result >> 1;
-    points.push({ latitude: lat * 1e-5, longitude: lng * 1e-5 });
-  }
-  return points;
 }
 
 // ─── Styles factory ───────────────────────────────────────────────────────────
@@ -947,6 +999,7 @@ function createStyles(c: ThemeColors) {
       backgroundColor: c.authSurface, borderRadius: 14, borderWidth: 1, borderColor: c.authBorder,
     },
     routeRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8 },
+    adjustLink: { fontSize: 12, fontWeight: '700', color: c.turquoiseText, marginLeft: 8 },
     routeLabel: { fontSize: 11, color: c.authTextSecondary, textTransform: 'uppercase', letterSpacing: 0.4 },
     routeAddr: { fontSize: 14, color: c.text, fontWeight: '500', marginTop: 2 },
     routeConnectorRow: { flexDirection: 'row', alignItems: 'center' },
@@ -969,6 +1022,14 @@ function createStyles(c: ThemeColors) {
     estimateDivider: { width: 1, backgroundColor: c.authBorder },
     estimateLabel: { fontSize: 11, color: c.authTextSecondary, marginBottom: 4 },
     estimateValue: { fontSize: 15, fontWeight: '700', color: c.text },
+    estimateErrorBox: {
+      marginHorizontal: 20, marginTop: -16, marginBottom: 26, padding: 14,
+      borderRadius: 14, borderWidth: 1, borderColor: c.warning, backgroundColor: c.warning + '14',
+    },
+    estimateErrorBoxBlock: { borderColor: c.error, backgroundColor: c.error + '14' },
+    estimateErrorTitle: { fontSize: 13, fontWeight: '700', color: c.text, marginBottom: 4 },
+    estimateErrorText: { fontSize: 12.5, color: c.authTextSecondary },
+    estimateErrorAction: { fontSize: 13, fontWeight: '700', color: c.turquoiseText, marginTop: 8 },
 
     sectionTitle: {
       fontSize: 12, fontWeight: '700', color: c.turquoiseText, textTransform: 'uppercase',
@@ -982,7 +1043,11 @@ function createStyles(c: ThemeColors) {
     categoryCardSel: { borderColor: c.turquoise, backgroundColor: c.turquoise + '12' },
     categoryName: { fontSize: 13, fontWeight: '700', color: c.text },
     categoryNameSel: { color: c.turquoiseText },
+    categoryAttr: { fontSize: 10.5, color: c.authTextSecondary, marginTop: 2 },
+    categoryInfoLink: { fontSize: 11, fontWeight: '700', color: c.turquoiseText, marginTop: 6 },
     categoryDesc: { fontSize: 11, color: c.authTextSecondary, marginTop: 4 },
+    categoryCardOff: { opacity: 0.6 },
+    categoryOff: { fontSize: 11, color: c.error, marginTop: 4 },
     categoryEta: { fontSize: 11, color: c.authTextSecondary, marginTop: 4 },
     categoryPrice: { fontSize: 14, fontWeight: '700', color: c.text, marginTop: 4 },
     categoryPriceSel: { color: c.turquoiseText },

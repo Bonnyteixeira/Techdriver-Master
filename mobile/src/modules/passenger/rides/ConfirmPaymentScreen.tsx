@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Modal, Image } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import * as Clipboard from 'expo-clipboard';
 import { ChevronDown } from 'lucide-react-native';
 import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
@@ -12,6 +11,14 @@ import { secureStorage } from '@core/storage/secureStore';
 import { usePassengerStore } from '../store/passenger.store';
 import { rideRequestService } from '../services/ride-request.service';
 import { RideEstimateDto, RidePaymentMethod, CustomServiceOptionDto } from '../types/rideRequest.types';
+import { paymentMethodsService } from '../payments/payment-methods.service';
+import { PassengerCardDto } from '../payments/payment.types';
+import {
+  ridePaymentService, ConfigPagamentoCorrida, opcaoDisponivel, cartoesDoMetodo, cartaoInicial,
+  novaChaveIdempotencia, destinoAposSolicitar, mensagemDeErro,
+} from '../payments/ridePayment.service';
+import { paradasParaPayload } from './rideRoute';
+import { precisaNovaCotacao, erroDeCotacao, precoMudou, resumoDaCotacao } from './rideQuote';
 
 const fmtBRL = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const fmtDuration = (min: number) => {
@@ -26,15 +33,21 @@ const PAYMENT_LABEL: Record<RidePaymentMethod, string> = {
   CARTAO_DEBITO: 'Cartão de Débito', CARTEIRA_DIGITAL: 'Carteira',
 };
 
-// Cobrança Pix nunca fica esperando pra sempre — se o webhook do gateway não
-// confirmar dentro desse tempo, trata como expirada (client-side; a duração
-// real da cobrança em si é definida pelo gateway, isto é só um limite de
-// paciência da tela).
-const PIX_TIMEOUT_MS = 5 * 60 * 1000;
-const POLL_INTERVAL_MS = 3000;
+const ehCartao = (m: RidePaymentMethod) => m === 'CARTAO_CREDITO' || m === 'CARTAO_DEBITO';
+const rotuloCartao = (c: PassengerCardDto) => `${c.brand ?? 'Cartão'} final ${c.last4 ?? '••••'}`;
 
 type LocalPoint = { address: string; lat: number; lng: number };
 
+// Etapa 2 — Confirmação e pagamento. O app só reflete o servidor:
+//  • RN-045 / CAP-02 — formas aceitas pela cidade (franquia ∩ regra do
+//    roteador com gateway capaz), com o motivo de cada indisponível;
+//  • TELA-16 / F3-02 — o passageiro escolhe QUAL cartão (só os do tipo do
+//    método), em vez de cobrar sempre o principal;
+//  • RN-051 / T-04 — Idempotency-Key por tentativa: retry depois de queda de
+//    rede devolve a mesma corrida, sem cobrar duas vezes;
+//  • D3 — Pix é pós-pago: nada é cobrado agora, o QR chega no fim da corrida;
+//  • P0-04 / TELA-20 — cartão recusado leva à tela de falha (nova tentativa
+//    na mesma corrida, F3-13).
 export default function ConfirmPaymentScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
@@ -46,81 +59,78 @@ export default function ConfirmPaymentScreen() {
     tenantId, passageiroId,
     origin, destination, stops,
     categoriaId, category, serviceOptionIds, services,
-    estimate, notes, anexos, cupomCodigo, couponDesconto,
+    estimate, notes, anexos, cupomCodigo, cupomCotado: cupomCotadoInicial,
     selectedPayment: initialPayment, paymentMethods, walletBalance,
   }: {
     tenantId: string; passageiroId: string;
     origin: LocalPoint; destination: LocalPoint; stops: LocalPoint[];
     categoriaId: string; category: { id: string; name: string } | null;
     serviceOptionIds: string[]; services: CustomServiceOptionDto[];
-    estimate: RideEstimateDto | null; notes?: string; anexos?: string[]; cupomCodigo?: string; couponDesconto: number;
+    estimate: RideEstimateDto | null; notes?: string; anexos?: string[]; cupomCodigo?: string;
+    cupomCotado?: string;
     selectedPayment: RidePaymentMethod; paymentMethods: { aceitaDinheiro: boolean; cards: { id: string; brand: string | null; last4: string | null }[] } | null;
     walletBalance: number | null;
   } = route.params;
 
   const [selectedPayment, setSelectedPayment] = useState<RidePaymentMethod>(initialPayment);
+  // RN-041 / P0-12 — cotação em uso (começa com a da tela anterior) e o cupom
+  // com que ela foi emitida. POST /corridas exige o quoteId e cobra o preço
+  // travado nele; vencida ou com outro cupom, é refeita antes de criar.
+  const [cotacao, setCotacao] = useState<RideEstimateDto | null>(estimate);
+  const [cupomCotado, setCupomCotado] = useState<string | undefined>(cupomCotadoInicial);
   const [paymentPickerOpen, setPaymentPickerOpen] = useState(false);
+  const [cardPickerOpen, setCardPickerOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [config, setConfig] = useState<ConfigPagamentoCorrida | null>(null);
+  const [cards, setCards] = useState<PassengerCardDto[]>([]);
+  const [cartaoId, setCartaoId] = useState<string | null>(null);
+  // RN-051 — uma chave por tentativa; trocar método/cartão é outra tentativa.
+  const chaveRef = useRef<string | null>(null);
 
-  const [corridaId, setCorridaId] = useState<string | null>(null);
-  const [pixQrCode, setPixQrCode] = useState<string | null>(null);
-  const [pixPayload, setPixPayload] = useState<string | null>(null);
-  const [waitingPix, setWaitingPix] = useState(false);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    ridePaymentService.getConfig().then(setConfig).catch(() => setConfig(null));
+    paymentMethodsService.listCards()
+      .then((cs) => { setCards(cs); setCartaoId(cartaoInicial(cs, initialPayment)); })
+      .catch(() => setCards([]));
+  }, []);
 
-  const paymentOptions: { value: RidePaymentMethod; label: string; disabled: boolean }[] = [
-    { value: 'DINHEIRO', label: 'Dinheiro', disabled: paymentMethods ? !paymentMethods.aceitaDinheiro : false },
-    { value: 'PIX', label: 'Pix', disabled: false },
-    { value: 'CARTAO_CREDITO', label: 'Cartão de Crédito', disabled: false },
-    { value: 'CARTAO_DEBITO', label: 'Cartão de Débito', disabled: false },
-    { value: 'CARTEIRA_DIGITAL', label: `Carteira${walletBalance != null ? ` · ${fmtBRL(walletBalance)}` : ''}`, disabled: false },
-  ];
-
-  const stopPolling = () => {
-    if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
-    if (timeoutRef.current) { clearTimeout(timeoutRef.current); timeoutRef.current = null; }
+  const escolherMetodo = (m: RidePaymentMethod) => {
+    setSelectedPayment(m);
+    setCartaoId(cartaoInicial(cards, m));
+    chaveRef.current = null;
+    setPaymentPickerOpen(false);
   };
-  useEffect(() => () => stopPolling(), []);
+
+  const motivoIndisponivel = (m: RidePaymentMethod): string | undefined => {
+    const srv = opcaoDisponivel(config, m);
+    if (!srv.disponivel) return srv.motivo ?? 'Indisponível nesta cidade.';
+    if (m === 'DINHEIRO' && paymentMethods && !paymentMethods.aceitaDinheiro) return 'Ative "aceito pagar em dinheiro" em Formas de Pagamento.';
+    if (ehCartao(m) && cartoesDoMetodo(cards, m).length === 0) return 'Cadastre um cartão deste tipo em Formas de Pagamento.';
+    return undefined;
+  };
+
+  const paymentOptions: { value: RidePaymentMethod; label: string; motivo?: string }[] = (
+    ['DINHEIRO', 'PIX', 'CARTAO_CREDITO', 'CARTAO_DEBITO', 'CARTEIRA_DIGITAL'] as RidePaymentMethod[]
+  ).map((value) => ({
+    value,
+    label: value === 'CARTEIRA_DIGITAL' ? `Carteira${walletBalance != null ? ` · ${fmtBRL(walletBalance)}` : ''}` : PAYMENT_LABEL[value],
+    motivo: motivoIndisponivel(value),
+  }));
+
+  const cartoesCompat = cartoesDoMetodo(cards, selectedPayment);
+  const cartaoEscolhido = cartoesCompat.find((c) => c.id === cartaoId) ?? null;
 
   const irParaBusca = (id: string) => {
-    stopPolling();
     setDestination({ address: destination.address, latitude: destination.lat, longitude: destination.lng });
     if (category) {
       setSelectedCategory({
         id: category.id, name: category.name, description: '', iconUrl: '',
-        estimatedFare: estimate?.total ?? 0, estimatedMinutes: estimate?.tempoMin ?? 0,
+        estimatedFare: cotacao?.total ?? 0, estimatedMinutes: cotacao?.tempoMin ?? 0,
       });
     }
     setSelectedPaymentMethod(selectedPayment);
     navigation.replace(Routes.PASSENGER_RIDE_TRACKING, { corridaId: id });
-  };
-
-  // Confirmação de pagamento é sempre via webhook do gateway (nunca
-  // instantânea no app) — aqui só reconsulta o status real da corrida.
-  const startPollingPix = (id: string) => {
-    pollRef.current = setInterval(async () => {
-      try {
-        const corrida = await rideRequestService.getCorrida(id);
-        if (corrida.pagamentoStatus === 'APROVADO') {
-          irParaBusca(id);
-        } else if (corrida.status === 'CANCELADA' || corrida.pagamentoStatus === 'RECUSADO') {
-          stopPolling();
-          setWaitingPix(false);
-          setCorridaId(null);
-          setError(corrida.cancelamentoDescricao ?? 'Pagamento não aprovado.');
-        }
-      } catch {
-        // rede instável — tenta de novo no próximo tick, nunca derruba a tela
-      }
-    }, POLL_INTERVAL_MS);
-    timeoutRef.current = setTimeout(() => {
-      stopPolling();
-      setWaitingPix(false);
-      setError('Cobrança expirada. Gere um novo Pix ou escolha outra forma de pagamento.');
-      if (corridaId) rideRequestService.cancelarCorrida(corridaId, 'TEMPO_ESGOTADO').catch(() => {});
-    }, PIX_TIMEOUT_MS);
   };
 
   // "Confirmar pagamento com biometria" (Tela Forma de Pagamento) — mesmo
@@ -136,62 +146,109 @@ export default function ConfirmPaymentScreen() {
     return ok;
   };
 
+  // Nova cotação com os MESMOS dados da corrida que vai ser criada (inclusive
+  // o cupom — a cotação trava o preço já com o desconto).
+  const recotar = async (): Promise<RideEstimateDto> => {
+    const nova = await rideRequestService.estimateRide({
+      tenantId,
+      origemLat: origin.lat, origemLng: origin.lng, destinoLat: destination.lat, destinoLng: destination.lng,
+      paradas: stops.map((p) => ({ lat: p.lat, lng: p.lng })),
+      categoriaId, serviceOptionIds, cupomCodigo,
+    });
+    setCotacao(nova);
+    setCupomCotado(cupomCodigo);
+    return nova;
+  };
+
+  // F3-01 — a tela anterior cota SEM cupom; com cupom aplicado, refaz a
+  // cotação já ao abrir para o total exibido ser o do servidor (com o
+  // desconto que ele aceitou), nunca uma subtração feita no app.
+  const [recotando, setRecotando] = useState(() => precisaNovaCotacao(estimate, cupomCotadoInicial, cupomCodigo));
+  useEffect(() => {
+    if (!recotando) return;
+    // recotar() só chama setState depois do await (assíncrono) — falso positivo.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    recotar()
+      .catch(() => setError('Não foi possível atualizar o valor da corrida. Tente novamente.'))
+      .finally(() => setRecotando(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleConfirmar = async () => {
     setError(null);
+    const motivo = motivoIndisponivel(selectedPayment);
+    if (motivo) { setError(motivo); return; }
+    if (ehCartao(selectedPayment) && !cartaoEscolhido) { setError('Escolha o cartão.'); return; }
     if (!(await confirmarBiometriaSeAtivado())) return;
     setSubmitting(true);
     try {
+      let emUso = cotacao;
+      if (precisaNovaCotacao(cotacao, cupomCotado, cupomCodigo)) {
+        const anterior = cotacao;
+        emUso = await recotar();
+        // Preço mudou desde o que o passageiro viu: mostra o novo e pede uma
+        // segunda confirmação — nunca cria a corrida por um valor não visto.
+        if (precoMudou(anterior, emUso)) {
+          chaveRef.current = null;
+          setError(`O preço foi atualizado para ${fmtBRL(emUso.total)}. Confira e confirme novamente.`);
+          return;
+        }
+      }
+      if (!chaveRef.current) chaveRef.current = novaChaveIdempotencia();
       const result = await rideRequestService.createRide({
+        quoteId: emUso?.quoteId,
         tenantId, passageiroId,
         origemEndereco: origin.address, origemLat: origin.lat, origemLng: origin.lng,
         destinoEndereco: destination.address, destinoLat: destination.lat, destinoLng: destination.lng,
-        paradas: stops.map((p) => ({ address: p.address, lat: p.lat, lng: p.lng })),
+        paradas: paradasParaPayload(stops),
         categoriaId, serviceOptionIds,
         pagamentoMetodo: selectedPayment,
         observacaoPassageiro: notes,
         anexos,
         cupomCodigo,
-      });
+        ...(ehCartao(selectedPayment) && cartaoEscolhido ? { cartaoId: cartaoEscolhido.id } : {}),
+      }, chaveRef.current);
 
-      if (selectedPayment === 'PIX' && result.pagamento?.pixQrCode) {
-        setCorridaId(result.id);
-        setPixQrCode(result.pagamento.pixQrCode);
-        setPixPayload(result.pagamento.pixPayload);
-        setWaitingPix(true);
-        startPollingPix(result.id);
+      if (destinoAposSolicitar(result.pagamento) === 'FALHA') {
+        navigation.replace(Routes.PASSENGER_PAYMENT_FAILED, {
+          corridaId: result.id, metodo: selectedPayment, motivo: result.pagamento?.motivoRecusa ?? null,
+        });
         return;
       }
-
       irParaBusca(result.id);
     } catch (err: any) {
-      setError(err?.response?.data?.message ?? 'Não foi possível processar o pagamento. Tente novamente.');
+      // Erro de validação (método, cartão, Pix em aberto…) é definitivo para
+      // esta tentativa; queda de rede reusa a mesma chave no próximo toque.
+      if (err?.response) chaveRef.current = null;
+      if (erroDeCotacao(err)) {
+        // Cotação recusada (venceu/foi usada/divergiu) — já busca a nova para
+        // a próxima confirmação mostrar o preço certo.
+        const nova = await recotar().catch(() => null);
+        setError(nova
+          ? `A cotação expirou. Novo valor: ${fmtBRL(nova.total)}. Confirme novamente.`
+          : 'A cotação expirou. Volte e refaça a estimativa.');
+        return;
+      }
+      setError(mensagemDeErro(err, 'Não foi possível processar o pagamento. Tente novamente.'));
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleCopiarPix = async () => {
-    if (!pixPayload) return;
-    await Clipboard.setStringAsync(pixPayload);
-  };
+  const { tarifaBase, totalServicos, desconto, total: totalFinal, cupomMensagem } = resumoDaCotacao(cotacao);
 
-  const handleCancelar = async () => {
-    stopPolling();
-    if (corridaId) {
-      await rideRequestService.cancelarCorrida(corridaId, 'PASSAGEIRO_CANCELOU').catch(() => {});
-    }
-    navigation.goBack();
-  };
-
-  const totalServicos = estimate?.totalServicos ?? 0;
-  const desconto = Math.min(couponDesconto ?? 0, estimate?.total ?? 0);
-  const totalFinal = Math.max((estimate?.total ?? 0) - desconto, 0);
+  // RN-078 — o servidor confere de novo (allowsScheduling + antecedência).
+  const podeAgendar = !!cotacao?.categoria?.allowsScheduling;
+  const irParaAgendar = () => navigation.navigate(Routes.PASSENGER_SCHEDULE_RIDE, {
+    tenantId, origin, destination, stops, categoriaId, category, serviceOptionIds,
+    notes, cupomCodigo, selectedPayment,
+  });
 
   return (
     <ScreenBackground>
       <SafeAreaView style={s.container}>
         <View style={s.header}>
-          <TouchableOpacity style={s.backBtn} onPress={waitingPix ? handleCancelar : () => navigation.goBack()} activeOpacity={0.8}>
+          <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()} activeOpacity={0.8}>
             <Text style={s.backText}>‹</Text>
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
@@ -230,11 +287,11 @@ export default function ConfirmPaymentScreen() {
             <View style={s.summaryRowSplit}>
               <View>
                 <Text style={s.summaryLabel}>Distância</Text>
-                <Text style={s.summaryValue}>{estimate ? `${estimate.distanciaKm.toFixed(1)} km` : '—'}</Text>
+                <Text style={s.summaryValue}>{cotacao ? `${cotacao.distanciaKm.toFixed(1)} km` : '—'}</Text>
               </View>
               <View>
                 <Text style={s.summaryLabel}>Tempo</Text>
-                <Text style={s.summaryValue}>{estimate ? fmtDuration(estimate.tempoMin) : '—'}</Text>
+                <Text style={s.summaryValue}>{cotacao ? fmtDuration(cotacao.tempoMin) : '—'}</Text>
               </View>
             </View>
           </View>
@@ -243,7 +300,7 @@ export default function ConfirmPaymentScreen() {
           <View style={s.card}>
             <View style={s.summaryRow}>
               <Text style={s.summaryLabel}>Valor Base</Text>
-              <Text style={s.summaryValue}>{fmtBRL(estimate?.tarifaBase ?? 0)}</Text>
+              <Text style={s.summaryValue}>{fmtBRL(tarifaBase)}</Text>
             </View>
             {totalServicos > 0 && (
               <View style={s.summaryRow}>
@@ -257,61 +314,59 @@ export default function ConfirmPaymentScreen() {
                 <Text style={[s.summaryValue, { color: colors.success }]}>−{fmtBRL(desconto)}</Text>
               </View>
             )}
+            {!!cupomCodigo && desconto === 0 && !!cupomMensagem && !recotando && (
+              <Text style={[s.summaryLabel, { color: colors.error }]}>Cupom {cupomCodigo}: {cupomMensagem}</Text>
+            )}
             <View style={s.totalDivider} />
             <View style={s.summaryRowSplit}>
               <Text style={s.totalLabel}>Total da Corrida</Text>
-              <Text style={s.totalValue}>{fmtBRL(totalFinal)}</Text>
+              {recotando
+                ? <ActivityIndicator size="small" color={colors.turquoise} />
+                : <Text style={s.totalValue}>{fmtBRL(totalFinal)}</Text>}
             </View>
           </View>
 
           {/* Forma de pagamento */}
           <Text style={s.sectionTitle}>Forma de pagamento</Text>
-          <TouchableOpacity
-            style={s.paymentSelector}
-            onPress={() => !waitingPix && setPaymentPickerOpen(true)}
-            activeOpacity={0.8}
-            disabled={waitingPix}
-          >
+          <TouchableOpacity style={s.paymentSelector} onPress={() => setPaymentPickerOpen(true)} activeOpacity={0.8}>
             <Text style={s.paymentSelectorText}>{PAYMENT_LABEL[selectedPayment]}</Text>
-            {!waitingPix && <ChevronDown size={18} color={colors.authTextSecondary} />}
+            <ChevronDown size={18} color={colors.authTextSecondary} />
           </TouchableOpacity>
 
-          {waitingPix && pixQrCode && (
+          {ehCartao(selectedPayment) && cartoesCompat.length > 0 && (
+            <TouchableOpacity style={s.paymentSelector} onPress={() => setCardPickerOpen(true)} activeOpacity={0.8}>
+              <Text style={s.paymentSelectorText}>{cartaoEscolhido ? rotuloCartao(cartaoEscolhido) : 'Escolher cartão'}</Text>
+              <ChevronDown size={18} color={colors.authTextSecondary} />
+            </TouchableOpacity>
+          )}
+
+          {selectedPayment === 'PIX' && (
             <View style={s.pixCard}>
-              <Image source={{ uri: `data:image/png;base64,${pixQrCode}` }} style={s.pixQr} resizeMode="contain" />
-              <Text style={s.pixHint}>Escaneie o QR Code ou copie o código Pix. Assim que o pagamento for confirmado, a busca por motorista começa automaticamente.</Text>
-              <TouchableOpacity style={s.secondaryBtn} onPress={handleCopiarPix} activeOpacity={0.8}>
-                <Text style={s.secondaryBtnText}>Copiar código Pix</Text>
-              </TouchableOpacity>
-              <View style={s.waitingRow}>
-                <ActivityIndicator size="small" color={colors.turquoise} />
-                <Text style={s.waitingText}>Aguardando confirmação do pagamento…</Text>
-              </View>
+              <Text style={s.pixHint}>
+                O Pix é gerado no fim da corrida, pelo valor final. Você paga pelo QR Code ou copia e cola, aqui no app.
+              </Text>
             </View>
           )}
 
           {error && <Text style={s.errorText}>{error}</Text>}
         </ScrollView>
 
-        {!waitingPix && (
-          <View style={s.footer}>
-            <TouchableOpacity
-              style={[s.submitBtn, submitting && s.submitBtnDisabled]}
-              onPress={handleConfirmar}
-              disabled={submitting}
-              activeOpacity={0.85}
-            >
-              {submitting ? <ActivityIndicator color={colors.black} /> : <Text style={s.submitBtnText}>Confirmar e Continuar  →</Text>}
+        <View style={s.footer}>
+          <TouchableOpacity
+            style={[s.submitBtn, (submitting || recotando) && s.submitBtnDisabled]}
+            onPress={handleConfirmar}
+            disabled={submitting || recotando}
+            activeOpacity={0.85}
+          >
+            {submitting ? <ActivityIndicator color={colors.black} /> : <Text style={s.submitBtnText}>Confirmar e Continuar  →</Text>}
+          </TouchableOpacity>
+          {/* RN-078 — mesma corrida, para outro horário (só categoria agendável). */}
+          {podeAgendar && (
+            <TouchableOpacity style={s.scheduleBtn} onPress={irParaAgendar} disabled={submitting} activeOpacity={0.8}>
+              <Text style={s.secondaryBtnText}>Agendar para depois</Text>
             </TouchableOpacity>
-          </View>
-        )}
-        {waitingPix && (
-          <View style={s.footer}>
-            <TouchableOpacity style={s.cancelBtn} onPress={handleCancelar} activeOpacity={0.8}>
-              <Text style={s.cancelBtnText}>Cancelar solicitação</Text>
-            </TouchableOpacity>
-          </View>
-        )}
+          )}
+        </View>
       </SafeAreaView>
 
       <Modal visible={paymentPickerOpen} animationType="fade" transparent onRequestClose={() => setPaymentPickerOpen(false)}>
@@ -320,13 +375,37 @@ export default function ConfirmPaymentScreen() {
             {paymentOptions.map((opt) => (
               <TouchableOpacity
                 key={opt.value}
-                style={[s.pickerRow, opt.disabled && s.pickerRowDisabled]}
-                disabled={opt.disabled}
-                onPress={() => { setSelectedPayment(opt.value); setPaymentPickerOpen(false); }}
+                style={[s.pickerRow, !!opt.motivo && s.pickerRowDisabled]}
+                disabled={!!opt.motivo}
+                onPress={() => escolherMetodo(opt.value)}
                 activeOpacity={0.7}
               >
-                <Text style={[s.pickerRowText, opt.value === selectedPayment && s.pickerRowTextSel]}>{opt.label}</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={[s.pickerRowText, opt.value === selectedPayment && s.pickerRowTextSel]}>{opt.label}</Text>
+                  {opt.motivo ? <Text style={s.pickerRowHint}>{opt.motivo}</Text> : null}
+                </View>
                 {opt.value === selectedPayment && <Text style={s.pickerRowCheck}>✓</Text>}
+              </TouchableOpacity>
+            ))}
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* TELA-16 — PASSENGER_SELECT_CARD: qual cartão paga esta corrida */}
+      <Modal visible={cardPickerOpen} animationType="fade" transparent onRequestClose={() => setCardPickerOpen(false)}>
+        <TouchableOpacity style={s.pickerOverlay} activeOpacity={1} onPress={() => setCardPickerOpen(false)}>
+          <View style={s.pickerCard}>
+            {cartoesCompat.map((c) => (
+              <TouchableOpacity
+                key={c.id}
+                style={s.pickerRow}
+                onPress={() => { setCartaoId(c.id); chaveRef.current = null; setCardPickerOpen(false); }}
+                activeOpacity={0.7}
+              >
+                <Text style={[s.pickerRowText, c.id === cartaoId && s.pickerRowTextSel]}>
+                  {rotuloCartao(c)}{c.isPrincipal ? ' · principal' : ''}
+                </Text>
+                {c.id === cartaoId && <Text style={s.pickerRowCheck}>✓</Text>}
               </TouchableOpacity>
             ))}
           </View>
@@ -400,6 +479,10 @@ function createStyles(c: ThemeColors, theme: ThemeMode) {
       shadowColor: c.turquoise, shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.35, shadowRadius: 12, elevation: 8,
     },
     submitBtnDisabled: { opacity: 0.4 },
+    scheduleBtn: {
+      marginTop: 10, backgroundColor: c.authSurface, borderRadius: 14, borderWidth: 1, borderColor: c.authBorder,
+      paddingVertical: 13, alignItems: 'center',
+    },
     submitBtnText: { fontSize: 16, fontWeight: '700', color: c.black },
     cancelBtn: {
       backgroundColor: c.authSurface, borderRadius: 14, paddingVertical: 15, alignItems: 'center',
@@ -421,5 +504,6 @@ function createStyles(c: ThemeColors, theme: ThemeMode) {
     pickerRowText: { fontSize: 14.5, color: textColor, fontWeight: '500' },
     pickerRowTextSel: { color: accentText, fontWeight: '700' },
     pickerRowCheck: { color: accentText, fontWeight: '700', fontSize: 15 },
+    pickerRowHint: { fontSize: 11.5, color: c.authTextSecondary, marginTop: 3 },
   });
 }

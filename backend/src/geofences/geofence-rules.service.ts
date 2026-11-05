@@ -1,11 +1,15 @@
 import { ContextoDeRede } from '../common/rls/rls-context';
-import { ConflictException, Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, OnModuleInit, OnModuleDestroy, UnprocessableEntityException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import Redis from 'ioredis';
 import { Geofence, GeofenceStatus } from './entities/geofence.entity';
-import { pontoEmCerca, Ponto } from '../common/geo/geo.util';
+import { pontoEmCerca, Ponto, Retangulo, retanguloDasCercas } from '../common/geo/geo.util';
 import { MetricsService } from '../observability/metrics.service';
+
+// COMP-F1-03 — folga além da área de atendimento na busca de endereços (destino
+// logo depois do limite da cerca, bairro vizinho).
+export const MARGEM_BUSCA_ENDERECO_KM = 10;
 
 // ───────────────────────────────────────────────────────────────────────────────
 // Gate Cercas Geográficas — Critério 6 (BUG CRÍTICO DE NEGÓCIO).
@@ -148,6 +152,7 @@ export class GeofenceRulesService implements OnModuleInit, OnModuleDestroy {
       'g.id', 'g.tenantId', 'g.nome', 'g.tipoCobertura', 'g.tipoDesenho',
       'g.poligono', 'g.circuloCentro', 'g.circuloRaioMetros',
       'g.categoriasTodas', 'g.categoriasIds', 'g.regras',
+      'g.categoriaUrbana', 'g.tipoAreaOperacional', 'g.multiplicadorTarifa',
     ];
     // Duas queries indexadas (idx_geofences_tenant_ativa + idx_geofences_rede_ativa)
     // em vez de `tenant_id = X OR IS NULL` — que vira Seq Scan a 100k cercas.
@@ -224,6 +229,73 @@ export class GeofenceRulesService implements OnModuleInit, OnModuleDestroy {
     } finally {
       fim();
     }
+  }
+
+  /**
+   * RN-043 / P0-13 — área de cobertura da franquia. São as cercas ATIVAS do
+   * PRÓPRIO tenant (as de rede são da Matriz e não definem onde a unidade
+   * atende), de despacho (`categoriaUrbana` nula — Zonas Urbanas/Áreas
+   * Operacionais são camadas de análise/preço) e que permitem embarque (uma
+   * cerca "sem embarque" é zona de restrição, não de atendimento).
+   *   • `NAO_CONFIGURADA` — a franquia não desenhou nenhuma: nada a validar
+   *     (tenant legado continua operando; a resposta declara a situação).
+   *   • `DENTRO` / `FORA` — o ponto está (ou não) em alguma delas.
+   */
+  async cobertura(tenantId: string, ponto: Ponto | null | undefined): Promise<'NAO_CONFIGURADA' | 'DENTRO' | 'FORA'> {
+    const cercas = (await this.carregarCercas(tenantId)).filter((c) =>
+      c.tenantId === tenantId && !c.categoriaUrbana && c.regras?.permitirEmbarque !== false);
+    if (cercas.length === 0) return 'NAO_CONFIGURADA';
+    if (!ponto || !Number.isFinite(ponto.lat) || !Number.isFinite(ponto.lng)) return 'FORA';
+    return cercas.some((c) => pontoEmCerca(ponto, c)) ? 'DENTRO' : 'FORA';
+  }
+
+  /**
+   * COMP-F1-03 — retângulo da área de atendimento (mesmas cercas de
+   * cobertura()) com margem, para restringir a busca de endereços do app.
+   * null = área não configurada (ou CIDADE_INTEIRA): a busca segue só com
+   * viés pela posição do passageiro.
+   */
+  async retanguloDaCobertura(tenantId: string, margemKm = MARGEM_BUSCA_ENDERECO_KM): Promise<Retangulo | null> {
+    const cercas = (await this.carregarCercas(tenantId)).filter((c) =>
+      c.tenantId === tenantId && !c.categoriaUrbana && c.regras?.permitirEmbarque !== false);
+    return retanguloDasCercas(cercas, margemKm);
+  }
+
+  /** RN-043 — 422 `FORA_DA_AREA_DE_COBERTURA` quando a origem está fora da área da franquia. */
+  async assertCobertura(tenantId: string, origem: Ponto | null | undefined): Promise<'NAO_CONFIGURADA' | 'DENTRO'> {
+    const r = await this.cobertura(tenantId, origem);
+    if (r === 'FORA') {
+      throw new UnprocessableEntityException({
+        code: 'FORA_DA_AREA_DE_COBERTURA',
+        message: 'Ainda não atendemos este local de embarque. Escolha um ponto dentro da área de atendimento.',
+      });
+    }
+    return r;
+  }
+
+  /**
+   * RN-044 — multiplicador de tarifa da cerca (`Geofence.multiplicadorTarifa`,
+   * ex.: 1.5 numa Área Operacional de alta demanda). Antes era gravado pelo
+   * painel e nunca lido. Só cercas do PRÓPRIO tenant (preço é decisão do
+   * Franqueado — cerca de rede da Matriz não mexe na tarifa), ativas, que casam
+   * a categoria e contêm o ponto (a origem). Várias → vale a MAIOR. Nenhuma,
+   * valor nulo ou ≤ 0 → 1 (sem efeito).
+   */
+  async multiplicadorTarifa(
+    tenantId: string,
+    categoriaId: string | null | undefined,
+    ponto: Ponto | null | undefined,
+  ): Promise<{ multiplicador: number; cercaId: string | null }> {
+    const neutro = { multiplicador: 1, cercaId: null };
+    if (!ponto || !Number.isFinite(ponto.lat) || !Number.isFinite(ponto.lng)) return neutro;
+    let melhor: { multiplicador: number; cercaId: string | null } | null = null;
+    for (const cerca of await this.carregarCercas(tenantId)) {
+      const m = Number(cerca.multiplicadorTarifa);
+      if (cerca.tenantId !== tenantId || !(m > 0) || m === 1) continue;
+      if (!this.categoriaCasada(cerca, categoriaId) || !pontoEmCerca(ponto, cerca)) continue;
+      if (!melhor || m > melhor.multiplicador) melhor = { multiplicador: m, cercaId: cerca.id };
+    }
+    return melhor ?? neutro;
   }
 
   /** Lança ConflictException se alguma cerca ATIVA bloquear a ação no ponto. */

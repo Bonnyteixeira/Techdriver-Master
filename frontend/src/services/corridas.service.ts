@@ -2,6 +2,8 @@ import api from "./api";
 
 export type CorridaStatus =
   | "SOLICITADA"
+  // EST-07 — pré-autorização do cartão em curso (antes da busca).
+  | "AGUARDANDO_PAGAMENTO"
   | "BUSCANDO_MOTORISTA"
   | "MOTORISTA_ACEITO"
   | "MOTORISTA_A_CAMINHO"

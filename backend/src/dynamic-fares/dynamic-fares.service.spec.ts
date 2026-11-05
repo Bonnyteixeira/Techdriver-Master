@@ -9,7 +9,7 @@ import { Geofence, GeofenceStatus, GeofenceTipoDesenho } from '../geofences/enti
 import { AuditLog } from '../audit-logs/entities/audit-log.entity';
 import { MetricsService } from '../observability/metrics.service';
 import { AuditLogsSealerService } from '../audit-logs/audit-logs-sealer.service';
-import { DynamicFaresService } from './dynamic-fares.service';
+import { DynamicFaresService, indiceDeDemanda } from './dynamic-fares.service';
 import { Role } from '../roles/roles.enum';
 
 const franquiaA = { sub: 'u1', role: Role.TENANT_ADMIN, tenantId: 'tenant-A' };
@@ -214,5 +214,68 @@ describe('DynamicFaresService.list — keyset pagination (Achado 4)', () => {
     const r = await service.list('tenant-A', { limit: 5 });
     expect(r.items).toHaveLength(5);
     expect(r.nextCursor).toBeTruthy();
+  });
+});
+
+// F2-12 — tarifa dinâmica por demanda (pedidos aguardando ÷ motoristas online).
+describe('DynamicFaresService.calcular — F2-12 dinâmica por demanda', () => {
+  let service: DynamicFaresService;
+  const DIAS = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
+  const regraDemanda = (demandaMinima: number | null, percentual = 20) => baseRule({
+    dias: [...DIAS], horarios: [{ horaInicio: '00:00', horaFim: '23:59', percentual }], demandaMinima,
+  });
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    configRepo.findOne.mockResolvedValue({ tenantId: 'tenant-A', modoCombinacao: DynamicFareCombineMode.SOMA });
+    geoRepo.find.mockResolvedValue([]);
+    ruleRepo.manager.query = jest.fn();
+    service = await build();
+  });
+
+  it('índice: pedidos ÷ online; ninguém online com pedido esperando = escassez total', () => {
+    expect(indiceDeDemanda(6, 4)).toBe(1.5);
+    expect(indiceDeDemanda(0, 4)).toBe(0);
+    expect(indiceDeDemanda(3, 0)).toBe(Number.POSITIVE_INFINITY);
+    expect(indiceDeDemanda(0, 0)).toBe(0);
+  });
+
+  it('regra com demanda mínima só vale quando o índice do tenant alcança o mínimo', async () => {
+    ruleRepo.find.mockResolvedValue([regraDemanda(1.5)]);
+    ruleRepo.manager.query.mockResolvedValueOnce([{ pedidos: '8', online: '4' }]); // índice 2
+    const alta = await service.calcular({ tenantId: 'tenant-A', at: new Date() });
+    expect(alta.percentual).toBe(20);
+    expect(alta.indiceDemanda).toBe(2);
+    const [sql, params] = ruleRepo.manager.query.mock.calls[0];
+    expect(sql).toContain("status IN ('SOLICITADA', 'BUSCANDO_MOTORISTA')");
+    expect(sql).toContain("online_status = 'ONLINE'");
+    expect(params).toEqual(['tenant-A', 15]);
+
+    const outro = await build();
+    ruleRepo.manager.query.mockResolvedValueOnce([{ pedidos: '2', online: '4' }]); // índice 0,5
+    expect((await outro.calcular({ tenantId: 'tenant-A', at: new Date() })).percentual).toBe(0);
+  });
+
+  it('regra sem demanda mínima não consulta a demanda (comportamento de antes)', async () => {
+    ruleRepo.find.mockResolvedValue([regraDemanda(null, 10)]);
+    const r = await service.calcular({ tenantId: 'tenant-A', at: new Date() });
+    expect(r.percentual).toBe(10);
+    expect(ruleRepo.manager.query).not.toHaveBeenCalled();
+    expect(r).not.toHaveProperty('indiceDemanda');
+  });
+
+  it('agendamento (horário longe de agora) nunca usa a demanda de hoje', async () => {
+    ruleRepo.find.mockResolvedValue([regraDemanda(1)]);
+    const amanha = new Date(Date.now() + 24 * 3_600_000);
+    const r = await service.calcular({ tenantId: 'tenant-A', at: amanha });
+    expect(r.percentual).toBe(0);
+    expect(ruleRepo.manager.query).not.toHaveBeenCalled();
+  });
+
+  it('índice em cache curto: duas cotações seguidas consultam o banco uma vez', async () => {
+    ruleRepo.manager.query.mockResolvedValue([{ pedidos: '1', online: '1' }]);
+    await service.indiceDemanda('tenant-A');
+    await service.indiceDemanda('tenant-A');
+    expect(ruleRepo.manager.query).toHaveBeenCalledTimes(1);
   });
 });

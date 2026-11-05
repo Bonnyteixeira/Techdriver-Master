@@ -1,16 +1,16 @@
-import { executarComoRede } from '../common/rls/rls-context';
-import { Injectable, ForbiddenException, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, ForbiddenException, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import { PassengerPixKey } from '../security/entities/passenger-pix-key.entity';
-import { PassengerCardToken } from '../security/entities/passenger-card-token.entity';
+import { PassengerCardToken, PassengerCardTipo } from '../security/entities/passenger-card-token.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
-import { TenantPaymentProvider } from '../payment-providers/entities/tenant-payment-provider.entity';
-import { PaymentProviderCredentials } from '../payment-providers/interfaces/payment-provider.interface';
-import { AsaasAdapter } from '../payment-providers/adapters/asaas.adapter';
+import { CapacidadeAusenteError } from '../payment-providers/interfaces/payment-provider.interface';
+import { PaymentRouterService, RoutingCandidate } from '../payment-providers/payment-router.service';
+import { ContextoNegocio, MetodoPagamento } from '../payment-providers/entities/payment-routing-rule.entity';
+import { ConfigPagamentoCorrida, MetodosCorridaService } from '../payment-providers/metodos-corrida.service';
 import { CreatePassengerPixKeyDto } from './dto/create-passenger-pix-key.dto';
 import { UpdatePassengerPixKeyDto } from './dto/update-passenger-pix-key.dto';
-import { TokenizeCardDto } from './dto/tokenize-card.dto';
+import { ConfirmarCartaoDto } from './dto/confirmar-cartao.dto';
 import { PagamentoMetodo } from '../corridas/entities/corrida.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { SiemService } from '../siem/siem.service';
@@ -22,6 +22,8 @@ import { NotificationsService } from '../notifications/notifications.service';
 // pelo JWT (nunca por id vindo do cliente).
 @Injectable()
 export class PassengerPaymentMethodsService {
+  private readonly logger = new Logger(PassengerPaymentMethodsService.name);
+
   constructor(
     @InjectRepository(PassengerPixKey)
     private readonly pixRepo: Repository<PassengerPixKey>,
@@ -29,9 +31,8 @@ export class PassengerPaymentMethodsService {
     private readonly cardRepo: Repository<PassengerCardToken>,
     @InjectRepository(Passageiro)
     private readonly passageirosRepo: Repository<Passageiro>,
-    @InjectRepository(TenantPaymentProvider)
-    private readonly providersRepo: Repository<TenantPaymentProvider>,
-    private readonly asaasAdapter: AsaasAdapter,
+    private readonly router: PaymentRouterService,
+    private readonly metodosCorrida: MetodosCorridaService,
     private readonly auditLogsService: AuditLogsService,
     private readonly siemService: SiemService,
     private readonly notificationsService: NotificationsService,
@@ -173,36 +174,24 @@ export class PassengerPaymentMethodsService {
     return this.findOwnPixKey(passageiro.id, id);
   }
 
-  // ─── Cartão tokenizado ──────────────────────────────────────────────────
+  // ─── Cartão (P0-01 / CAP-02 / CAP-03) ──────────────────────────────────
+  // PCI: número e CVV nunca passam por este backend. O cartão é cadastrado no
+  // aparelho pelo SDK do gateway resolvido pelo Motor de Roteamento para o
+  // tenant (regra CORRIDA/CARTAO_* — Stripe primeiro, D2): o backend prepara
+  // a intenção de cadastro (SetupIntent), entrega ao app só a chave PÚBLICA e
+  // o client_secret de uso único, e depois confirma lendo do gateway o token
+  // reutilizável (PaymentMethod), bandeira e últimos 4. Nenhum gateway fixo:
+  // sem regra/gateway capaz, erro explícito ("nenhum gateway configurado…").
 
-  // Resolve o TenantPaymentProvider ASAAS ativo do tenant, caindo pro
-  // default global (tenantId NULL) se a franquia não tiver o próprio —
-  // mesma filosofia de merge global+override já usada em SettingsService/
-  // PaymentRouterService. Independente do Payment Routing Engine (que
-  // resolve por contexto de negócio + método de pagamento pra COBRANÇA) —
-  // tokenizar um cartão não é uma cobrança, é cadastro de meio de pagamento.
-  private async resolveAsaasProvider(tenantId: string): Promise<TenantPaymentProvider> {
-    let provider = await this.providersRepo.findOne({ where: { tenantId, fornecedor: 'ASAAS', status: 'ATIVO' } });
-    if (!provider) {
-      // RLS Fase C: gateway de REDE (tenant_id NULL, com credenciais) é invisível
-      // ao contexto do passageiro — elevação declarada só para este fallback.
-      provider = await executarComoRede('pagamentos:gateway-de-rede-tokenizacao',
-        () => this.providersRepo.findOne({ where: { tenantId: IsNull(), fornecedor: 'ASAAS', status: 'ATIVO' } }));
-    }
-    if (!provider) throw new BadRequestException('Nenhum gateway de pagamento configurado para tokenização de cartão');
-    return provider;
+  // CAP-02 — o que o app pode oferecer na corrida deste tenant.
+  async paymentConfig(userId: string): Promise<ConfigPagamentoCorrida> {
+    const passageiro = await this.resolvePassageiro(userId);
+    return this.metodosCorrida.configuracao(passageiro.tenantId, passageiro);
   }
 
-  private credentialsOf(provider: TenantPaymentProvider): PaymentProviderCredentials {
-    return {
-      ambiente: provider.ambiente,
-      publicKey: provider.publicKey,
-      secretKey: provider.secretKey,
-      accessToken: provider.accessToken,
-      webhookSecret: provider.webhookSecret,
-      certificado: provider.certificado,
-      chavePix: provider.chavePix,
-    };
+  private async gatewayDeCartao(tenantId: string): Promise<RoutingCandidate> {
+    const cadeia = await this.router.resolverCadeiaObrigatoria(tenantId, ContextoNegocio.CORRIDA, MetodoPagamento.CARTAO_CREDITO, 'tokenizacaoCliente');
+    return cadeia[0];
   }
 
   async listCards(userId: string): Promise<Omit<PassengerCardToken, 'gatewayToken'>[]> {
@@ -211,51 +200,70 @@ export class PassengerPaymentMethodsService {
     return cards.map(({ gatewayToken: _gatewayToken, ...rest }) => rest);
   }
 
-  async tokenizeCard(userId: string, dto: TokenizeCardDto, remoteIp?: string): Promise<Omit<PassengerCardToken, 'gatewayToken'>> {
+  async prepararCadastroCartao(userId: string): Promise<{
+    provider: string; tenantPaymentProviderId: string; chavePublica: string; clientSecret: string; setupId: string;
+  }> {
     const passageiro = await this.resolvePassageiro(userId);
-    const provider = await this.resolveAsaasProvider(passageiro.tenantId);
-
-    // Reaproveita o gatewayCustomerId de um cartão anterior no mesmo
-    // provedor, em vez de criar um customer novo no Asaas a cada cartão.
-    const cartaoExistente = await this.cardRepo.findOne({
-      where: { passengerId: passageiro.id, tenantPaymentProviderId: provider.id },
+    const gateway = await this.gatewayDeCartao(passageiro.tenantId);
+    if (!gateway.adapter.prepararCadastroCartao) throw new CapacidadeAusenteError(gateway.adapter.code, 'tokenizacaoCliente');
+    // Reaproveita o Customer de um cartão anterior no mesmo gateway.
+    const anterior = await this.cardRepo.findOne({
+      where: { passengerId: passageiro.id, tenantPaymentProviderId: gateway.tenantPaymentProvider.id },
       order: { createdAt: 'ASC' },
     });
-
-    const resultado = await this.asaasAdapter.tokenizeCard(this.credentialsOf(provider), {
-      customerId: cartaoExistente?.gatewayCustomerId,
+    const preparado = await gateway.adapter.prepararCadastroCartao(gateway.credentials, {
+      clienteExternoId: anterior?.gatewayCustomerId ?? null,
       customerName: passageiro.name,
-      customerDocument: passageiro.cpf,
-      customerEmail: passageiro.email,
-      holderName: dto.holderName,
-      number: dto.number,
-      expiryMonth: dto.expiryMonth,
-      expiryYear: dto.expiryYear,
-      ccv: dto.ccv,
-      remoteIp: remoteIp ?? '0.0.0.0',
+      customerEmail: passageiro.email ?? undefined,
+      externalReference: passageiro.id,
     });
+    return {
+      provider: gateway.adapter.code,
+      tenantPaymentProviderId: gateway.tenantPaymentProvider.id,
+      chavePublica: preparado.chavePublica,
+      clientSecret: preparado.clientSecret,
+      setupId: preparado.setupId,
+    };
+  }
 
-    const brand = resultado.creditCardBrand;
-    const last4 = resultado.creditCardNumber?.slice(-4) ?? dto.number.slice(-4);
+  async confirmarCadastroCartao(userId: string, dto: ConfirmarCartaoDto): Promise<Omit<PassengerCardToken, 'gatewayToken'>> {
+    const passageiro = await this.resolvePassageiro(userId);
+    const gateway = await this.gatewayDeCartao(passageiro.tenantId);
+    if (!gateway.adapter.confirmarCadastroCartao) throw new CapacidadeAusenteError(gateway.adapter.code, 'tokenizacaoCliente');
+    const cartao = await gateway.adapter.confirmarCadastroCartao(gateway.credentials, dto.setupId);
+    // IDOR: o SetupIntent precisa ter nascido para ESTE passageiro (metadado
+    // gravado em prepararCadastroCartao) — nunca anexa cartão de outra conta.
+    if (cartao.externalReference !== passageiro.id) {
+      throw new ForbiddenException('Este cadastro de cartão não pertence à sua conta.');
+    }
+    const repetido = await this.cardRepo.findOne({ where: { passengerId: passageiro.id, gatewayToken: cartao.tokenCartao } });
+    if (repetido) {
+      const { gatewayToken: _t, ...semToken } = repetido;
+      return semToken;
+    }
+    // F3-05 — crédito × débito vem do emissor (funding) quando o gateway diz;
+    // a escolha do app só vale quando o gateway não informa.
+    const tipo = cartao.funcao === 'debit' ? PassengerCardTipo.DEBITO
+      : cartao.funcao === 'credit' ? PassengerCardTipo.CREDITO
+        : (dto.tipo ?? PassengerCardTipo.CREDITO);
     const existentes = await this.cardRepo.count({ where: { passengerId: passageiro.id } });
-
     const card = await this.cardRepo.save(this.cardRepo.create({
       tenantId: passageiro.tenantId,
       passengerId: passageiro.id,
-      tenantPaymentProviderId: provider.id,
-      gatewayCustomerId: resultado.customerId,
-      gatewayToken: resultado.creditCardToken,
-      brand,
-      last4,
-      holderName: dto.holderName,
-      tipo: dto.tipo,
-      expMonth: Number(dto.expiryMonth),
-      expYear: Number(dto.expiryYear),
+      tenantPaymentProviderId: gateway.tenantPaymentProvider.id,
+      gatewayCustomerId: cartao.clienteExternoId,
+      gatewayToken: cartao.tokenCartao,
+      brand: cartao.bandeira,
+      last4: cartao.ultimos4,
+      holderName: cartao.titular,
+      tipo,
+      expMonth: cartao.expMes,
+      expYear: cartao.expAno,
       isPrincipal: existentes === 0,
     }));
 
-    this.registrarAlteracao(passageiro, 'PAYMENT_METHOD_CARD_TOKENIZED', { id: card.id, brand, last4 });
-    this.notificar(passageiro, 'Novo cartão cadastrado', `Cartão ${brand ?? ''} final ${last4} adicionado às suas formas de pagamento.`);
+    this.registrarAlteracao(passageiro, 'PAYMENT_METHOD_CARD_TOKENIZED', { id: card.id, brand: card.brand, last4: card.last4, gateway: gateway.adapter.code });
+    this.notificar(passageiro, 'Novo cartão cadastrado', `Cartão ${card.brand ?? ''} final ${card.last4 ?? ''} adicionado às suas formas de pagamento.`);
 
     const { gatewayToken: _gatewayToken, ...semToken } = card;
     return semToken;
@@ -271,6 +279,12 @@ export class PassengerPaymentMethodsService {
     const passageiro = await this.resolvePassageiro(userId);
     const card = await this.findOwnCard(passageiro.id, id);
     await this.cardRepo.delete(id);
+    // Desanexa do gateway (best-effort): o token deixa de ser cobrável lá também.
+    const gateway = await this.router.candidatoPorProviderId(card.tenantPaymentProviderId).catch(() => null);
+    if (gateway?.adapter.removerCartao) {
+      await gateway.adapter.removerCartao(gateway.credentials, card.gatewayToken)
+        .catch((err) => this.logger.warn(`Remover cartão ${id} no gateway falhou: ${(err as Error).message}`));
+    }
     if (card.isPrincipal) {
       const proximo = await this.cardRepo.findOne({ where: { passengerId: passageiro.id }, order: { createdAt: 'ASC' } });
       if (proximo) await this.cardRepo.update(proximo.id, { isPrincipal: true });

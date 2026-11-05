@@ -38,6 +38,17 @@ function MIcon({ name, color }: { name: string; color: string }) {
           </View>
         </View>
       );
+    case 'calendar':
+      return (
+        <View style={{ width: S, height: S, alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ width: 17, height: 15, borderRadius: 3, borderWidth: bw, borderColor: c, marginTop: 2 }}>
+            <View style={{ height: bw, backgroundColor: c, marginTop: 3 }} />
+            <View style={{ width: 4, height: 3.5, backgroundColor: c, borderRadius: 1, marginTop: 2.5, marginLeft: 2.5 }} />
+          </View>
+          <View style={{ position: 'absolute', top: 0, left: 5, width: bw, height: 4, backgroundColor: c, borderRadius: 1 }} />
+          <View style={{ position: 'absolute', top: 0, right: 5, width: bw, height: 4, backgroundColor: c, borderRadius: 1 }} />
+        </View>
+      );
     case 'wallet':
       return (
         <View style={{ width: S, height: S, alignItems: 'center', justifyContent: 'center' }}>
@@ -392,6 +403,7 @@ function PassengerMenu({ visible, onClose, onNavigate }: PassengerMenuProps) {
             <MenuItem icon="user" label="Meu Perfil" onPress={() => nav(Routes.PASSENGER_PROFILE)} />
             <MenuItem icon="bell" label="Notificações" badge={unreadNotifications} onPress={() => nav(Routes.PASSENGER_NOTIFICATIONS)} />
             <MenuItem icon="clock" label="Histórico" onPress={() => nav(Routes.PASSENGER_HISTORY)} />
+            <MenuItem icon="calendar" label="Corridas agendadas" onPress={() => nav(Routes.PASSENGER_SCHEDULED_RIDES)} />
             <MenuItem icon="wallet" label="Carteira" onPress={() => nav(Routes.PASSENGER_WALLET)} />
             <MenuItem icon="card" label="Formas de Pagamento" onPress={() => nav(Routes.PASSENGER_PAYMENTS)} />
             <MenuItem icon="add-user" label="Indicação" onPress={() => nav(Routes.PASSENGER_REFERRALS)} />

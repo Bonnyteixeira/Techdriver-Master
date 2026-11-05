@@ -20,7 +20,7 @@ import { ChartCard, InsightsViewToggle, SectionCard, SegurancaPageHeader, Segura
 import RiscoMonitoramentoMap from "../components/RiscoMonitoramentoMap";
 import { useCarregamento } from "../../../hooks/useCarregamento";
 
-const ATIVAS: CorridaStatus[] = ["SOLICITADA", "BUSCANDO_MOTORISTA", "MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
+const ATIVAS: CorridaStatus[] = ["SOLICITADA", "AGUARDANDO_PAGAMENTO", "BUSCANDO_MOTORISTA", "MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
 
 function isHoje(iso: string): boolean {
   const d = new Date(iso), h = new Date();

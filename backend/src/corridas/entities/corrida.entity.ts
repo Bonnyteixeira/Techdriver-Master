@@ -3,6 +3,10 @@ import { decimalTransformer } from '../../common/utils/decimal.transformer';
 
 export enum CorridaStatus {
   SOLICITADA = 'SOLICITADA',
+  // EST-07 — pré-autorização do cartão em curso; só depois dela a corrida
+  // entra em BUSCANDO_MOTORISTA (e a janela de despacho começa). Pix é
+  // pós-pago (D3) e Carteira/Dinheiro resolvem na hora: não passam por aqui.
+  AGUARDANDO_PAGAMENTO = 'AGUARDANDO_PAGAMENTO',
   BUSCANDO_MOTORISTA = 'BUSCANDO_MOTORISTA',
   MOTORISTA_ACEITO = 'MOTORISTA_ACEITO',
   MOTORISTA_A_CAMINHO = 'MOTORISTA_A_CAMINHO',
@@ -25,6 +29,8 @@ export enum PagamentoStatus {
   APROVADO = 'APROVADO',
   RECUSADO = 'RECUSADO',
   ESTORNADO = 'ESTORNADO',
+  // RN-052 — estorno pedido, ainda não confirmado pelo gateway (retry em curso).
+  ESTORNO_PENDENTE = 'ESTORNO_PENDENTE',
 }
 
 export enum CancelamentoMotivo {
@@ -45,6 +51,8 @@ export enum CancelamentoMotivo {
   // vez de deixá-la presa pra sempre em SOLICITADA (ver
   // CorridasService.aprovarOperacional).
   REJEITADA_OPERACIONALMENTE = 'REJEITADA_OPERACIONALMENTE',
+  // P0-04 / F3-13 — cartão recusado sem nova tentativa no prazo (migration 1700000203000).
+  PAGAMENTO_RECUSADO = 'PAGAMENTO_RECUSADO',
 }
 
 @Entity('corridas')
@@ -159,6 +167,15 @@ export class Corrida {
   @Column({ name: 'valor_total', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
   valorTotal: number;
 
+  // RN-041 / P0-12 — cotação de que a corrida nasceu (corrida_cotacoes) e o
+  // preço travado nela, usado na cobrança/reserva da confirmação no lugar de
+  // um recálculo. O valor FINAL continua sendo fechado em finalizar().
+  @Column({ name: 'cotacao_id', type: 'uuid', nullable: true })
+  cotacaoId: string | null;
+
+  @Column({ name: 'valor_cotado', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
+  valorCotado: number | null;
+
   @Column({ name: 'comissao_plataforma', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
   comissaoPlataforma: number;
 
@@ -212,7 +229,7 @@ export class Corrida {
   // efetivo (cascata Categoria→Tenant→Rede) e cresce por incrementoKm a cada
   // tempoEntreExpansoesSeg até raioMaximoKm; motoristasRecusaram é a lista de
   // quem recusou EXPLICITAMENTE esta corrida (ver recusar()) — nunca
-  // reconvocado numa onda seguinte quando reencaminharRecusadas=false.
+  // reconvocado nesta busca (RN-053).
   @Column({ name: 'raio_atual_km', type: 'decimal', precision: 6, scale: 2, nullable: true, transformer: decimalTransformer })
   raioAtualKm: number | null;
 
@@ -221,6 +238,21 @@ export class Corrida {
 
   @Column({ name: 'dispatch_wave', type: 'int', default: 0 })
   dispatchWave: number;
+
+  // P0-08 / RN-053 — relógios da busca (ver corridas/despacho-janela.ts).
+  // despachoIniciadoAt: instante em que a corrida entrou em BUSCANDO_MOTORISTA
+  // (aprovação do pagamento/operação), não a criação. ofertasEnviadasEm:
+  // motoristaId → epoch (s, relógio do Postgres) em que a oferta chegou a ele —
+  // o timer de cada oferta. motoristasExpiraram: quem deixou a oferta vencer
+  // sem responder; como quem recusou, não é reconvocado na mesma busca.
+  @Column({ name: 'despacho_iniciado_at', type: 'timestamptz', nullable: true })
+  despachoIniciadoAt: Date | null;
+
+  @Column({ name: 'ofertas_enviadas_em', type: 'jsonb', nullable: true })
+  ofertasEnviadasEm: Record<string, number> | null;
+
+  @Column({ name: 'motoristas_expiraram', type: 'jsonb', nullable: true })
+  motoristasExpiraram: string[] | null;
 
   // Serviços Personalizados solicitados pelo passageiro (Split 2 — Card de
   // Oferta de Corrida). Aponta para o mesmo catálogo real já usado no

@@ -95,7 +95,7 @@ export async function getOperacional(tenantId?: string): Promise<OperacionalData
   const duracoes = finalizadas.map((c) => c.duracaoMinutos ?? 0).filter((d) => d > 0);
 
   const statusLabel: Record<string, string> = {
-    SOLICITADA: "Solicitada", BUSCANDO_MOTORISTA: "Buscando Motorista", MOTORISTA_ACEITO: "Motorista Aceito",
+    SOLICITADA: "Solicitada", AGUARDANDO_PAGAMENTO: "Aguardando Pagamento", BUSCANDO_MOTORISTA: "Buscando Motorista", MOTORISTA_ACEITO: "Motorista Aceito",
     MOTORISTA_A_CAMINHO: "A Caminho", MOTORISTA_CHEGOU: "Chegou", EM_ANDAMENTO: "Em Andamento", FINALIZADA: "Finalizada", CANCELADA: "Cancelada",
   };
   const fluxo = agruparContagem(corridas, (c) => statusLabel[c.status] ?? c.status);

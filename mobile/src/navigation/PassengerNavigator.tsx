@@ -33,10 +33,22 @@ export default function PassengerNavigator() {
       <Stack.Screen name={Routes.PASSENGER_RIDE_TRACKING} getComponent={() => require('@modules/passenger/rides/RideTrackingScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_RIDE_ACTIVE} getComponent={() => require('@modules/passenger/rides/RideActiveScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_RIDE_COMPLETED} getComponent={() => require('@modules/passenger/rides/RideCompletedScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_NO_DRIVER_FOUND} getComponent={() => require('@modules/passenger/rides/NoDriverFoundScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_CATEGORY_DETAIL} getComponent={() => require('@modules/passenger/rides/CategoryDetailScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_PICKUP_ADJUST} getComponent={() => require('@modules/passenger/rides/PickupAdjustScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_SCHEDULE_RIDE} getComponent={() => require('@modules/passenger/scheduling/ScheduleRideScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_SCHEDULED_RIDES} getComponent={() => require('@modules/passenger/scheduling/ScheduledRidesScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_NOTIFICATIONS} getComponent={() => require('@modules/shared/notifications/NotificationsScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_NOTIFICATION_DETAIL} getComponent={() => require('@modules/shared/notifications/NotificationDetailScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_HISTORY} getComponent={() => require('@modules/passenger/history/HistoryScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_RIDE_DETAIL} getComponent={() => require('@modules/passenger/history/RideDetailScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_RIDE_RECEIPT} getComponent={() => require('@modules/passenger/history/RideReceiptScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_FARE_DISPUTE} getComponent={() => require('@modules/passenger/disputes/FareDisputeScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_FARE_DISPUTE_DETAIL} getComponent={() => require('@modules/passenger/disputes/FareDisputeDetailScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_TIP} getComponent={() => require('@modules/passenger/tips/TipScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_PAYMENT_FAILED} getComponent={() => require('@modules/passenger/payments/PaymentFailedScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_PIX_PAYMENT} getComponent={() => require('@modules/passenger/payments/PixPaymentScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_PIX_EXPIRED} getComponent={() => require('@modules/passenger/payments/PixPaymentScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_WALLET} getComponent={() => require('@modules/passenger/wallet/WalletScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_PAYMENTS} getComponent={() => require('@modules/passenger/payments/PaymentsScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_REFERRALS} getComponent={() => require('@modules/shared/referrals/ReferralsScreen').default} />
@@ -45,6 +57,7 @@ export default function PassengerNavigator() {
       <Stack.Screen name={Routes.PASSENGER_FAQ} getComponent={() => require('@modules/shared/faq/FAQScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_FAQ_ARTICLE} getComponent={() => require('@modules/shared/faq/ArticleDetailScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_FAQ_FAVORITES} getComponent={() => require('@modules/shared/faq/FavoritesScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_SUPPORT_CHAT} getComponent={() => require('@modules/shared/faq/SupportChatScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_SOS} getComponent={() => require('@modules/shared/sos/SOSScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_SOS_CONTACTS} getComponent={() => require('@modules/shared/sos/EmergencyContactsScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_SOS_REPORT} getComponent={() => require('@modules/shared/sos/ReportOccurrenceScreen').default} />

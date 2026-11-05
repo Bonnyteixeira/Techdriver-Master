@@ -1,5 +1,6 @@
 import { api } from '@core/api/axios';
 import { Endpoints } from '@core/api/endpoints';
+import type { PaginaMeta } from '@modules/shared/lost-found/lostFound.utils';
 
 export type LostItemStage =
   | 'ABERTO' | 'EM_ANALISE' | 'MOTORISTA_NOTIFICADO' | 'OBJETO_ENCONTRADO'
@@ -26,6 +27,8 @@ export interface LostItem {
   status: TicketStatus;
   lostItemStage: LostItemStage | null;
   lostItemDriverResponse: LostItemDriverResponse | null;
+  lostItemDeliveryMethod: 'RETIRADA' | 'ENTREGA' | null;
+  lostItemDeliveryFeeCents: number | null;
   anexos: string[];
   relacionadoTipo: 'MOTORISTA' | 'PASSAGEIRO' | 'CORRIDA' | 'FRANQUIA' | 'FUNCIONARIO' | 'MODULO' | null;
   relacionadoId: string | null;
@@ -51,6 +54,12 @@ export const lostFoundService = {
   async list(): Promise<LostItem[]> {
     const { data } = await api.get(Endpoints.DRIVER_LOST_ITEMS);
     return data.data ?? [];
+  },
+
+  // F7-09 — consulta paginada (o servidor devolve a página em `meta`).
+  async listPage(page: number): Promise<{ items: LostItem[]; meta: PaginaMeta | null }> {
+    const { data } = await api.get(Endpoints.DRIVER_LOST_ITEMS, { params: { page } });
+    return { items: data.data ?? [], meta: data.meta ?? null };
   },
 
   async getDetail(id: string): Promise<{ ticket: LostItem; messages: LostItemMessage[] }> {

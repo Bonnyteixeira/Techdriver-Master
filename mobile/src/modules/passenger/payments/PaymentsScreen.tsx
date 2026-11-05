@@ -15,7 +15,7 @@ import { secureStorage } from '@core/storage/secureStore';
 import { WalletBalanceDto } from '../wallet/wallet.types';
 import { PaymentMethodsOverviewDto, PassengerCardDto, PassengerPixKeyDto, PixKeyType, RidePaymentMethod } from './payment.types';
 import { resolveDefaultPaymentMethod } from '../services/defaultPaymentMethod';
-import AddCardSheet, { TokenizeCardInput } from './AddCardSheet';
+import AddCardSheet from './AddCardSheet';
 import AddPixKeySheet from './AddPixKeySheet';
 import ChangeDefaultMethodSheet from './ChangeDefaultMethodSheet';
 
@@ -127,8 +127,8 @@ export default function PaymentsScreen() {
     return METHOD_LABEL[efetivo.metodo];
   }, [efetivo, overview]);
 
-  const handleAddCard = async (input: TokenizeCardInput) => {
-    await paymentMethodsService.tokenizeCard(input);
+  // P0-01 — o cartão já foi salvo pelo SDK do gateway + confirmação no servidor.
+  const handleCardSaved = async () => {
     setCardSheetVisible(false);
     await reload();
   };
@@ -338,7 +338,7 @@ export default function PaymentsScreen() {
         </ScrollView>
       </SafeAreaView>
 
-      <AddCardSheet visible={cardSheetVisible} onClose={() => setCardSheetVisible(false)} onSubmit={handleAddCard} />
+      <AddCardSheet visible={cardSheetVisible} onClose={() => setCardSheetVisible(false)} onSaved={handleCardSaved} />
       <AddPixKeySheet
         visible={pixSheetVisible}
         initial={editingPix}

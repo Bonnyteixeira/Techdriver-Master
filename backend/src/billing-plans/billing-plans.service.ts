@@ -1,12 +1,19 @@
-import { Injectable, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException, ForbiddenException, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { DriverBillingPlan, BillingType } from './entities/driver-billing-plan.entity';
-import { DriverSubscription, SubscriptionStatus, SubscriptionPaymentMethod } from './entities/driver-subscription.entity';
+import { DriverSubscription, SubscriptionStatus, SubscriptionPaymentMethod, MeioMensalidade, paymentMethodLegado } from './entities/driver-subscription.entity';
 import { DriverDailyPayment, DiariaStatus } from './entities/driver-daily-payment.entity';
+import { DriverSubscriptionInstallment, ParcelaStatus } from './entities/driver-subscription-installment.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { ADMIN_ROLES, Role } from '../roles/roles.enum';
 import { resolveTenantScope } from '../common/utils/tenant-scope.util';
+
+// MEN-08 / RN-080 — ciclo da mensalidade e calendário das parcelas.
+export const CICLO_MENSALIDADE_DIAS = 30;
+export const PRIMEIRO_VENCIMENTO_DIAS = 3;
+// Parcela vencida há mais que isto põe a assinatura em INADIMPLENTE.
+export const TOLERANCIA_INADIMPLENCIA_DIAS = 5;
 
 export interface RequestingUser {
   sub?: string;
@@ -90,7 +97,46 @@ export class BillingPlansService {
 
     @InjectRepository(Motorista)
     private readonly motoristaRepo: Repository<Motorista>,
+
+    // MEN-08 — opcional só para os testes antigos que montam o service sem ele;
+    // no app o BillingPlansModule sempre registra a entidade.
+    @Optional() @InjectRepository(DriverSubscriptionInstallment)
+    private readonly parcelaRepo?: Repository<DriverSubscriptionInstallment>,
   ) {}
+
+  /**
+   * MEN-08 — parcelas de um ciclo da mensalidade, calculadas no servidor:
+   * valor do plano dividido em centavos (o resto vai na 1ª parcela, a soma
+   * bate exatamente com o plano) e vencimentos escalonados dentro do ciclo de
+   * 30 dias — 1º em PRIMEIRO_VENCIMENTO_DIAS, os demais a cada 30/n dias
+   * (RN-080).
+   */
+  static calcularParcelas(valorPlano: number, n: number, inicio: Date): { numero: number; valor: number; vencimento: string }[] {
+    const totalCentavos = Math.round(Number(valorPlano) * 100);
+    const base = Math.floor(totalCentavos / n);
+    const resto = totalCentavos - base * n;
+    const passo = Math.floor(CICLO_MENSALIDADE_DIAS / n);
+    return Array.from({ length: n }, (_, i) => {
+      const venc = new Date(inicio.getTime());
+      venc.setUTCDate(venc.getUTCDate() + PRIMEIRO_VENCIMENTO_DIAS + i * passo);
+      return { numero: i + 1, valor: (base + (i === 0 ? resto : 0)) / 100, vencimento: venc.toISOString().slice(0, 10) };
+    });
+  }
+
+  /** MEN-08 — cria as parcelas do ciclo (idempotente pelo UNIQUE subscription+ciclo+numero). */
+  async criarParcelasDoCiclo(sub: DriverSubscription, plan: DriverBillingPlan, tenantId: string, ciclo: number, inicio: Date): Promise<DriverSubscriptionInstallment[]> {
+    if (!this.parcelaRepo || !sub.meio) return [];
+    if (plan.billingType !== BillingType.MONTHLY_SUBSCRIPTION && plan.billingType !== BillingType.HYBRID) return [];
+    const existentes = await this.parcelaRepo.find({ where: { subscriptionId: sub.id, ciclo } });
+    if (existentes.length > 0) return existentes;
+    const linhas = BillingPlansService.calcularParcelas(Number(plan.value), Math.max(1, sub.installments ?? 1), inicio)
+      .map((p) => this.parcelaRepo!.create({
+        tenantId, subscriptionId: sub.id, driverId: sub.driverId, ciclo, numero: p.numero,
+        totalParcelas: Math.max(1, sub.installments ?? 1), meio: sub.meio!, valor: p.valor, vencimento: p.vencimento,
+        status: ParcelaStatus.PENDENTE,
+      }));
+    return this.parcelaRepo.save(linhas);
+  }
 
   async findActivePlan(tenantId: string): Promise<DriverBillingPlan | null> {
     // "Plano Principal" da franquia — default do cálculo de comissão quando o
@@ -279,6 +325,46 @@ export class BillingPlansService {
     });
   }
 
+  /**
+   * MEN-07 — o parcelamento da mensalidade é o que a franquia configurou no
+   * plano (`paymentConfig`, gravado pelo wizard), validado no servidor:
+   *  • COMMISSION/DAILY_FEE não têm mensalidade → nunca parcelam;
+   *  • o meio tem de estar ligado em `paymentConfig.meios` (plano legado sem
+   *    `meios` não valida o meio, mas também não parcela);
+   *  • BOLETO até `boletoMaxParcelas`, CREDITO até `creditoMaxParcelas`
+   *    (fallback `maxParcelas`); PIX e DEBITO só à vista.
+   */
+  static validarMeioEParcelas(plan: DriverBillingPlan, meio: MeioMensalidade | null, parcelas: number): void {
+    if (!Number.isInteger(parcelas) || parcelas < 1) throw new BadRequestException('Número de parcelas inválido.');
+    const temMensalidade = plan.billingType === BillingType.MONTHLY_SUBSCRIPTION || plan.billingType === BillingType.HYBRID;
+    if (!temMensalidade) {
+      if (parcelas > 1) throw new BadRequestException('Planos de comissão e de diária não têm mensalidade parcelável.');
+      return;
+    }
+    const cfg = (plan.paymentConfig ?? {}) as {
+      meios?: Partial<Record<'boleto' | 'pix' | 'credito' | 'debito', boolean>>;
+      boletoMaxParcelas?: string | number; creditoMaxParcelas?: string | number; maxParcelas?: string | number;
+    };
+    const limite = (v: unknown): number => {
+      const n = Number(v);
+      return Number.isInteger(n) && n >= 1 ? n : 1;
+    };
+    if (!cfg.meios) {
+      if (parcelas > 1) throw new BadRequestException('Este plano não tem parcelamento configurado pela franquia.');
+      return;
+    }
+    if (!meio) throw new BadRequestException('Informe o meio de pagamento da mensalidade.');
+    const chave = { BOLETO: 'boleto', PIX: 'pix', CREDITO: 'credito', DEBITO: 'debito' }[meio] as 'boleto' | 'pix' | 'credito' | 'debito';
+    if (!cfg.meios[chave]) throw new BadRequestException(`O plano não aceita mensalidade por ${meio}.`);
+    const max = meio === MeioMensalidade.BOLETO ? limite(cfg.boletoMaxParcelas)
+      : meio === MeioMensalidade.CREDITO ? limite(cfg.creditoMaxParcelas ?? cfg.maxParcelas) : 1;
+    if (parcelas > max) {
+      throw new BadRequestException(max === 1
+        ? `Mensalidade por ${meio} é só à vista neste plano.`
+        : `Mensalidade por ${meio} em até ${max}x neste plano.`);
+    }
+  }
+
   async createSubscription(
     driverId: string,
     planId: string,
@@ -286,6 +372,7 @@ export class BillingPlansService {
     expiresAt?: Date,
     paymentMethod: SubscriptionPaymentMethod = SubscriptionPaymentMethod.A_VISTA,
     installments = 1,
+    meioInformado?: MeioMensalidade | null,
   ): Promise<DriverSubscription> {
     const motorista = await this.motoristaRepo.findOne({ where: { id: driverId } });
     if (!motorista) throw new NotFoundException('Motorista não encontrado');
@@ -304,16 +391,28 @@ export class BillingPlansService {
     if (plan.tenantId !== motorista.tenantId) {
       throw new ForbiddenException('Plano de cobrança não pertence ao mesmo tenant do motorista');
     }
+    // MEN-06 — meio separado do parcelamento. Chamador legado que só manda
+    // `paymentMethod` CREDITO/DEBITO continua tendo o meio registrado.
+    const meio = meioInformado
+      ?? (paymentMethod === SubscriptionPaymentMethod.CREDITO ? MeioMensalidade.CREDITO
+        : paymentMethod === SubscriptionPaymentMethod.DEBITO ? MeioMensalidade.DEBITO : null);
+    const parcelas = meioInformado != null || paymentMethod === SubscriptionPaymentMethod.PARCELADO ? installments : 1;
+    BillingPlansService.validarMeioEParcelas(plan, meio, parcelas);
     const sub = this.subscriptionRepo.create({
       driverId,
       planId,
       startedAt: new Date(),
       expiresAt: expiresAt ?? null,
       status: SubscriptionStatus.ATIVO,
-      paymentMethod,
-      installments: paymentMethod === SubscriptionPaymentMethod.PARCELADO ? installments : 1,
+      meio,
+      installments: parcelas,
+      paymentMethod: paymentMethodLegado(meio, parcelas),
     });
-    return this.subscriptionRepo.save(sub);
+    const salva = await this.subscriptionRepo.save(sub);
+    // MEN-08 — parcelas do 1º ciclo; a cobrança de cada uma (boleto/Pix pelo
+    // roteador) é gerada pelo CobrancasMotoristaService.
+    await this.criarParcelasDoCiclo(salva, plan, motorista.tenantId, 1, salva.startedAt ?? new Date());
+    return salva;
   }
 
   // ─── Diárias (DriverDailyPayment) ────────────────────────────────────────
@@ -426,6 +525,29 @@ export class BillingPlansService {
       q.andWhere('driver_id IN (SELECT id FROM motoristas WHERE tenant_id = :tenantId)', { tenantId });
     }
     await q.execute();
+
+    // MEN-08 / RN-080 — parcela vencida e não paga vira ATRASADA; vencida há
+    // mais de TOLERANCIA_INADIMPLENCIA_DIAS põe a assinatura em INADIMPLENTE.
+    // A volta para ATIVO acontece na baixa da última parcela em atraso
+    // (CobrancasMotoristaService, só por webhook assinado/consulta — MEN-04).
+    if (!this.parcelaRepo) return;
+    const atraso = this.parcelaRepo.createQueryBuilder()
+      .update(DriverSubscriptionInstallment)
+      .set({ status: ParcelaStatus.ATRASADA })
+      .where('status = :pendente', { pendente: ParcelaStatus.PENDENTE })
+      .andWhere('vencimento < CURRENT_DATE');
+    if (tenantId) atraso.andWhere('tenant_id = :tenantId', { tenantId });
+    await atraso.execute();
+
+    const inad = this.subscriptionRepo.createQueryBuilder()
+      .update(DriverSubscription)
+      .set({ status: SubscriptionStatus.INADIMPLENTE })
+      .where('status = :ativo', { ativo: SubscriptionStatus.ATIVO })
+      .andWhere(`id IN (SELECT subscription_id FROM driver_subscription_installments
+                         WHERE status = :atrasada AND vencimento < CURRENT_DATE - CAST(:tolerancia AS int)
+                         ${tenantId ? 'AND tenant_id = :tenantId' : ''})`,
+      { atrasada: ParcelaStatus.ATRASADA, tolerancia: TOLERANCIA_INADIMPLENCIA_DIAS, ...(tenantId ? { tenantId } : {}) });
+    await inad.execute();
   }
 
   // Renova por mais um ciclo mensal a partir da data de expiração atual (ou de
@@ -444,9 +566,17 @@ export class BillingPlansService {
       base.setMonth(base.getMonth() + 1);
       proximaData = base;
     }
+    const inicioCiclo = sub.expiresAt && sub.expiresAt.getTime() > Date.now() ? new Date(sub.expiresAt) : new Date();
     sub.status = SubscriptionStatus.ATIVO;
     sub.expiresAt = proximaData;
-    return this.subscriptionRepo.save(sub);
+    const salva = await this.subscriptionRepo.save(sub);
+    // MEN-08 — parcelas do novo ciclo (ciclo seguinte ao último gerado).
+    if (this.parcelaRepo && motorista) {
+      const plan = await this.planRepo.findOne({ where: { id: sub.planId, tenantId: motorista.tenantId } });
+      const ultimo = await this.parcelaRepo.findOne({ where: { subscriptionId: sub.id }, order: { ciclo: 'DESC' } });
+      if (plan) await this.criarParcelasDoCiclo(salva, plan, motorista.tenantId, (ultimo?.ciclo ?? 0) + 1, inicioCiclo);
+    }
+    return salva;
   }
 
   async cancelarAssinatura(id: string, requester: RequestingUser): Promise<DriverSubscription> {
@@ -455,6 +585,15 @@ export class BillingPlansService {
     const motorista = await this.motoristaRepo.findOne({ where: { id: sub.driverId } });
     assertTenantAccess(motorista?.tenantId, requester);
     sub.status = SubscriptionStatus.CANCELADO;
-    return this.subscriptionRepo.save(sub);
+    const salva = await this.subscriptionRepo.save(sub);
+    // MEN-08 — parcelas em aberto deixam de ser cobradas (a cobrança viva no
+    // gateway é cancelada pelo CobrancasMotoristaService ao ver CANCELADA).
+    if (this.parcelaRepo) {
+      await this.parcelaRepo.update(
+        { subscriptionId: sub.id, status: In([ParcelaStatus.PENDENTE, ParcelaStatus.ATRASADA]) },
+        { status: ParcelaStatus.CANCELADA },
+      );
+    }
+    return salva;
   }
 }

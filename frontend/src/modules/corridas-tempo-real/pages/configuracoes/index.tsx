@@ -53,6 +53,16 @@ const ConfiguracoesCorridas: React.FC = () => {
               <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Card de Corrida Aceita — Duração (seg)</label>
               <NumberInput decimal={false} value={config.tempoCardAceitoSegundos} onChange={(n) => update("tempoCardAceitoSegundos", n)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-center text-sm text-white outline-none focus:border-blue-500" />
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Agendar com no mínimo (min)</label>
+                <NumberInput decimal={false} value={config.agendamentoAntecedenciaMinimaMinutos} onChange={(n) => update("agendamentoAntecedenciaMinimaMinutos", n)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-center text-sm text-white outline-none focus:border-blue-500" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Agendar com no máximo (dias)</label>
+                <NumberInput decimal={false} value={config.agendamentoAntecedenciaMaximaDias} onChange={(n) => update("agendamentoAntecedenciaMaximaDias", n)} className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-center text-sm text-white outline-none focus:border-blue-500" />
+              </div>
+            </div>
             <CheckRow label="Cancelamento Automático" checked={config.cancelamentoAutomatico} onChange={(v) => update("cancelamentoAutomatico", v)} />
           </div>
         </SectionCard>

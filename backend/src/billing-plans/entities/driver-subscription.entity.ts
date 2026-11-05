@@ -15,6 +15,22 @@ export enum SubscriptionPaymentMethod {
   PARCELADO = 'PARCELADO',
 }
 
+// MEN-06 — meio da mensalidade, independente do número de parcelas.
+export enum MeioMensalidade {
+  BOLETO = 'BOLETO',
+  PIX = 'PIX',
+  CREDITO = 'CREDITO',
+  DEBITO = 'DEBITO',
+}
+
+/** `payment_method` legado derivado do meio + parcelas (tela de Assinaturas do painel). */
+export function paymentMethodLegado(meio: MeioMensalidade | null, parcelas: number): SubscriptionPaymentMethod {
+  if (parcelas > 1) return SubscriptionPaymentMethod.PARCELADO;
+  if (meio === MeioMensalidade.CREDITO) return SubscriptionPaymentMethod.CREDITO;
+  if (meio === MeioMensalidade.DEBITO) return SubscriptionPaymentMethod.DEBITO;
+  return SubscriptionPaymentMethod.A_VISTA;
+}
+
 @Entity('driver_subscriptions')
 export class DriverSubscription {
   @PrimaryGeneratedColumn('uuid')
@@ -40,4 +56,8 @@ export class DriverSubscription {
 
   @Column({ type: 'smallint', default: 1 })
   installments: number;
+
+  // MEN-06 — NULL = registro legado sem meio informado.
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  meio: MeioMensalidade | null;
 }

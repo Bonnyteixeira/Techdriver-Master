@@ -5,6 +5,7 @@ import {
   templateSaqueSolicitado,
   templateCredenciaisFuncionario,
   templateFranquiaCriada,
+  templateReciboCorrida,
 } from './email.templates';
 
 // Auditoria de segurança (grupo Integrações/Público/Infra) — achado real:
@@ -54,5 +55,29 @@ describe('email.templates — escape de HTML em campos de texto livre do usuári
     const html = templateFranquiaCriada(PAYLOAD, PAYLOAD, 'user@td.com', 'senha123', 'https://painel.td.com');
     expect(html).not.toContain(PAYLOAD);
     expect(html.split(PAYLOAD_ESCAPED).length - 1).toBe(2);
+  });
+});
+
+describe('P1-08 — templateReciboCorrida', () => {
+  const recibo = {
+    codigo: 'A1B2C3D4', finalizadoAt: new Date('2026-11-01T12:00:00Z'), origemEndereco: PAYLOAD, destinoEndereco: 'Rua B',
+    paradas: [PAYLOAD], distanciaKm: 8.4, duracaoMinutos: 21, categoriaNome: 'Econômico', passageiroNome: PAYLOAD,
+    motoristaNome: 'Carlos', veiculo: { descricao: 'Fiat Argo', placa: 'ABC1D23' }, pagamentoMetodo: 'PIX',
+    itens: [{ descricao: 'Tarifa da viagem', valor: 20 }, { descricao: 'Cupom X', valor: -3 }], total: 17,
+  };
+
+  it('mostra a composição do valor e o total, com desconto negativo', () => {
+    const html = templateReciboCorrida(recibo);
+    expect(html).toContain('Tarifa da viagem');
+    expect(html).toContain('R$ 20,00');
+    expect(html).toContain('- R$ 3,00');
+    expect(html).toContain('R$ 17,00');
+    expect(html).toContain('Pix');
+  });
+
+  it('escapa texto livre (endereços, paradas, nome)', () => {
+    const html = templateReciboCorrida(recibo);
+    expect(html).not.toContain(PAYLOAD);
+    expect(html).toContain(PAYLOAD_ESCAPED);
   });
 });

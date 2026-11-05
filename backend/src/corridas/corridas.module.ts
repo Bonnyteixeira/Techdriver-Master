@@ -7,11 +7,15 @@ import { SettlementOutbox } from './entities/settlement-outbox.entity';
 import { Ocorrencia } from './entities/ocorrencia.entity';
 import { Rating } from '../ratings/entities/rating.entity';
 import { CorridasService } from './corridas.service';
+import { ReciboCorridaService } from './recibo-corrida.service';
 import { CorridasController } from './corridas.controller';
 import { CorridasAgendadasService } from './corridas-agendadas.service';
 import { CorridasAgendadasController } from './corridas-agendadas.controller';
 import { CorridasAgendadasSchedulerService } from './corridas-agendadas-scheduler.service';
 import { SettlementOutboxWorkerService } from './settlement-outbox-worker.service';
+import { PagamentosWorkerService } from './pagamentos-worker.service';
+import { IdempotencyKey } from '../payments/entities/idempotency-key.entity';
+import { PaymentProvidersModule } from '../payment-providers/payment-providers.module';
 import { CorridasAgendadasProcessor } from './corridas-agendadas.processor';
 import { DispatchFollowUpProcessor } from './dispatch-followup.processor';
 import { OcorrenciasService } from './ocorrencias.service';
@@ -46,10 +50,17 @@ import { SecurityRiskArea } from '../security/entities/security-risk-area.entity
 import { HeatmapModule } from '../heatmap/heatmap.module';
 import { GeofencesModule } from '../geofences/geofences.module';
 import { StorageModule } from '../storage/storage.module';
+import { CorridaCotacao } from './cotacao/corrida-cotacao.entity';
+import { CotacaoService } from './cotacao/cotacao.service';
+import { RotaEstimativaService } from './cotacao/rota-estimativa.service';
+import { CotacaoController } from './cotacao/cotacao.controller';
+import { RatingsModule } from '../ratings/ratings.module';
+import { CobrancasMotoristaModule } from '../cobrancas-motorista/cobrancas-motorista.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Corrida, CorridaMensagem, Motorista, Passageiro, Veiculo, ServiceCategory, CustomService, CorridaAgendada, Ocorrencia, User, Rating, SecurityRiskArea, SettlementOutbox, Location]),
+    TypeOrmModule.forFeature([Corrida, CorridaMensagem, Motorista, Passageiro, Veiculo, ServiceCategory, CustomService, CorridaAgendada, Ocorrencia, User, Rating, SecurityRiskArea, SettlementOutbox, Location, CorridaCotacao, IdempotencyKey]),
+    PaymentProvidersModule,
     PricingRulesModule,
     PricingEngineModule,
     BillingPlansModule,
@@ -70,14 +81,16 @@ import { StorageModule } from '../storage/storage.module';
     HeatmapModule,
     GeofencesModule,
     StorageModule,
+    RatingsModule,
+    CobrancasMotoristaModule,
   ],
   // 3ª passada (red-team): os sub-controllers vêm ANTES do CorridasController —
   // `GET /corridas/:id` (ParseUUIDPipe) sombreava `GET /corridas/agendadas` e
   // `GET /corridas/ocorrencias` (casava "agendadas"/"ocorrencias" como :id e
   // devolvia 400 "uuid is expected"), deixando as duas listagens inacessíveis.
   // Falhava fechado (sem vazamento), mas as telas não carregavam.
-  controllers: [CorridasAgendadasController, OcorrenciasController, CorridaAoVivoController, CorridasController],
-  providers: [CorridasService, CorridaAoVivoService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService, DispatchFollowUpProcessor, SettlementOutboxWorkerService],
+  controllers: [CorridasAgendadasController, OcorrenciasController, CorridaAoVivoController, CotacaoController, CorridasController],
+  providers: [CorridasService, CorridaAoVivoService, ReciboCorridaService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService, DispatchFollowUpProcessor, SettlementOutboxWorkerService, CotacaoService, RotaEstimativaService, PagamentosWorkerService],
   // CorridasAgendadasService exportado para a Central de Atendimento orquestrar
   // o fluxo "Nova Solicitação" (imediata ou agendada) num único endpoint.
   exports: [CorridasService, CorridasAgendadasService],
