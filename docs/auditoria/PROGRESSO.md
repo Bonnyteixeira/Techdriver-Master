@@ -172,7 +172,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | RN-067 | C | Gorjeta: 100% ao motorista, fora da comissão (modelo, cobrança, repasse) | 7 | P2 | 7 | ⏸ BLOQUEADO (parcial) | P2-04, F7-04, TELA-36 | 4bd824a (migration 1700000275000) | backend/src/gorjetas/gorjetas.service.spec.ts › RN-067 — gorjeta (8); backend/src/wallets/wallets.service.spec.ts › RN-067 — transferirGorjeta (5); mobile/src/modules/passenger/tips/tip.service.test.ts (3). Feito: modelo, regras, carteira (débito+crédito 100% numa transação), push, TELA-36. Pendente: cobrança Pix/cartão pelo roteador — depende de CAP-01/03/04/08 (Etapa 2) e B-01; hoje 409 explícito |
 | RN-068 | D | Contestação de valor | 7 | P1 | 7 | ✅ (↪ P1-09) | ↪ P1-09 | cecddc8 | ver P1-09 |
 | RN-069 | D | Recibo por e-mail ao passageiro gerado pelo servidor | 7 | P1 | 7 | ✅ (↪ P1-08) | ↪ P1-08 | 9f0a033 | ver P1-08 |
-| RN-070 | A | Push obrigatório em todas as transições + notificações gravadas com `userId` | 8 | P1 | 7 | ⬜ | P0-21, PUSH-01..07 | | |
+| RN-070 | A | Push obrigatório em todas as transições + notificações gravadas com `userId` | 8 | P1 | 7 | 🔄 parte da Etapa 7 ✅ (P0-21, PUSH-05..07); falta PUSH-01 (Etapa 5), PUSH-02/03 (Etapa 4), PUSH-04 (Etapa 2) | P0-21, PUSH-01..07 | 9a5d347, 2aeb1c0, d3c0dc4, 8474266 | filhos da Etapa 7 ✅; fecha com PUSH-01..04 |
 | RN-071 | C | Vencimento de documentos: avisos 30/7/1 dia, mudança automática de status, reenvio reabre análise | 8 | P1 | 7 | ✅ | P1-14, F8-02 | aec2440 (migration 1700000274000) | backend/src/motoristas/driver-documents.service.spec.ts › RN-071 — vencimento de documentos (13); backend/src/motoristas/motoristas.service.spec.ts › RN-071 — suspenderPorDocumentoVencido (2) |
 | RN-072 | D | Localização em segundo plano obrigatória para motorista online; para ao ficar offline | 0 | P0 | 5 | ⬜ | ↪ P0-17 | | |
 | RN-073 | D | Retomada da corrida ativa + reconexão do socket | 5 | P0 | 5 | ⬜ | ↪ P0-19 | | |
@@ -460,7 +460,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F7-06 | D | Avaliação obrigatória ou pulável (🟡) | P1 | 7 | ✅ (↪ RN-076) | ↪ RN-076 | 343e566 | ver RN-076 |
 | F7-07 | D | Recibo por e-mail (❌) | P1 | 7 | ✅ (↪ P1-08) | ↪ P1-08 | 9f0a033 | ver P1-08 |
 | F7-08 | C | Relatar problema (🟡): motorista vincula a corrida; categoria com escopo de tenant | P1 | 7 | ✅ | TELA-38, T-01 | 0320da9 (categoria por tenant: 609ed42/T-01) | backend/src/support/support.service.spec.ts › F7-08 — reclamação do motorista ligada à corrida (3) |
-| F7-09 | C | Objeto esquecido (🟡): taxa de devolução; consulta paginada | P2 | 7 | ⬜ | — | | |
+| F7-09 | C | Objeto esquecido (🟡): taxa de devolução; consulta paginada | P2 | 7 | ✅ | — | 3da6825 | backend/src/support/support.service.spec.ts › F7-09 — taxa de devolução e consulta paginada (6) + F7-09: listLostItemsForDriver() pagina com EXISTS (1); mobile/src/modules/shared/lost-found/lostFound.utils.test.ts (3) |
 | F7-10 | D | Contestação de valor (❌) | P1 | 7 | ✅ (↪ P1-09) | ↪ P1-09 | cecddc8 | ver P1-09 |
 
 ### Fase 8 — Telas de apoio (4 🟡 + 1 ❌)
@@ -470,7 +470,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F8-01 | D | Notificações (🟡 bug ID) | P0 | 7 | ✅ (↪ P0-21) | ↪ P0-21 | 9a5d347 | ver P0-21 |
 | F8-02 | D | Documentos e vencimentos (🟡) | P1 | 7 | ✅ (↪ RN-071) | ↪ RN-071 | aec2440 | ver RN-071 |
 | F8-03 | C | Status da conta (🟡): rótulo "Documentos: Aprovado" vem do status do veículo (`EditProfileScreen.tsx:344`) | P1 | 1 | ✅ | TELA-05 | 7117e84 | mobile/src/modules/driver/account-status/driverAccountStatus.test.ts › F8-03 (5) |
-| F8-04 | A | Push em todas as transições (🟡): 7 sem push | P1 | 7 | ⬜ | PUSH-01..07 | | |
+| F8-04 | A | Push em todas as transições (🟡): 7 sem push | P1 | 7 | 🔄 PUSH-05..07 ✅ (Etapa 7); falta PUSH-01..04 (Etapas 2/4/5) | PUSH-01..07 | 2aeb1c0, d3c0dc4, 8474266 | fecha com PUSH-01..04 |
 | F8-05 | D | Taxa de aceitação (❌) | P2 | 7 | ✅ (↪ RN-074) | ↪ RN-074 | daa0466 | ver RN-074 |
 
 ### Transversais (7 🟡 + 3 ❌)
@@ -507,7 +507,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | COMP-F4-02 | D | Sem motorista: estorno que falha fica ESTORNADO | P0 | 2 | ⬜ | ↪ P0-05 | | |
 | COMP-F4-03 | C | Descoberta da oferta por polling a cada 5 s (sem WS) | P1 | 5 | ⬜ | P0-17 | | |
 | COMP-F5-01 | C | Botão SOS flutuante (PRD §16) | P2 | 5 | ⬜ | EST-08 | | |
-| COMP-F8-01 | C | Central de ajuda: chat com o suporte | P2 | 7 | ⬜ | — | | |
+| COMP-F8-01 | C | Central de ajuda: chat com o suporte | P2 | 7 | ✅ | — | d49b6c3 | backend/src/support/support.service.spec.ts › COMP-F8-01 — chat com o suporte (5); mobile/src/modules/shared/faq/supportChat.service.test.ts (3) |
 | COMP-F8-02 | D | Extrato: erro aparece como vazio | P1 | 5 | ⬜ | ↪ T-02 | | |
 | COMP-F8-03 | D | Push de saque | P1 | 7 | ✅ (↪ PUSH-07) | ↪ PUSH-07 | 8474266 | ver PUSH-07 |
 | COMP-F8-04 | D | Fotos do veículo | P2 | 7 | ✅ (↪ TELA-40) | ↪ TELA-40 | 868ca85 | ver TELA-40 |
