@@ -114,6 +114,7 @@ export const CATEGORIA_LABEL: Record<VeiculoCategoria, string> = {
 
 export const STATUS_CORRIDA_LABEL: Record<CorridaStatus, string> = {
   SOLICITADA: "Solicitada",
+  AGUARDANDO_PAGAMENTO: "Solicitada",
   BUSCANDO_MOTORISTA: "Solicitada",
   MOTORISTA_ACEITO: "Aceita",
   MOTORISTA_A_CAMINHO: "Motorista a Caminho",
@@ -125,6 +126,7 @@ export const STATUS_CORRIDA_LABEL: Record<CorridaStatus, string> = {
 
 export const STATUS_CORRIDA_COR: Record<CorridaStatus, string> = {
   SOLICITADA: "#F59E0B",
+  AGUARDANDO_PAGAMENTO: "#F59E0B",
   BUSCANDO_MOTORISTA: "#F59E0B",
   MOTORISTA_ACEITO: "#38BDF8",
   MOTORISTA_A_CAMINHO: "#38BDF8",

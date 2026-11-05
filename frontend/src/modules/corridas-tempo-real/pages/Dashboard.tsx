@@ -23,6 +23,7 @@ const CATEGORIA_LABEL: Record<VeiculoCategoria, string> = {
 // Cor de status da corrida (hex) — na ordem de STATUS_LABEL.
 const STATUS_COR: Record<CorridaStatus, string> = {
   SOLICITADA: "#9CA3AF",
+  AGUARDANDO_PAGAMENTO: "#9CA3AF",
   BUSCANDO_MOTORISTA: "#F59E0B",
   MOTORISTA_ACEITO: "#38BDF8",
   MOTORISTA_A_CAMINHO: "#38BDF8",

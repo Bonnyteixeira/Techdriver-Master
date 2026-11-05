@@ -19,11 +19,12 @@ import {
   SelecaoMapa, StatusPassageiroLive, CategoriaCerca,
 } from "../components/types";
 
-const ATIVAS: CorridaStatus[] = ["SOLICITADA", "BUSCANDO_MOTORISTA", "MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
+const ATIVAS: CorridaStatus[] = ["SOLICITADA", "AGUARDANDO_PAGAMENTO", "BUSCANDO_MOTORISTA", "MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
 const ATIVAS_COM_MOTORISTA: CorridaStatus[] = ["MOTORISTA_ACEITO", "MOTORISTA_A_CAMINHO", "MOTORISTA_CHEGOU", "EM_ANDAMENTO"];
 
 const CORRIDA_STATUS_PARA_CAMADA: Partial<Record<CorridaStatus, keyof CamadasState["corridas"]>> = {
   SOLICITADA: "solicitadas",
+  AGUARDANDO_PAGAMENTO: "solicitadas",
   BUSCANDO_MOTORISTA: "solicitadas",
   MOTORISTA_ACEITO: "aceitas",
   MOTORISTA_A_CAMINHO: "aCaminho",

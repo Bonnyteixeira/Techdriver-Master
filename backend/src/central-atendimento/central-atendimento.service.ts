@@ -346,7 +346,7 @@ export class CentralAtendimentoService {
       periodo,
       indicadores: {
         atendimentosHoje,
-        corridasSolicitadas: somaStatus('SOLICITADA', 'BUSCANDO_MOTORISTA'),
+        corridasSolicitadas: somaStatus('SOLICITADA', 'AGUARDANDO_PAGAMENTO', 'BUSCANDO_MOTORISTA'),
         corridasEmAndamento: somaStatus('MOTORISTA_ACEITO', 'MOTORISTA_A_CAMINHO', 'MOTORISTA_CHEGOU', 'EM_ANDAMENTO'),
         corridasFinalizadas: somaStatus('FINALIZADA'),
         corridasAgendadas: agendamentosAtivos,

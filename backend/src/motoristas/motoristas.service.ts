@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException, Optional } from '@nestjs/common';
+import { DiariaElegibilidadeService, DIARIA_PENDENTE_CODE } from '../billing-plans/diaria-elegibilidade.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In, IsNull } from 'typeorm';
 import { createHash, randomInt } from 'crypto';
@@ -135,6 +136,7 @@ export class MotoristasService {
     private readonly notificationsService: NotificationsService,
     private readonly usersService: UsersService,
     private readonly tenantsService: TenantsService,
+    @Optional() private readonly diariaElegibilidade?: DiariaElegibilidadeService,
   ) {}
 
   // Motoristas cadastrados pelo admin antes do autocadastro existir não têm
@@ -646,6 +648,16 @@ export class MotoristasService {
         && onlineStatus !== MotoristaOnlineStatus.OFFLINE
         && atual.status !== MotoristaSatus.ATIVO) {
       throw new ForbiddenException('Seu cadastro precisa estar ATIVO para ficar online');
+    }
+    // DIA-02 — modalidade por diária (DAILY_FEE/HYBRID) só fica ONLINE com a
+    // diária de hoje paga (fuso do tenant). Recusa no servidor, não só no
+    // app; o código DIARIA_PENDENTE leva o app ao CTA "Pagar diária via Pix".
+    if (onlineStatus === MotoristaOnlineStatus.ONLINE && this.diariaElegibilidade
+        && await this.diariaElegibilidade.exigeDiariaPendente(atual.tenantId, atual.id)) {
+      throw new ForbiddenException({
+        statusCode: 403, code: DIARIA_PENDENTE_CODE,
+        message: 'Pague a diária de hoje para ficar online.',
+      });
     }
     await this.syncOnlineSession(atual, onlineStatus);
     await this.motoristasRepository.update(id, { onlineStatus });

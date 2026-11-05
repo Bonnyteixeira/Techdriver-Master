@@ -30,6 +30,7 @@ const MAX_LIMIT = 100;
 // Corridas que ainda dependem operacionalmente do veículo (V-07).
 const CORRIDAS_ATIVAS = [
   CorridaStatus.SOLICITADA,
+  CorridaStatus.AGUARDANDO_PAGAMENTO,
   CorridaStatus.BUSCANDO_MOTORISTA,
   CorridaStatus.MOTORISTA_ACEITO,
   CorridaStatus.MOTORISTA_A_CAMINHO,

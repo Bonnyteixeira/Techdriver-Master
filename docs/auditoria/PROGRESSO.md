@@ -61,7 +61,7 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | B-03 | **D4 revisada — OTP por WhatsApp**: código pronto (5fbe2f7) usando a integração do painel (franquia → Matriz). Falta só **instância WhatsApp conectada** (Evolution/Z-API pareada, ou Meta com template de autenticação aprovado) para validar a entrega real; o e2e só exercita o 503 quando nenhum escopo tem `WHATSAPP_PROVIDER` (não verificável nesta sessão: Docker engine respondendo 500). SMS real deixou de ser bloqueio (canal opcional) | RN-038 (entrega real ponta a ponta), AN-08 | Dono conectar a instância WhatsApp no painel (Plataforma & Integrações → WhatsApp, ou wizard da franquia); para Meta, cadastrar Phone Number ID + template | ⏸ parcial (código ✅) |
 | B-04 | **D5 — proxy de voz real** inexistente | RN-061 (adapter real) | Dono escolher provedor | ⏸ |
 | B-05 | **D6 — pins reais** de certificate pinning (cadeia real de `api.techdriver.com.br` em produção) | P0-24 (parte pins) | Domínio de produção servindo TLS + `npm run pins:aplicar` | ⏸ |
-| B-06 | **D9 — PostGIS indisponível.** Imagem `postgres:16-alpine` em `docker-compose.yml:16`, `docker-compose.gate6.yml:42,118`, `docker-compose.replica.yml:36`, `docker-compose.backup-observability.yml:85`. Precisa: trocar para `postgis/postgis:16-3.5-alpine` (mesmo major 16 e mesma libc musl → o volume de dados existente continua compatível; validar antes com backup), conferir o provedor gerenciado de produção (`infra/`) quanto à extensão `postgis`, e migration `CREATE EXTENSION IF NOT EXISTS postgis` rodando com o papel migrator (exige privilégio de criar extensão). **Fallback sem trocar imagem:** `cube` + `earthdistance` (já disponíveis) com índice GIST em `ll_to_earth(lat,lng)` e `earth_box` + `earth_distance` — mesma semântica de `ST_DWithin` para raio em metros | P0-08 (parte PostGIS), item D9 | Troca de imagem aprovada pelo orquestrador (mudança de infra) — o agente-dispatch implementa atrás de interface e escolhe o fallback se a troca não for aprovada | ⏸ parcial |
+| B-06 | **D9 — PostGIS indisponível.** Imagem `postgres:16-alpine` em `docker-compose.yml:16`, `docker-compose.gate6.yml:42,118`, `docker-compose.replica.yml:36`, `docker-compose.backup-observability.yml:85`. Precisa: trocar para `postgis/postgis:16-3.5-alpine` (mesmo major 16 e mesma libc musl → o volume de dados existente continua compatível; validar antes com backup), conferir o provedor gerenciado de produção (`infra/`) quanto à extensão `postgis`, e migration `CREATE EXTENSION IF NOT EXISTS postgis` rodando com o papel migrator (exige privilégio de criar extensão). **Fallback sem trocar imagem:** `cube` + `earthdistance` (já disponíveis) com índice GIST em `ll_to_earth(lat,lng)` e `earth_box` + `earth_distance` — mesma semântica de `ST_DWithin` para raio em metros | P0-08 (parte PostGIS), item D9 | Troca de imagem aprovada pelo orquestrador (mudança de infra) — o agente-dispatch implementa atrás de interface e escolhe o fallback se a troca não for aprovada | ⏸ parcial — Etapa 4 (ffbd5e3): interface `BuscaProximidade` com PostGIS (`ST_DWithin` + GIST) e fallback `cube`+`earthdistance` (padrão, migration 1700000241000 com GIST em `ll_to_earth`); `DESPACHO_BUSCA_PROXIMIDADE=postgis` só depois da troca de imagem (não feita) |
 | B-07 | **Google Directions/Routes:** existe `GOOGLE_MAPS_API_KEY` (global e por tenant) em `settings` e `EXPO_PUBLIC_MAPS_API_KEY` no `mobile/.env`, mas não foi verificado se a API Directions/Routes está habilitada nessa chave (testar exige chamada paga) | P0-12, RN-042, P0-10, F5-02 (ETA) | Agente-precificacao testa uma rota; se a API não estiver habilitada, implementa com fallback documentado e marca ⏸ | ⬜ a verificar |
 | B-08 | **Sem usuários PASSENGER/DRIVER no banco de dev** (só 2 MASTER_ADMIN e 1 TENANT_ADMIN). Os e2e de corrida precisam criar fixtures (tenant ATIVO, categoria, motorista ATIVO com veículo, passageiro) via API/banco | Etapas 2–7 e 9 (e2e) | Primeiro agente que precisar cria um helper de fixtures em `backend/test/e2e/helpers/` | ⬜ |
 
@@ -78,7 +78,7 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P0-05 | C | Estorno que falhou não vira ESTORNADO; fica pendente com retry (`pay:412-418`) | 3 | P0 | 2 | ⬜ | RN-052, COMP-F4-02 | | |
 | P0-06 | C | Gate de pagamento em `aceitar()` (`svc:1719-1723`) e em `PATCH /:id/status` (`svc:180`) | 3/4 | P0 | 2 | ⬜ | RN-050, F3-10 | | |
 | P0-07 | C | **Reescopado por D3 (Pix pós-pago):** Pix gerado no fim da corrida pelo valor final validado no servidor, via roteador; expiração no servidor (`pix_expira_em` + job); confirmação só por webhook assinado (ou consulta ao gateway quando o webhook não é assinado); idempotência; devolução de Pix pago em duplicidade/após cancelamento (`webhooks.service.ts:48-52`); remover o fluxo Pix pré-pago e o bug do timer `ConfirmPaymentScreen.tsx:122` | 3 | P0 | 2 | ⬜ (e2e ⏸ B-01) | D3, RN-046, CAP-11, CAP-12, F3-08, TELA-18, TELA-19 | | |
-| P0-08 | C | Janela de busca a partir do início do despacho, inclusive Pix e aprovação operacional (`svc:1394-1405,1660-1667,1753,3021`); PostGIS `ST_DWithin` + GIST (D9) | 4 | P0 | 4 | ⬜ (PostGIS ⏸ B-06) | RN-053, F4-02, F4-06, EST-07, D9 | | |
+| P0-08 | C | Janela de busca a partir do início do despacho, inclusive Pix e aprovação operacional (`svc:1394-1405,1660-1667,1753,3021`); PostGIS `ST_DWithin` + GIST (D9) | 4 | P0 | 4 | ✅ janela/timer + proximidade no Postgres com GIST (fallback cube+earthdistance; PostGIS atrás da interface, ⏸ B-06) | RN-053, F4-02, F4-06, EST-07, D9 | 699a07e, ffbd5e3 | backend/src/corridas/despacho-janela.spec.ts › despacho-janela (6); corridas.service.spec.ts › P0-08 / RN-053 — janela desde o início do despacho e timer por oferta; backend/src/dispatch/dispatch.service.spec.ts › D9 filtro de proximidade no Postgres (3) |
 | P0-09 | C | Fechamento atômico: trava FINALIZADA, valores e outbox na mesma transação (`svc:2004` × `svc:2221-2247`) | 6 | P0 | 6 | ⬜ | RN-063, F6-02 | | |
 | P0-10 | C | Valor final pelo trajeto real (tracking) em vez da estimativa (`RideLifecycleContainer.tsx:192-193`) | 6 | P0 | 6 | ⬜ | RN-042, F6-02, F6-03, T-05 | | |
 | P0-11 | C | Ajuste estimativa → final no gateway (pré-autorização/captura ou complemento/estorno parcial) (`pay:346-354`) | 3/6 | P0 | 6 | ⬜ (e2e ⏸ B-01) | RN-048, F3-07, F6-04 | | |
@@ -92,7 +92,7 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P0-19 | C | Retomada da corrida ativa ao abrir o app (passageiro e motorista) + reconexão do socket com volta às salas | 5 | P0 | 5 | ⬜ | RN-073, F5-11, F5-21, F5-22, TELA-30, EST-06 | | |
 | P0-20 | C | PIN de embarque: mostrar ao passageiro, digitar no app do motorista, esconder do DTO do motorista (`svc:440-449`) | 5 | P0 | 5 | ⬜ | RN-060, F5-06, F5-15, TELA-26, TELA-27 | | |
 | P0-21 | C | Notificações do passageiro gravadas com `userId` em vez de `passageiro.id` (`svc:1625,1632,1638,1645`) | 8 | P0 | 7 | ⬜ | F8-01, RN-070 | | |
-| P0-22 | C | Push ao passageiro em cancelamento e "sem motorista" + tela `PASSENGER_NO_DRIVER_FOUND` | 4/8 | P0 | 4 | ⬜ | F4-05, PUSH-02, PUSH-03, TELA-21, EST-03 | | |
+| P0-22 | C | Push ao passageiro em cancelamento e "sem motorista" + tela `PASSENGER_NO_DRIVER_FOUND` | 4/8 | P0 | 4 | ✅ | F4-05, PUSH-02, PUSH-03, TELA-21, EST-03 | cd40324 | backend/src/corridas/corridas.service.spec.ts › P0-22 / PUSH-02 — push ao passageiro em cancelamento (3); processarDispatchFollowUp › P0-22 / PUSH-03; mobile/src/modules/passenger/rides/rideCancelOutcome.test.ts (7) |
 | P0-23 | C | Gravar consentimento LGPD no autocadastro do motorista (`recordConsent` só no cadastro admin, `b/motoristas/motoristas.service.ts:341`) | 0 | P0 | 1 | ✅ | F0-11, RN-040 | d3054f3 | backend/src/driver-registration/driver-registration.service.spec.ts › P0-23 (3); mobile/src/modules/driver-registration/services/driverRegistration.service.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › consentimentos contrato + LGPD |
 | P0-24 | C | Certificate pinning com valores reais; cleartext só em debug (`network_security_config.xml`) | T | P0 | 1 | ⏸ parcial — cleartext só em debug ✅ (b7c2619); pins reais ⏸ B-05 | D6, T-06 | b7c2619 | mobile/src/core/security/nativeSecurityConfig.test.ts › P0-24 |
 
@@ -100,8 +100,8 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 
 | ID | Tipo | Descrição | Fase | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|---|
-| P1-01 | A | Motorista ocupado não aceita nem vê outra oferta; aceite idempotente; guarda no `recusar()` | 4 | P1 | 4 | ⬜ | RN-054, F4-04, EST-05 | | |
-| P1-02 | C | Repasse imediato ao próximo motorista na recusa/timeout e exclusão de quem recusou (`svc:3306-3318,1430-1442`) | 4 | P1 | 4 | ⬜ | RN-053, F4-09 | | |
+| P1-01 | A | Motorista ocupado não aceita nem vê outra oferta; aceite idempotente; guarda no `recusar()` | 4 | P1 | 4 | ✅ (filhos RN-054, F4-04, EST-05) | RN-054, F4-04, EST-05 | aa4f278, a56adb9 | ↪ RN-054, F4-04, EST-05 |
+| P1-02 | C | Repasse imediato ao próximo motorista na recusa/timeout e exclusão de quem recusou (`svc:3306-3318,1430-1442`) | 4 | P1 | 4 | ✅ | RN-053, F4-09 | aa4f278, 1e6271e | backend/src/corridas/corridas.service.spec.ts › recusar / recusarComoMotorista — Split 2 + P1-02/EST-05 (6); processarDispatchFollowUp › RN-053: exclui SEMPRE quem já recusou; backend/test/e2e/etapa4-despacho-pg.e2e-spec.ts › P1-02 / EST-05 (Postgres real) |
 | P1-03 | A | Taxa de cancelamento por categoria + motivo validado por papel + cancelamento e redespacho do motorista | 5 | P1 | 5 | ⬜ | RN-055, RN-056 | | |
 | P1-04 | A | No-show e taxa de espera validados/calculados no servidor; "Cheguei" por proximidade | 5 | P1 | 5 | ⬜ | RN-057, RN-058, RN-059 | | |
 | P1-05 | A | Tela e fluxo de recebimento em dinheiro e troco; corrigir "Você recebeu" | 6 | P1 | 6 | ⬜ | RN-064, TELA-31 | | |
@@ -155,8 +155,8 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | RN-050 | D | `aceitar()` e transições exigem pagamento aprovado (exceto dinheiro) | 3 | P0 | 2 | ⬜ | ↪ P0-06 | | |
 | RN-051 | C | Idempotência de ponta a ponta: `Idempotency-Key` na criação, chave no gateway, tabela `webhook_events(provider, event_id)` | 3/T | P1 | 2 | ⬜ | P1-11, T-04, T-08, T-09 | | |
 | RN-052 | D | Estorno garantido (pendente com retry, nunca ESTORNADO falso; `corrida.pagamentoStatus` sincronizado) | 3 | P0 | 2 | ⬜ | ↪ P0-05 | | |
-| RN-053 | A | Janela de busca desde o início do despacho; timer por oferta; repasse imediato; exclusão de quem recusou | 4 | P0 | 4 | ⬜ | P0-08, P1-02 | | |
-| RN-054 | C | Motorista ocupado (`OCUPADO_STATUSES`) não recebe nem aceita outra oferta (`svc:1684-1808`, `svc:3002-3013`) | 4 | P1 | 4 | ⬜ | P1-01, F4-10 | | |
+| RN-053 | A | Janela de busca desde o início do despacho; timer por oferta; repasse imediato; exclusão de quem recusou | 4 | P0 | 4 | ✅ (filhos P0-08 janela/timer + P1-02) | P0-08, P1-02 | 699a07e, aa4f278 | ↪ P0-08, P1-02 |
+| RN-054 | C | Motorista ocupado (`OCUPADO_STATUSES`) não recebe nem aceita outra oferta (`svc:1684-1808`, `svc:3002-3013`) | 4 | P1 | 4 | ✅ | P1-01, F4-10 | a56adb9, 1e6271e | backend/src/corridas/corridas.service.spec.ts › aceitar › RN-054: motorista já em outra corrida… 409 DRIVER_BUSY; getOfertaPendente › RN-054; backend/test/e2e/etapa4-despacho-pg.e2e-spec.ts › RN-054 (2, Postgres real) |
 | RN-055 | C | Taxa de cancelamento por categoria (`cancellationFee`, `freeCancellationMinutes`) conforme status e tempo + endpoint de consulta (o app já chama rota inexistente, `m/core/api/endpoints.ts:242`) | 5 | P1 | 5 | ⬜ | P1-03, F5-18, TELA-23 | | |
 | RN-056 | C | Motivo de cancelamento validado por papel (`ctl:72-75`); cancelamento do motorista dispara redespacho | 5 | P1 | 5 | ⬜ | P1-03, F5-17, F5-19, TELA-24, EST-04, PUSH-02 | | |
 | RN-057 | C | No-show validado no servidor (MOTORISTA_CHEGOU + tolerância), taxa ao passageiro e compensação ao motorista | 5 | P1 | 5 | ⬜ | P1-04, F5-20 | | |
@@ -206,7 +206,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | TELA-18 | D | `PASSENGER_PIX_PAYMENT` (contagem do servidor e retomada) | Passageiro | P0 | 2 | ⬜ | ↪ P0-07 | | |
 | TELA-19 | C | `PASSENGER_PIX_EXPIRED` | Passageiro | P1 | 2 | ⬜ | P0-07, P1-10 | | |
 | TELA-20 | C | `PASSENGER_PAYMENT_FAILED` (trocar cartão, usar Pix, tentar de novo) | Passageiro | P1 | 2 | ⬜ | P0-04, P1-10, F3-11 | | |
-| TELA-21 | D | `PASSENGER_NO_DRIVER_FOUND` | Passageiro | P0 | 4 | ⬜ | ↪ P0-22 | | |
+| TELA-21 | D | `PASSENGER_NO_DRIVER_FOUND` | Passageiro | P0 | 4 | ✅ | ↪ P0-22 | cd40324 | ↪ |
 | TELA-22 | D | `PASSENGER_RIDE_MAP_LIVE` | Passageiro | P0 | 5 | ⬜ | ↪ P0-18 | | |
 | TELA-23 | C | `PASSENGER_CANCEL_RIDE_SHEET` (motivo, taxa da API, confirmação) | Passageiro | P1 | 5 | ⬜ | RN-055, RN-056, F5-17 | | |
 | TELA-24 | C | `DRIVER_CANCEL_RIDE_SHEET` | Motorista | P1 | 5 | ⬜ | RN-056, F5-19 | | |
@@ -232,12 +232,12 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | ID | Tipo | Descrição | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
 | EST-01 | C | Cancelar em `EM_ANDAMENTO` (previsto em `BUSINESS_RULES.md:127` e PRD §14.1) — decidir política e implementar ou corrigir a doc | P1 | 5 | ⬜ | DOC-04 | | |
-| EST-02 | C | "Não pular estados": aceite direto de `SOLICITADA` e volta `BUSCANDO→SOLICITADA` (`recusar()`) | P1 | 4 | ⬜ | DOC-05 | | |
-| EST-03 | D | App distinguir `MOTORISTA_NAO_ENCONTRADO` dos demais cancelamentos | P0 | 4 | ⬜ | ↪ P0-22 | | |
+| EST-02 | C | "Não pular estados": aceite direto de `SOLICITADA` e volta `BUSCANDO→SOLICITADA` (`recusar()`) | P1 | 4 | ✅ | DOC-05 | aa4f278, a56adb9 | backend/src/corridas/corridas.service.spec.ts › aceitar › EST-02; atualizarStatus › EST-02; recusar › P1-02/EST-05 |
+| EST-03 | D | App distinguir `MOTORISTA_NAO_ENCONTRADO` dos demais cancelamentos | P0 | 4 | ✅ | ↪ P0-22 | cd40324 | ↪ |
 | EST-04 | D | Cancelamento do motorista → redespacho (`MOTORISTA_ACEITO/A_CAMINHO → BUSCANDO_MOTORISTA`) | P1 | 5 | ⬜ | ↪ RN-056 | | |
-| EST-05 | C | `recusar()` sem guarda de status (`svc:3306-3318`) — atômico e com guarda | P1 | 4 | ⬜ | P1-01, F4-04 | | |
+| EST-05 | C | `recusar()` sem guarda de status (`svc:3306-3318`) — atômico e com guarda | P1 | 4 | ✅ | P1-01, F4-04 | aa4f278, 1e6271e | backend/src/corridas/corridas.service.spec.ts › recusar / recusarComoMotorista — Split 2 + P1-02/EST-05 (6); backend/test/e2e/etapa4-despacho-pg.e2e-spec.ts › EST-05 recusa em dobro + P1-02 recusa × aceite (Postgres real) |
 | EST-06 | D | Passageiro preso em `RideTrackingScreen` com `MOTORISTA_CHEGOU`/`EM_ANDAMENTO`/`FINALIZADA` | P0 | 5 | ⬜ | ↪ P0-19 | | |
-| EST-07 | C | Estado explícito `AGUARDANDO_PAGAMENTO` (pré-autorização do cartão; com D3 o Pix é pós-pago e vai direto ao despacho) antes de `BUSCANDO_MOTORISTA`; janela começa na aprovação (migration de enum) | P0 | 4 | ⬜ | P0-08, D3 | | |
+| EST-07 | C | Estado explícito `AGUARDANDO_PAGAMENTO` (pré-autorização do cartão; com D3 o Pix é pós-pago e vai direto ao despacho) antes de `BUSCANDO_MOTORISTA`; janela começa na aprovação (migration de enum) | P0 | 4 | ✅ | P0-08, D3 | 6f4d1dd | backend/src/corridas/corridas.service.spec.ts › create › EST-07 — AGUARDANDO_PAGAMENTO na pré-autorização do cartão (4); migration 1700000242000 run/revert/run |
 | EST-08 | C | Estado `INTERROMPIDA` (SOS/emergência em `EM_ANDAMENTO`) com fechamento proporcional | P2 | 5 | ⬜ | COMP-F5-01 | | |
 
 ## Push (matriz FCM — linhas ❌)
@@ -245,8 +245,8 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | ID | Tipo | Evento → destinatário | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
 | PUSH-01 | C | Motorista a caminho → passageiro | P1 | 5 | ⬜ | RN-070 | | |
-| PUSH-02 | D | Cancelada pelo motorista → passageiro | P0 | 4 | ⬜ | ↪ P0-22 | | |
-| PUSH-03 | D | Nenhum motorista encontrado → passageiro | P0 | 4 | ⬜ | ↪ P0-22 | | |
+| PUSH-02 | D | Cancelada pelo motorista → passageiro | P0 | 4 | ✅ | ↪ P0-22 | cd40324 | ↪ |
+| PUSH-03 | D | Nenhum motorista encontrado → passageiro | P0 | 4 | ✅ | ↪ P0-22 | cd40324 | ↪ |
 | PUSH-04 | C | Pagamento recusado ou estornado → passageiro | P1 | 2 | ⬜ | P0-04, P0-05, RN-070 | | |
 | PUSH-05 | C | Cadastro aprovado/reprovado/bloqueado → motorista (hoje só in-app) | P1 | 7 | ⬜ | P1-14 | | |
 | PUSH-06 | C | Documento aprovado/reprovado → motorista | P1 | 7 | ⬜ | P1-14 | | |
@@ -308,7 +308,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | ID | Tipo | Lacuna | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
 | DIA-01 | C | **Cobrança Pix da diária pelo roteador:** app do motorista gera a cobrança Pix da diária do dia (valor = `plan.value` do servidor; contexto `MENSALIDADE`/`PIX` ou novo `DIARIA` no enum `ContextoNegocio` — coluna varchar, sem migration de enum), QR/copia-e-cola no app; webhook assinado (ou consulta, CAP-12) → `DriverDailyPayment` PAGA (idempotente pelo `UNIQUE (driver_id, reference_date)` da migration `1700000016000`); com `liberacaoAutomatica=true` emite evento WS ao app do motorista ("diária confirmada, você está liberado") sem ação humana; com `false` fica aguardando aprovação manual no painel (fluxo atual) | P1 | 2 | ⬜ | DIA-02, CAP-12, RN-065 | | |
-| DIA-02 | C | **Despacho exige diária paga:** hoje o motor de despacho não verifica diária (sem ocorrência em `b/dispatch`/`b/corridas`). Motorista em plano `DAILY_FEE` só fica online e elegível com `DriverDailyPayment` PAGA para a data de hoje (fuso do tenant); senão o app bloqueia "ficar online" com CTA "Pagar diária via Pix" **e o servidor recusa** (online e elegibilidade). Teste: sem diária paga → não recebe oferta; webhook Pix chega → passa a receber | P1 | 4 | ⬜ | DIA-01, P0-16, COMP-F4-01 | | |
+| DIA-02 | C | **Despacho exige diária paga:** hoje o motor de despacho não verifica diária (sem ocorrência em `b/dispatch`/`b/corridas`). Motorista em plano `DAILY_FEE` só fica online e elegível com `DriverDailyPayment` PAGA para a data de hoje (fuso do tenant); senão o app bloqueia "ficar online" com CTA "Pagar diária via Pix" **e o servidor recusa** (online e elegibilidade). Teste: sem diária paga → não recebe oferta; webhook Pix chega → passa a receber | P1 | 4 | ✅ (servidor: online + despacho; CTA do app leva à Carteira — a tela de cobrança Pix da diária é do DIA-01, Etapa 2) | DIA-01, P0-16, COMP-F4-01 | ce98194, 1e6271e | backend/test/e2e/etapa4-despacho-pg.e2e-spec.ts › DIA-02 (2, Postgres real: sem diária → fora; PENDENTE não libera; PAGA libera; ontem não vale); backend/src/dispatch/dispatch.service.spec.ts › DIA-02 (2); backend/src/motoristas/motoristas.service.spec.ts › setOnlineStatus › DIA-02 (2); mobile/src/modules/driver/home/onlineToggleErro.test.ts (3) |
 
 ## Lacunas por adapter (fora do primeiro adapter completo)
 
@@ -397,17 +397,17 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 
 | ID | Tipo | Etapa (status auditoria) — o que falta | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
-| F4-01 | C | Cancelar durante a busca (🟡): confirmação, motivo, tratamento de erro | P1 | 4 | ⬜ | RN-056 | | |
-| F4-02 | D | Expansão de raio (🟡): cabe no máximo uma expansão | P0 | 4 | ⬜ | ↪ P0-08 | | |
-| F4-03 | C | Modos VIP, Favorito e Específico inexistentes; sem oferta sequencial — implementar ou retirar da doc (decisão registrada) | P2 | 4 | ⬜ | DOC-03 | | |
-| F4-04 | C | Idempotência do aceite (🟡): retry vira 400 → mesmo motorista recebe sucesso | P1 | 4 | ⬜ | P1-01 | | |
-| F4-05 | D | Sem motorista: aviso ao passageiro (🟡) | P0 | 4 | ⬜ | ↪ P0-22 | | |
-| F4-06 | D | Pix/aprovação operacional dentro da janela (❌ bug) | P0 | 4 | ⬜ | ↪ P0-08 | | |
+| F4-01 | C | Cancelar durante a busca (🟡): confirmação, motivo, tratamento de erro | P1 | 4 | ✅ | RN-056 | d00b444 | mobile/src/modules/passenger/rides/cancelamentoBusca.test.ts › F4-01 (3) |
+| F4-02 | D | Expansão de raio (🟡): cabe no máximo uma expansão | P0 | 4 | ✅ | ↪ P0-08 | 699a07e | ↪ |
+| F4-03 | C | Modos VIP, Favorito e Específico inexistentes; sem oferta sequencial — implementar ou retirar da doc (decisão registrada) | P2 | 4 | ✅ decisão registrada (doc/BUSINESS_RULES.md §32; DOC-03 na Etapa 8) | DOC-03 | 9e1a6be | backend/src/dispatch/dispatch.service.spec.ts › F4-03: ESPECIFICO … cai em PROXIMIDADE; FAVORITO: … fallback configurado |
+| F4-04 | C | Idempotência do aceite (🟡): retry vira 400 → mesmo motorista recebe sucesso | P1 | 4 | ✅ | P1-01 | a56adb9, 1e6271e | backend/src/corridas/corridas.service.spec.ts › aceitar › F4-04 (3 casos); backend/test/e2e/etapa4-despacho-pg.e2e-spec.ts › F4-04 (Postgres real) |
+| F4-05 | D | Sem motorista: aviso ao passageiro (🟡) | P0 | 4 | ✅ | ↪ P0-22 | cd40324 | ↪ |
+| F4-06 | D | Pix/aprovação operacional dentro da janela (❌ bug) | P0 | 4 | ✅ | ↪ P0-08 | 699a07e | ↪ |
 | F4-07 | D | Online e offline (🟡): estado do servidor; despacho ignorar OFFLINE | P0 | 1 | ✅ lado app/servidor (↪ P0-16); filtro OFFLINE no despacho = COMP-F4-01 (Etapa 4) | ↪ P0-16 (+ COMP-F4-01 no despacho) | f33531f | ↪ |
 | F4-08 | D | Oferta em segundo plano (🟡) | P0 | 5 | ⬜ | ↪ P0-17 | | |
-| F4-09 | D | Recusa/timeout passa ao próximo (🟡) | P1 | 4 | ⬜ | ↪ P1-02 | | |
-| F4-10 | D | Motorista ocupado não aceita outra (❌) | P1 | 4 | ⬜ | ↪ RN-054 | | |
-| F4-11 | C | Card da oferta: mostrar o nome da categoria (🟡) | P1 | 4 | ⬜ | — | | |
+| F4-09 | D | Recusa/timeout passa ao próximo (🟡) | P1 | 4 | ✅ | ↪ P1-02 | aa4f278 | ↪ |
+| F4-10 | D | Motorista ocupado não aceita outra (❌) | P1 | 4 | ✅ | ↪ RN-054 | a56adb9 | ↪ |
+| F4-11 | C | Card da oferta: mostrar o nome da categoria (🟡) | P1 | 4 | ✅ | — | 8a4075c | mobile/src/modules/driver/components/offerCategoria.test.ts › F4-11 (2) |
 
 ### Fase 5 — Corrida em andamento (11 🟡 + 11 ❌)
 
@@ -503,7 +503,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | COMP-F3-01 | D | Pix em dry-run gera QR quebrado | P0 | 2 | ⬜ | ↪ P0-02 | | |
 | COMP-F3-02 | D | Dinheiro não valida `aceitaDinheiro` | P1 | 2 | ⬜ | ↪ RN-045 | | |
 | COMP-F3-03 | C | Carteira inexistente gera erro engolido na reserva | P1 | 2 | ⬜ | — | | |
-| COMP-F4-01 | C | Filtro de elegibilidade ignora `online_status` | P0 | 4 | ⬜ | P0-16 | | |
+| COMP-F4-01 | C | Filtro de elegibilidade ignora `online_status` | P0 | 4 | ✅ | P0-16 | 115ebf0 | backend/src/dispatch/dispatch.service.spec.ts › COMP-F4-01 — estado online do servidor (motoristas.online_status) (4) |
 | COMP-F4-02 | D | Sem motorista: estorno que falha fica ESTORNADO | P0 | 2 | ⬜ | ↪ P0-05 | | |
 | COMP-F4-03 | C | Descoberta da oferta por polling a cada 5 s (sem WS) | P1 | 5 | ⬜ | P0-17 | | |
 | COMP-F5-01 | C | Botão SOS flutuante (PRD §16) | P2 | 5 | ⬜ | EST-08 | | |
@@ -558,6 +558,7 @@ Problemas encontrados durante o programa e fora do escopo do item em curso. Form
 | AN-08 | 2026-11-01 | Etapa 1 | Ambiente local (Docker, NODE_ENV=production) não envia SMS: sem provedor o OTP responde 503 e com `SMS_PROVIDER=log` o código não vai ao log em produção — cadastro pelo app no stack local exige provedor real (B-03) ou rodar o backend fora do Docker (NODE_ENV=development, código no log). **B-03 (2026-11-02):** com o canal WhatsApp, o stack local envia de verdade assim que houver instância WhatsApp conectada no painel (franquia ou Matriz); sem ela continua 503 `OTP_CHANNEL_NOT_CONFIGURED` em produção (o código **nunca** vai ao log com NODE_ENV=production — por desenho); fora do Docker (development) o código vai ao log marcado `(WHATSAPP)` | `b/phone-verification/canal/otp-canal.service.ts` | 1 (B-03) | ⏸ (depende de instância conectada) |
 | AN-09 | 2026-11-02 | B-03 | Wizard de franquia não tem os campos do template de autenticação da Meta (`WHATSAPP_META_PHONE_NUMBER_ID`, `WHATSAPP_OTP_TEMPLATE*`) — franquia com Meta Cloud API própria cai no WhatsApp da Matriz para o OTP (escopo incompleto nunca é misturado). Só a tela da Matriz (Plataforma & Integrações → WhatsApp) tem os campos | `frontend/src/modules/franquias/pages/Cadastro.tsx:971-977` | 8 | ⬜ |
 | AN-10 | 2026-11-02 | B-03 | Jest do mobile não acha testes quando o repositório está sob um diretório com ponto (`.claude/worktrees/...`): o glob do `testMatch` (`src/**/*.test.ts?(x)`) não casa segmentos com ponto. Na worktree o G6 rodou com config temporária usando `testRegex` (mesmo conjunto de testes); na raiz do repo não afeta | `mobile/package.json` (`jest.testMatch`) | 9 | ⬜ |
+| AN-11 | 2026-11-04 | Etapa 4 | Banco de dev compartilhado: o índice `idx_tracking_earth_gist` existia sem migration registrada (sobra da 1ª tentativa da Etapa 4, worktree `fix/etapa-4-dispatch`, migration 1700000204100 nunca mergeada). A 1700000241000 (`CREATE INDEX IF NOT EXISTS`) passou a ser dona dele; o `down` o remove. Também: no banco compartilhado, `migration:revert` desfaz a ÚLTIMA executada (por id) — se outro agente aplicar migration depois da etapa, o revert do G7 desfaria a dele | `SELECT … FROM pg_indexes WHERE tablename='tracking_locations'`; `node_modules/typeorm/migration/MigrationExecutor.js` (`getLatestExecutedMigration`) | orquestrador (rodar G7 de cada etapa em sequência) | ⬜ |
 
 ---
 
@@ -608,3 +609,4 @@ node docs/auditoria/contar-progresso.mjs
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 0 | 2026-11-01 | main | 0 err | 0 err/19 warn | 3574/3575 (AN-01) | — | 0 err | 1/1 | ok (show/run) | 3/3 | n/a | linha de base |
 | 1 | 2026-11-01 | fix/etapa-1-acesso-seguranca → main (merge --no-ff) | 0 err | 0 err/19 warn | **3673/3673** (248 suítes; AN-01 passou na suíte completa) | ok | 0 err | **66/66** (13 suítes) | 4 migrations (192000–195000): run → revert ×4 → run, show 197 [X] | **22/22** (2 suítes; 19 novos da Etapa 1) | prebuild Android temporário ok (allowBackup=false); iOS não roda em Windows; check-android-resources ok; expo install --check só AN-02 | 20/21 C ✅, P0-24 ⏸ parcial (pins B-05); RN-038 adapter SMS real ⏸ B-03; T-07 console Google ⏸; AN-06..08 |
+| 4 | 2026-11-05 | fix/etapa-4-dispatch-v2 (sem merge/push — aguardando o orquestrador) | 0 err | 0 err/19 warn | **3722/3722** (249 suítes, `--maxWorkers=2`) | ok | 0 err | **81/81** (17 suítes) | ok — 1700000240000/241000/242000 run, revert só da 242000, run, `show` [X] | parcial: `test/e2e/etapa4-despacho-pg.e2e-spec.ts` **7/7** (Postgres real, CorridasService real); e2e via API não rodado — exigiria rebuild do `techdriver_backend` compartilhado com outras etapas | n/a (sem mudança nativa) | painel `tsc` 0 err (status AGUARDANDO_PAGAMENTO nos mapas); PostGIS ⏸ B-06 (fallback cube+earthdistance ativo); AN-11 (era AN-09 na branch; renumerado no merge) |
