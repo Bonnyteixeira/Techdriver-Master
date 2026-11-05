@@ -11,6 +11,7 @@ import { embarqueParaMostrar } from './embarquePassageiro';
 import PassengerLiveMap from './PassengerLiveMap';
 import { EventoPosicaoMotorista, aplicarEventoPosicao, posicaoVelha } from './posicaoAoVivo';
 import { rotaDaCorridaPassageiro } from './rotaDaCorrida';
+import CancelarCorridaModal from '@modules/shared/ride-cancel/CancelarCorridaModal';
 
 const POLL_INTERVAL_MS = 4000;
 const CANCELABLE_STATUSES = new Set(['MOTORISTA_ACEITO', 'MOTORISTA_A_CAMINHO', 'MOTORISTA_CHEGOU']);
@@ -91,6 +92,7 @@ export default function RideActiveScreen() {
   const [status, setStatus] = useState<RideStatusDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [cancelling, setCancelling] = useState(false);
+  const [folhaCancelar, setFolhaCancelar] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [posicao, setPosicao] = useState<PosicaoMotoristaDto | null>(null);
   const [sheetHeight, setSheetHeight] = useState(360);
@@ -196,17 +198,22 @@ export default function RideActiveScreen() {
     return () => clearInterval(t);
   }, []);
 
-  const handleCancelar = async () => {
-    if (!corridaId || cancelling) return;
+  // TELA-23 / RN-055 — antes cancelava no primeiro toque, sem motivo nem
+  // taxa, e ia para a Home mesmo com a chamada falhando (corrida viva no
+  // servidor). Agora a folha mostra a taxa do servidor e só sai confirmado.
+  const confirmarCancelamento = async (motivo: string) => {
+    if (!corridaId) return;
     setCancelling(true);
     try {
-      await rideRequestService.cancelarCorrida(corridaId, 'PASSAGEIRO_CANCELOU');
-    } catch {
-      // segue pra Home mesmo se a chamada falhar
-    } finally {
-      navigatedRef.current = true;
-      navigation.replace(Routes.PASSENGER_HOME);
+      await rideRequestService.cancelarCorrida(corridaId, 'PASSAGEIRO_CANCELOU', motivo);
+    } catch (err) {
+      setCancelling(false);
+      throw err;
     }
+    setFolhaCancelar(false);
+    navigatedRef.current = true;
+    if (pollRef.current) clearInterval(pollRef.current);
+    navigation.replace(Routes.PASSENGER_HOME);
   };
 
   // Missão Enterprise Gold Final (achado M) — Regra Operacional
@@ -342,10 +349,17 @@ export default function RideActiveScreen() {
         </TouchableOpacity>
 
         {podeCancel && (
-          <TouchableOpacity style={s.cancelBtn} onPress={handleCancelar} disabled={cancelling} activeOpacity={0.75}>
+          <TouchableOpacity style={s.cancelBtn} onPress={() => setFolhaCancelar(true)} disabled={cancelling} activeOpacity={0.75}>
             <Text style={s.cancelBtnText}>{cancelling ? 'Cancelando…' : 'Cancelar corrida'}</Text>
           </TouchableOpacity>
         )}
+        <CancelarCorridaModal
+          visible={folhaCancelar}
+          papel="PASSAGEIRO"
+          onClose={() => setFolhaCancelar(false)}
+          confirmar={confirmarCancelamento}
+          consultarTaxa={() => rideRequestService.consultarTaxaCancelamento(corridaId)}
+        />
       </View>
     </View>
   );
