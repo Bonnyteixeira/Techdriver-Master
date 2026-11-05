@@ -5,8 +5,63 @@ import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 import { LostItemCategory, lostItemCategoriesService } from "../../../../services/support.service";
 import { SectionCard, SuportePageHeader, SuporteTopNav, TenantSelectField } from "../../components/shared";
 import { useCarregamento } from "../../../../hooks/useCarregamento";
+import { settingsService } from "../../../../services/settings.service";
+import NumberInput from "../../../../components/ui/number-input";
 
 const FORM_VAZIO = { tenantId: "", nome: "" };
+
+// F7-09 — taxa de devolução cobrada quando o passageiro pede ENTREGA do
+// objeto esquecido (paga ao motorista na entrega). Preço é da franquia: o
+// franqueado grava na própria configuração; a Matriz grava o default da rede
+// (vale para franquia sem taxa própria). Mesma chave lida pelo backend em
+// SupportService.taxaDevolucaoCents — o app nunca envia o valor.
+const CHAVE_TAXA_DEVOLUCAO = "LOST_ITEM_DELIVERY_FEE_CENTS";
+const TAXA_DEVOLUCAO_MAX_REAIS = 500;
+
+const TaxaDevolucaoCard: React.FC<{ isMaster: boolean }> = ({ isMaster }) => {
+  const [reais, setReais] = useState(0);
+  const [salvando, setSalvando] = useState(false);
+  const [mensagem, setMensagem] = useState<string | null>(null);
+
+  useCarregamento(() => settingsService.getAll().then((cfg) => {
+    const cents = Number(cfg[CHAVE_TAXA_DEVOLUCAO] ?? 0);
+    setReais(Number.isFinite(cents) ? cents / 100 : 0);
+  }), []);
+
+  const salvar = async () => {
+    if (reais < 0 || reais > TAXA_DEVOLUCAO_MAX_REAIS) {
+      setMensagem(`Informe um valor entre R$ 0 e R$ ${TAXA_DEVOLUCAO_MAX_REAIS}.`);
+      return;
+    }
+    setSalvando(true);
+    try {
+      await settingsService.update({ [CHAVE_TAXA_DEVOLUCAO]: String(Math.round(reais * 100)) });
+      setMensagem("Taxa de devolução salva.");
+    } catch {
+      setMensagem("Não foi possível salvar a taxa agora.");
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  return (
+    <SectionCard
+      title="Taxa de devolução (entrega)"
+      description={isMaster
+        ? "Default da rede — vale para franquias sem taxa própria. Cobrada só quando o passageiro pede entrega; vai 100% para o motorista."
+        : "Cobrada só quando o passageiro pede entrega do objeto; paga 100% ao motorista na entrega. Vazio = sem taxa."}
+    >
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="space-y-2.5">
+          <label className="text-xs uppercase tracking-[0.15em] text-neutral-400">Valor (R$)</label>
+          <NumberInput value={reais} onChange={setReais} placeholder="0,00" className="w-40 rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+        </div>
+        <button type="button" disabled={salvando} onClick={() => void salvar()} className="rounded-lg bg-[#0055FF] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1A6BFF] disabled:opacity-50">{salvando ? "Salvando..." : "Salvar taxa"}</button>
+        {mensagem && <p className="text-sm text-neutral-400">{mensagem}</p>}
+      </div>
+    </SectionCard>
+  );
+};
 
 const CategoriasObjetoPerdidoPage: React.FC = () => {
   const rede = useRedeVisao();
@@ -45,6 +100,8 @@ const CategoriasObjetoPerdidoPage: React.FC = () => {
         actions={<button onClick={abrirNovo} className="inline-flex items-center gap-2 rounded-xl bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF]"><Plus size={16} /> Nova Categoria</button>}
       />
       <SuporteTopNav />
+
+      <TaxaDevolucaoCard isMaster={rede.isMaster} />
 
       <SectionCard title="Categorias" description={`${itens.length} categoria(s).`}>
         {loading ? (

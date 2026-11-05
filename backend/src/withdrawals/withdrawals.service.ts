@@ -12,8 +12,11 @@ import { RequestingUser, assertTenantAccess, scopedTenantId } from '../billing-p
 import { MfaService } from '../auth/mfa.service';
 import { assertMfaStepUp } from '../common/utils/mfa-step-up.util';
 import { Role } from '../roles/roles.enum';
+import { NotificationsService } from '../notifications/notifications.service';
 
 export { RequestingUser };
+
+const brl = (v: number | string) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 // Submódulo Saques (Gestão Operacional). O valor solicitado é bloqueado na
 // carteira assim que a solicitação é criada (balance → balanceBlocked) — só
@@ -39,6 +42,7 @@ export class WithdrawalsService {
     private readonly pixKeyRepo: Repository<DriverPixKey>,
     private readonly auditLogsService: AuditLogsService,
     private readonly mfaService: MfaService,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   // P7 (hardening — certificação nacional): achado real por teste de
@@ -214,7 +218,7 @@ export class WithdrawalsService {
   // financeira e agora exige MFA step-up (como marcarPago/ajustarSaldo).
   async rejeitar(id: string, motivo: string, requester: RequestingUser, mfaCode?: string): Promise<WithdrawalRequest> {
     await assertMfaStepUp(this.mfaService, requester.sub, mfaCode);
-    return this.repo.manager.transaction(async (manager) => {
+    const rejeitado = await this.repo.manager.transaction(async (manager) => {
       const walletRepo = manager.getRepository(Wallet);
       const withdrawalRepo = manager.getRepository(WithdrawalRequest);
 
@@ -242,6 +246,9 @@ export class WithdrawalsService {
       void this.auditLogsService.log({ tenantId: saque.tenantId, userId: requester.sub, action: 'WITHDRAWAL_REJEITADO', resource: 'withdrawal_requests', resourceId: id, metadata: { motivo } });
       return withdrawalRepo.findOne({ where: { id } }) as Promise<WithdrawalRequest>;
     });
+    // Só depois do commit — nunca avisa de uma rejeição que fez rollback.
+    void this.notificar(rejeitado, 'Saque não aprovado', `O saque de ${brl(rejeitado.amount)} foi recusado e o valor voltou para o seu saldo. Motivo: ${motivo.slice(0, 160)}`);
+    return rejeitado;
   }
 
   async processar(id: string, requester: RequestingUser): Promise<WithdrawalRequest> {
@@ -255,7 +262,7 @@ export class WithdrawalsService {
   // operação financeira crítica (doc/SECURITY.md §19) — exige MFA.
   async marcarPago(id: string, requester: RequestingUser, mfaCode?: string, ip?: string): Promise<WithdrawalRequest> {
     await assertMfaStepUp(this.mfaService, requester.sub, mfaCode);
-    return this.repo.manager.transaction(async (manager) => {
+    const pago = await this.repo.manager.transaction(async (manager) => {
       const walletRepo = manager.getRepository(Wallet);
       const txRepo = manager.getRepository(WalletTransaction);
       const withdrawalRepo = manager.getRepository(WithdrawalRequest);
@@ -288,6 +295,21 @@ export class WithdrawalsService {
       void this.auditLogsService.log({ tenantId: saque.tenantId, userId: requester.sub, action: 'WITHDRAWAL_PAGO', resource: 'withdrawal_requests', resourceId: id, metadata: { amount: saque.amount }, ip });
       return withdrawalRepo.findOne({ where: { id } }) as Promise<WithdrawalRequest>;
     });
+    void this.notificar(pago, 'Saque concluído', `${brl(pago.amount)} enviados para ${pago.destinoMascarado ?? (pago.pixKey ? 'sua chave Pix' : 'sua conta')}.`);
+    return pago;
+  }
+
+  // PUSH-07 (RN-070): o saque resolvido à mão pela operação (pago/rejeitado)
+  // não avisava o motorista de jeito nenhum — nem in-app. Mesmo texto do
+  // saque automático (SaqueAutomaticoService.notificar), agora com push.
+  private async notificar(saque: WithdrawalRequest | null, titulo: string, corpo: string): Promise<void> {
+    if (!saque) return;
+    try {
+      const motorista = await this.motoristaRepo.findOne({ where: { id: saque.driverId } });
+      if (motorista?.userId) await this.notificationsService.notifyWithPush(motorista.userId, saque.tenantId, titulo, corpo, saque.id, 'withdrawal');
+    } catch {
+      // Notificação nunca desfaz nem bloqueia a operação financeira já gravada.
+    }
   }
 
   async stats(requester: RequestingUser, tenantId?: string) {

@@ -61,6 +61,8 @@ export const complaintsService = {
   async create(payload: {
     categoriaId: string; assunto: string; descricao: string;
     prioridade?: 'BAIXA' | 'MEDIA' | 'ALTA'; anexos?: string[];
+    // F7-08: corrida relacionada (o servidor confere que é do motorista).
+    corridaId?: string;
   }): Promise<Complaint> {
     const { data } = await api.post(Endpoints.COMPLAINTS, payload);
     return data.data;

@@ -17,6 +17,7 @@ import { MotoristasController } from './motoristas.controller';
 import { DriverDocumentTypesService } from './driver-document-types.service';
 import { DriverDocumentTypesController } from './driver-document-types.controller';
 import { DriverDocumentsService } from './driver-documents.service';
+import { DocumentoVencimentoWorkerService } from './documento-vencimento-worker.service';
 import { DriverDocumentsController } from './driver-documents.controller';
 import { DriverDisciplinaryService } from './driver-disciplinary.service';
 import { DriverDisciplinaryController } from './driver-disciplinary.controller';
@@ -49,7 +50,7 @@ import { SiemModule } from '../siem/siem.module';
   // "tipos-documento"/"disciplina" como se fossem um :id inválido. Os
   // sub-controllers (paths mais específicos) precisam vir ANTES.
   controllers: [DriverDocumentTypesController, DriverDocumentsController, DriverDisciplinaryController, DriverPaymentMethodsController, MotoristasController],
-  providers: [MotoristasService, DiariaElegibilidadeService, DriverDocumentTypesService, DriverDocumentsService, DriverDisciplinaryService, DriverPaymentMethodsService],
+  providers: [MotoristasService, DiariaElegibilidadeService, DriverDocumentTypesService, DriverDocumentsService, DocumentoVencimentoWorkerService, DriverDisciplinaryService, DriverPaymentMethodsService],
   exports: [MotoristasService],
 })
 export class MotoristasModule {}

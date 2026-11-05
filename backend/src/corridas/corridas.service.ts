@@ -26,6 +26,7 @@ import {
   servicoExigeUpload, servicoExigeAprovacaoOperacional, calcularMultaCancelamento,
 } from '../custom-services/custom-service-operational-rules';
 import { EmailService } from '../email/email.service';
+import { ReciboCorridaService } from './recibo-corrida.service';
 import { PricingRulesService } from '../pricing-rules/pricing-rules.service';
 import { CategoryPricingEngine } from '../pricing-engine/category-pricing.engine';
 import { BillingPlansService } from '../billing-plans/billing-plans.service';
@@ -287,6 +288,8 @@ export class CorridasService {
     // RN-036 — opcional só para os testes que montam o service sem ele; no app
     // o TenantsModule é global e sempre o fornece.
     @Optional() private readonly tenantReadiness?: TenantReadinessService,
+    // P1-08 — idem: recibo por e-mail ao passageiro no fechamento.
+    @Optional() private readonly reciboCorridaService?: ReciboCorridaService,
   ) {}
 
   // Estados 02 e 05 — lê CORRIDAS_CONFIG do tenant de uma vez só (mesma
@@ -971,6 +974,56 @@ export class CorridasService {
     const motorista = await this.motoristasRepository.findOne({ where: { userId } });
     if (!motorista) throw new ForbiddenException('Usuário autenticado não corresponde a um motorista');
     return this.getResumoGanhos(motorista.id, period);
+  }
+
+  // RN-074 — "Meu desempenho" no app do motorista (DRIVER_PERFORMANCE).
+  // Janela móvel de 30 dias. Fórmulas (as mesmas exibidas no app):
+  //   taxa de aceitação    = aceitas ÷ (aceitas + recusadas)
+  //   taxa de cancelamento = canceladas pelo motorista ÷ aceitas
+  // aceitas = corridas atribuídas a ele (aceito_at na janela), qualquer
+  // desfecho; recusadas = corridas em que ele recusou explicitamente a oferta
+  // (`motoristas_recusaram`). Oferta que expirou sem resposta ou foi pega por
+  // outro motorista (OFERTA_ABERTA) não conta — não há registro por motorista
+  // que separe as duas. Sem nenhuma oferta respondida a taxa é null ("sem
+  // dados"), nunca 0% nem 100%. A nota vem da fonte única (ratings → espelho
+  // motoristas.rating, F7-05).
+  async getDesempenhoComoMotorista(userId: string) {
+    const motorista = await this.motoristasRepository.findOne({ where: { userId } });
+    if (!motorista) throw new ForbiddenException('Usuário autenticado não corresponde a um motorista');
+    const dias = 30;
+    const desde = new Date(Date.now() - dias * 86_400_000);
+    const [row] = await this.corridasRepository.manager.query(
+      `SELECT
+         COUNT(*) FILTER (WHERE c.motorista_id = $1 AND c.aceito_at >= $2)::int AS aceitas,
+         COUNT(*) FILTER (WHERE c.motorista_id = $1 AND c.status = 'FINALIZADA' AND c.finalizado_at >= $2)::int AS finalizadas,
+         COUNT(*) FILTER (WHERE c.motorista_id = $1 AND c.status = 'CANCELADA' AND c.cancelamento_motivo = 'MOTORISTA_CANCELOU' AND c.aceito_at >= $2)::int AS canceladas,
+         COUNT(*) FILTER (WHERE COALESCE(c.motoristas_recusaram, '[]'::jsonb) ? $1::text AND (c.motorista_id IS DISTINCT FROM $1) AND c.created_at >= $2)::int AS recusadas
+       FROM corridas c
+      WHERE c.tenant_id = $3
+        AND c.created_at >= $2 - interval '1 day'
+        AND (c.motorista_id = $1 OR COALESCE(c.motoristas_recusaram, '[]'::jsonb) ? $1::text)`,
+      [motorista.id, desde, motorista.tenantId],
+    );
+    const [avaliacoes] = await this.corridasRepository.manager.query(
+      `SELECT COUNT(*)::int AS total FROM ratings WHERE to_user_id = $1 AND target = 'DRIVER'`,
+      [userId],
+    );
+    const aceitas = Number(row?.aceitas ?? 0);
+    const recusadas = Number(row?.recusadas ?? 0);
+    const canceladas = Number(row?.canceladas ?? 0);
+    const pct = (n: number, d: number) => (d > 0 ? +((n / d) * 100).toFixed(1) : null);
+    return {
+      periodoDias: dias,
+      ofertasRespondidas: aceitas + recusadas,
+      aceitas,
+      recusadas,
+      finalizadas: Number(row?.finalizadas ?? 0),
+      canceladasPeloMotorista: canceladas,
+      taxaAceitacao: pct(aceitas, aceitas + recusadas),
+      taxaCancelamento: pct(canceladas, aceitas),
+      notaMedia: motorista.rating != null && Number(avaliacoes?.total ?? 0) > 0 ? Number(motorista.rating) : null,
+      totalAvaliacoes: Number(avaliacoes?.total ?? 0),
+    };
   }
 
   async getResumoGanhosMotorista(motoristaId: string, requester: RequestingUser, period?: PeriodoGanhos, intervalo?: { desde?: Date; ate?: Date }) {
@@ -1745,34 +1798,40 @@ export class CorridasService {
   // nenhuma era chamada por nenhum fluxo real. Cada uma é best-effort/
   // silenciosa: falha de push nunca desfaz a transição de status em si, só
   // fica visível no log.
+  // P0-21 (Etapa 7): a notificação é gravada/entregue pelo `users.id` do
+  // passageiro (passageiro.userId) — antes ia `passageiro.id`, então a linha
+  // em `notifications` nunca aparecia em GET /notifications (filtra pelo
+  // user_id do JWT) nem chegava na sala WS pessoal. Passageiro sem conta
+  // (avulso da Central de Atendimento, userId null) não tem caixa de
+  // notificações — não notifica.
   private async notificarPassageiroAceite(corrida: Corrida, motoristaId: string): Promise<void> {
     const [passageiro, motorista] = await Promise.all([
       this.passageirosRepository.findOne({ where: { id: corrida.passageiroId } }),
       this.motoristasRepository.findOne({ where: { id: motoristaId } }),
     ]);
-    if (!passageiro) return;
+    if (!passageiro?.userId) return;
     await this.notificationsService.notifyRideAccepted(
-      passageiro.fcmToken ?? undefined, passageiro.id, corrida.tenantId, corrida.id, motorista?.name ?? 'Motorista',
+      passageiro.fcmToken ?? undefined, passageiro.userId, corrida.tenantId, corrida.id, motorista?.name ?? 'Motorista',
     );
   }
 
   private async notificarPassageiroChegada(corrida: Corrida): Promise<void> {
     const passageiro = await this.passageirosRepository.findOne({ where: { id: corrida.passageiroId } });
-    if (!passageiro) return;
-    await this.notificationsService.notifyDriverArrived(passageiro.fcmToken ?? undefined, passageiro.id, corrida.tenantId, corrida.id);
+    if (!passageiro?.userId) return;
+    await this.notificationsService.notifyDriverArrived(passageiro.fcmToken ?? undefined, passageiro.userId, corrida.tenantId, corrida.id);
   }
 
   private async notificarPassageiroInicio(corrida: Corrida): Promise<void> {
     const passageiro = await this.passageirosRepository.findOne({ where: { id: corrida.passageiroId } });
-    if (!passageiro) return;
-    await this.notificationsService.notifyRideStarted(passageiro.fcmToken ?? undefined, passageiro.id, corrida.tenantId, corrida.id);
+    if (!passageiro?.userId) return;
+    await this.notificationsService.notifyRideStarted(passageiro.fcmToken ?? undefined, passageiro.userId, corrida.tenantId, corrida.id);
   }
 
   private async notificarPassageiroFinalizacao(corrida: Corrida, valorTotal: number): Promise<void> {
     const passageiro = await this.passageirosRepository.findOne({ where: { id: corrida.passageiroId } });
-    if (!passageiro) return;
+    if (!passageiro?.userId) return;
     await this.notificationsService.notifyRideFinished(
-      passageiro.fcmToken ?? undefined, passageiro.id, corrida.tenantId, corrida.id, valorTotal.toFixed(2),
+      passageiro.fcmToken ?? undefined, passageiro.userId, corrida.tenantId, corrida.id, valorTotal.toFixed(2),
     );
   }
 
@@ -2449,6 +2508,10 @@ export class CorridasService {
         );
       }
     }
+
+    // P1-08 / RN-069: recibo detalhado por e-mail ao passageiro (antes só o
+    // motorista recebia e-mail). Best-effort, nunca segura o fechamento.
+    if (this.reciboCorridaService) void this.reciboCorridaService.enviarAoFinalizar(id);
 
     // Estado 09 — Repasses. `calculateCommission()` acima já resolve
     // motorista x "o resto" (comissaoPlataforma). OperationalRule é quem
@@ -3554,46 +3617,9 @@ export class CorridasService {
     return this.recusar(corridaId, motorista.id);
   }
 
-  // Estado 10 — Avaliação do Passageiro pelo motorista. Não usa o módulo
-  // genérico `ratings` (POST /ratings) porque este exige `toUserId` — um
-  // `users.id` real — e Passageiro ainda não tem conta de usuário vinculada
-  // (não existe app/login de passageiro; ver CLAUDE.md). Escreve direto nas
-  // colunas já existentes em Corrida (ratingPassageiro/comentarioPassageiro,
-  // criadas há tempos, nunca preenchidas por nenhum fluxo) e recalcula a
-  // média real do passageiro a partir do histórico de corridas — mesmo
-  // espírito de RatingsService.getAverageForUser(), sem inventar uma segunda
-  // tabela de avaliações pra um caso que a primeira não suporta ainda.
-  async avaliarComoMotorista(corridaId: string, userId: string, score: number, comentario?: string): Promise<Corrida> {
-    if (score < 1 || score > 5) throw new BadRequestException('Nota deve ser entre 1 e 5');
-    const motorista = await this.motoristasRepository.findOne({ where: { userId } });
-    if (!motorista) throw new ForbiddenException('Usuário autenticado não corresponde a um motorista');
-
-    const corrida = await this.findOne(corridaId);
-    if (corrida.motoristaId !== motorista.id) {
-      throw new ForbiddenException('Apenas o motorista da corrida pode avaliar o passageiro');
-    }
-    if (corrida.status !== CorridaStatus.FINALIZADA) {
-      throw new BadRequestException('Só é possível avaliar após a corrida ser finalizada');
-    }
-    if (corrida.ratingPassageiro != null) {
-      throw new BadRequestException('Esta corrida já foi avaliada');
-    }
-
-    await this.corridasRepository.update(corridaId, {
-      ratingPassageiro: score,
-      comentarioPassageiro: comentario ?? null,
-    });
-
-    await this.passageirosRepository.manager.query(
-      `UPDATE passageiros SET rating = (
-         SELECT AVG(rating_passageiro) FROM corridas
-         WHERE passageiro_id = $1 AND rating_passageiro IS NOT NULL
-       ) WHERE id = $1`,
-      [corrida.passageiroId],
-    );
-
-    return this.findOne(corridaId);
-  }
+  // Estado 10 — Avaliação do Passageiro pelo motorista: F7-05 moveu para
+  // RatingsService.create (target=PASSENGER), fonte única da nota — o
+  // controller chama direto (PATCH /corridas/:id/avaliar).
 
   // Painel Master — timeline completa do ciclo operacional (Estado por
   // Estado), consumida por VisualizarCorridaModal (ver recomendação da

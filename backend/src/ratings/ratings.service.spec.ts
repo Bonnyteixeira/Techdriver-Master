@@ -1,9 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { RatingsService } from './ratings.service';
 import { Rating, RatingTarget } from './entities/rating.entity';
-import { Corrida } from '../corridas/entities/corrida.entity';
+import { Corrida, CorridaStatus } from '../corridas/entities/corrida.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { Role } from '../roles/roles.enum';
@@ -15,6 +15,8 @@ const mockCorrida: Partial<Corrida> = {
   tenantId: 'tenant-1',
   passageiroId: 'passenger-uuid-1',
   motoristaId: 'driver-uuid-1',
+  status: CorridaStatus.FINALIZADA,
+  finalizadoAt: new Date(Date.now() - 60 * 60 * 1000),
 };
 
 const mockPassageiro: Partial<Passageiro> = { id: 'passenger-uuid-1', userId: 'passenger-user-1' };
@@ -53,7 +55,7 @@ const mockRepo = {
   save: jest.fn(),
   createQueryBuilder: jest.fn().mockReturnValue(qbMock),
 };
-const mockCorridasRepo = { findOne: jest.fn() };
+const mockCorridasRepo = { findOne: jest.fn(), update: jest.fn(), query: jest.fn() };
 const mockMotoristasRepo = { findOne: jest.fn(), manager: { query: jest.fn() } };
 const mockPassageirosRepo = { findOne: jest.fn(), manager: { query: jest.fn() } };
 
@@ -120,12 +122,12 @@ describe('RatingsService', () => {
       expect(result.tenantId).toBe('tenant-1');
     });
 
-    it('throws BadRequestException when rating already exists for this ride+user+target', async () => {
+    it('throws ConflictException when rating already exists for this ride+user+target', async () => {
       mockCorridasRepo.findOne.mockResolvedValue(mockCorrida);
       mockPassageirosRepo.findOne.mockResolvedValue(mockPassageiro);
       mockMotoristasRepo.findOne.mockResolvedValue(mockMotorista);
       mockRepo.findOne.mockResolvedValue(mockRating);
-      await expect(service.create(dto, requester)).rejects.toThrow(BadRequestException);
+      await expect(service.create(dto, requester)).rejects.toThrow(ConflictException);
     });
 
     it('creates and returns rating when score is 1 (lower boundary)', async () => {
@@ -185,15 +187,158 @@ describe('RatingsService', () => {
 
       expect(mockPassageirosRepo.manager.query).toHaveBeenCalledWith(
         expect.stringContaining('UPDATE passageiros SET rating'),
-        ['passenger-user-1'],
+        ['passenger-uuid-1'],
       );
       expect(mockMotoristasRepo.manager.query).not.toHaveBeenCalled();
+    });
+
+    describe('F7-03 — tags da avaliação', () => {
+      beforeEach(() => {
+        mockCorridasRepo.findOne.mockResolvedValue(mockCorrida);
+        mockPassageirosRepo.findOne.mockResolvedValue(mockPassageiro);
+        mockMotoristasRepo.findOne.mockResolvedValue(mockMotorista);
+        mockRepo.findOne.mockResolvedValue(null);
+        mockRepo.create.mockImplementation((v) => v);
+        mockRepo.save.mockImplementation((v) => Promise.resolve(v));
+      });
+
+      it('grava as tags do catálogo do alvo, sem repetição', async () => {
+        const r = await service.create({ ...dto, tags: ['CARRO_LIMPO', 'pontual', 'CARRO_LIMPO'] }, requester);
+        expect(r.tags).toEqual(['CARRO_LIMPO', 'PONTUAL']);
+      });
+
+      it('recusa tag fora do catálogo (ou de outro alvo)', async () => {
+        await expect(service.create({ ...dto, tags: ['SUJOU_VEICULO'] }, requester)).rejects.toThrow('Tag de avaliação inválida: SUJOU_VEICULO');
+        expect(mockRepo.save).not.toHaveBeenCalled();
+      });
+
+      it('recusa mais tags que o limite (a rota PATCH /corridas/:id/avaliar não passa pelo DTO de /ratings)', async () => {
+        await expect(service.create({ ...dto, tags: ['DIRECAO_SEGURA', 'CARRO_LIMPO', 'PONTUAL', 'EDUCADO', 'BOA_ROTA', 'ATRASOU'] }, requester)).rejects.toThrow(BadRequestException);
+      });
+
+      it('sem tags grava lista vazia', async () => {
+        const r = await service.create(dto, requester);
+        expect(r.tags).toEqual([]);
+      });
+    });
+
+    describe('F7-05 — fonte única da nota do passageiro', () => {
+      const driverRequester = { sub: 'driver-user-1', tenantId: 'tenant-1' };
+      beforeEach(() => {
+        mockCorridasRepo.findOne.mockResolvedValue(mockCorrida);
+        mockMotoristasRepo.findOne.mockResolvedValue(mockMotorista);
+        mockRepo.findOne.mockResolvedValue(null);
+        mockRepo.create.mockImplementation((v) => v);
+        mockRepo.save.mockImplementation((v) => Promise.resolve(v));
+      });
+
+      it('média do passageiro sai só da tabela ratings, pela corrida (não de corridas.rating_passageiro)', async () => {
+        mockPassageirosRepo.findOne.mockResolvedValue(mockPassageiro);
+        await service.create({ ...dto, target: RatingTarget.PASSENGER, score: 3 }, driverRequester);
+        const [sql] = mockPassageirosRepo.manager.query.mock.calls[0];
+        expect(sql).toContain('FROM ratings r');
+        expect(sql).toContain('c.passageiro_id = $1');
+        expect(sql).not.toContain('AVG(rating_passageiro)');
+      });
+
+      it('espelha nota e comentário em corridas.rating_passageiro', async () => {
+        mockPassageirosRepo.findOne.mockResolvedValue(mockPassageiro);
+        await service.create({ ...dto, target: RatingTarget.PASSENGER, score: 3, comment: 'atrasou' }, driverRequester);
+        expect(mockCorridasRepo.update).toHaveBeenCalledWith('ride-uuid-1', { ratingPassageiro: 3, comentarioPassageiro: 'atrasou' });
+      });
+
+      it('passageiro avulso (sem conta) também é avaliável: to_user_id NULL', async () => {
+        mockPassageirosRepo.findOne.mockResolvedValue({ id: 'passenger-uuid-1', userId: null });
+        const r = await service.create({ ...dto, target: RatingTarget.PASSENGER, score: 4 }, driverRequester);
+        expect(r.toUserId).toBeNull();
+        expect(mockPassageirosRepo.manager.query).toHaveBeenCalledWith(expect.any(String), ['passenger-uuid-1']);
+      });
+    });
+
+    describe('P1-07 — só FINALIZADA, prazo de 7 dias, unicidade, rating_motorista', () => {
+      const prepara = (corrida: Partial<Corrida>) => {
+        mockCorridasRepo.findOne.mockResolvedValue(corrida);
+        mockPassageirosRepo.findOne.mockResolvedValue(mockPassageiro);
+        mockMotoristasRepo.findOne.mockResolvedValue(mockMotorista);
+        mockRepo.findOne.mockResolvedValue(null);
+        mockRepo.create.mockImplementation((v) => v);
+        mockRepo.save.mockImplementation((v) => Promise.resolve(v));
+      };
+
+      it.each([CorridaStatus.EM_ANDAMENTO, CorridaStatus.CANCELADA, CorridaStatus.MOTORISTA_CHEGOU])(
+        'recusa avaliar corrida em %s', async (status) => {
+          prepara({ ...mockCorrida, status, finalizadoAt: undefined });
+          await expect(service.create(dto, requester)).rejects.toThrow('Só é possível avaliar após a corrida ser finalizada');
+          expect(mockRepo.save).not.toHaveBeenCalled();
+        },
+      );
+
+      it('recusa depois de 7 dias da finalização', async () => {
+        prepara({ ...mockCorrida, finalizadoAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000) });
+        await expect(service.create(dto, requester)).rejects.toThrow(/prazo de 7 dias/);
+        expect(mockRepo.save).not.toHaveBeenCalled();
+      });
+
+      it('aceita no 6º dia', async () => {
+        prepara({ ...mockCorrida, finalizadoAt: new Date(Date.now() - 6 * 24 * 60 * 60 * 1000) });
+        await expect(service.create(dto, requester)).resolves.toBeDefined();
+      });
+
+      it('corrida concorrente: violação do índice único (23505) vira 409, não 500', async () => {
+        prepara(mockCorrida);
+        mockRepo.save.mockRejectedValue(Object.assign(new Error('duplicate key'), { code: '23505' }));
+        await expect(service.create(dto, requester)).rejects.toThrow(ConflictException);
+      });
+
+      it('grava corridas.rating_motorista quando o passageiro avalia o motorista', async () => {
+        prepara(mockCorrida);
+        await service.create({ ...dto, score: 4 }, requester);
+        expect(mockCorridasRepo.update).toHaveBeenCalledWith('ride-uuid-1', { ratingMotorista: 4 });
+      });
     });
   });
 
   // ────────────────────────────────────────────
   // findAll
   // ────────────────────────────────────────────
+  describe('RN-076 / D7 — avaliações pendentes', () => {
+    const fim = new Date('2026-11-01T12:00:00Z');
+    const linha = { id: 'ride-uuid-1', finalizado_at: fim.toISOString(), origem_endereco: 'Rua A', destino_endereco: 'Rua B', valor_total: '25.50', nome: 'Carlos Mendes' };
+
+    it('passageiro: corridas dele sem avaliação ao motorista, dentro do prazo', async () => {
+      mockPassageirosRepo.findOne.mockResolvedValue(mockPassageiro);
+      mockCorridasRepo.query.mockResolvedValue([linha]);
+      const r = await service.pendentes({ sub: 'passenger-user-1', role: Role.PASSENGER, tenantId: 'tenant-1' });
+      expect(mockPassageirosRepo.findOne).toHaveBeenCalledWith({ where: { userId: 'passenger-user-1' } });
+      const [sql, params] = mockCorridasRepo.query.mock.calls[0];
+      expect(sql).toContain('c.passageiro_id = $1');
+      expect(sql).toContain("r.target = 'DRIVER'");
+      expect(sql).toContain("c.status = 'FINALIZADA'");
+      expect(params).toEqual(['passenger-uuid-1', 'passenger-user-1', '7']);
+      expect(r).toEqual([{
+        rideId: 'ride-uuid-1', alvo: RatingTarget.DRIVER, nome: 'Carlos', origemEndereco: 'Rua A', destinoEndereco: 'Rua B',
+        valorTotal: 25.5, finalizadoAt: fim, prazoAte: new Date('2026-11-08T12:00:00Z'),
+      }]);
+    });
+
+    it('motorista: lado oposto (avalia o passageiro depois — TELA-37)', async () => {
+      mockMotoristasRepo.findOne.mockResolvedValue(mockMotorista);
+      mockCorridasRepo.query.mockResolvedValue([]);
+      await service.pendentes({ sub: 'driver-user-1', role: Role.DRIVER, tenantId: 'tenant-1' });
+      const [sql, params] = mockCorridasRepo.query.mock.calls[0];
+      expect(sql).toContain('c.motorista_id = $1');
+      expect(sql).toContain("r.target = 'PASSENGER'");
+      expect(params[0]).toBe('driver-uuid-1');
+    });
+
+    it('sem perfil do papel ativo devolve vazio; papel administrativo é recusado', async () => {
+      mockPassageirosRepo.findOne.mockResolvedValue(null);
+      await expect(service.pendentes({ sub: 'x', role: Role.PASSENGER })).resolves.toEqual([]);
+      expect(mockCorridasRepo.query).not.toHaveBeenCalled();
+      await expect(service.pendentes({ sub: 'x', role: Role.TENANT_ADMIN })).rejects.toThrow(ForbiddenException);
+    });
+  });
+
   describe('findAll', () => {
     it('returns paginated result with correct meta', async () => {
       qbMock.getCount.mockResolvedValue(2);
@@ -310,4 +455,5 @@ describe('RatingsService', () => {
       expect(qbMock.getRawOne).not.toHaveBeenCalled();
     });
   });
+
 });

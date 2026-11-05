@@ -5,6 +5,8 @@ import { SettingsService } from '../settings/settings.service';
 import {
   templateMotoristaAprovado,
   templateCorridaFinalizada,
+  templateReciboCorrida,
+  ReciboEmail,
   templateSaqueSolicitado,
   templateResetSenha,
   templateCredenciaisFuncionario,
@@ -79,6 +81,15 @@ export class EmailService {
       to,
       `Corrida concluída — R$ ${valor.toFixed(2)} | TechDriver`,
       templateCorridaFinalizada(nome, valor, origem, destino, data),
+    );
+  }
+
+  // P1-08 / RN-069: recibo detalhado ao passageiro (composição montada no servidor).
+  async reciboCorrida(to: string, recibo: ReciboEmail): Promise<void> {
+    await this.send(
+      to,
+      `Recibo da sua corrida #${recibo.codigo} — R$ ${recibo.total.toFixed(2)} | TechDriver`,
+      templateReciboCorrida(recibo),
     );
   }
 

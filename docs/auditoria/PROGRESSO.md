@@ -40,7 +40,7 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | D4 | **Revisada pelo dono em 2026-11-01:** o OTP do cadastro sai por **WhatsApp (canal padrão)**, pela integração WhatsApp já configurada no painel (Evolution API / Z-API / Meta Cloud API — `b/integrations`); SMS só opcional (`OTP_CHANNEL=sms`, interface `SmsProvider` + adapter de log em dev; adapter SMS real ⏸). Sem integração conectada: erro claro, nunca simula envio | Nenhuma variável/setting de SMS existe (backend/.env.example nem `settings`); a integração WhatsApp já existe em `settings` (`WHATSAPP_*`, por tenant e global) | 1 | ✅ WhatsApp (5fbe2f7, a234d27, 56ec338) + interface SMS e adapter de log (17a40fc) / ⏸ só o e2e real de entrega (sem instância conectada) e o adapter SMS real (opcional) |
 | D5 | Proxy de voz: interface + pendência | Nada de telefonia no código; hoje é `tel:` direto | 5 | ⏸ adapter real (B-04) |
 | D6 | Pins reais de certificate pinning: bloqueado | `mobile/config/api-pins.json` só tem placeholders (`AAAA…=` e `////…8=`); build de produção já é barrado por `pins.mjs checar-build` | 1 | ⏸ (B-05) |
-| D7 | Avaliação pulável, com lembrete na próxima abertura | — | 7 | ⬜ |
+| D7 | Avaliação pulável, com lembrete na próxima abertura | — | 7 | ✅ (RN-076, 343e566) |
 | D8 | Mesma conta com dois papéis (passageiro e motorista) | Hoje `users.role` é único (enum). Exige modelo de papéis múltiplos ou contexto ativo + migration; impacta JwtStrategy (revalida `payload.role === user.role`), RLS e `RolesGuard` | 1 | ✅ Etapa 1 (0999ebd): users.perfis_app + users.role como papel ativo; JwtStrategy/RolesGuard/RLS sem mudança |
 | D9 | TypeORM + `tenant_id` + RLS; dispatch migra para PostGIS `ST_DWithin` com índice GIST | **PostGIS NÃO está disponível** na imagem atual (`postgres:16-alpine`; `pg_available_extensions` só tem `cube`, `earthdistance`, `btree_gist` entre as geográficas). Mudança de infra necessária: ver B-06 | 4 (infra+código) / 8 (docs) | ⏸ parcial (B-06) |
 
@@ -56,7 +56,7 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 
 | ID | Bloqueio | Itens afetados | O que destrava | Status |
 |---|---|---|---|---|
-| B-01 | **Chaves de teste dos gateways ausentes** (único bloqueio externo de pagamentos). Stripe: `pk_test_…`, `sk_test_…` e `whsec_…`; Pix: credencial de teste do adapter escolhido pela regra do tenant (recomendado Mercado Pago — access token de teste + secret do webhook). Hoje `tenant_payment_providers` só tem um ASAAS Sandbox **INATIVO** sem `secret_key`. **Nunca inventar credencial**: o usuário cadastra as chaves pelo painel (Plataforma & Integrações → gateways) e cria a regra de roteamento CORRIDA/CARTAO_CREDITO → Stripe e CORRIDA/PIX → gateway Pix. Até lá, tudo é implementado e testado com unitários/mocks do adapter; os e2e reais ficam ⏸ | P0-01..07, P0-11, RN-047, RN-051, CAP-xx (validação e2e real) | Usuário cadastrar as chaves de teste no painel | ⏸ |
+| B-01 | **Chaves de teste dos gateways ausentes** (único bloqueio externo de pagamentos). Stripe: `pk_test_…`, `sk_test_…` e `whsec_…`; Pix: credencial de teste do adapter escolhido pela regra do tenant (recomendado Mercado Pago — access token de teste + secret do webhook). Hoje `tenant_payment_providers` só tem um ASAAS Sandbox **INATIVO** sem `secret_key`. **Nunca inventar credencial**: o usuário cadastra as chaves pelo painel (Plataforma & Integrações → gateways) e cria a regra de roteamento CORRIDA/CARTAO_CREDITO → Stripe e CORRIDA/PIX → gateway Pix. Até lá, tudo é implementado e testado com unitários/mocks do adapter; os e2e reais ficam ⏸ | P0-01..07, P0-11, RN-047, RN-051, CAP-xx (validação e2e real), RN-067 (gorjeta por Pix/cartão; também depende de CAP-01/03/04/08) | Usuário cadastrar as chaves de teste no painel | ⏸ |
 | B-02 | Substituído pela revisão de D2 (motor de roteamento + Stripe primeiro). Registro histórico: Asaas não oferece tokenização client-side com chave pública (`POST /v3/creditCard/tokenizeCreditCard` exige `access_token` secreto e `remoteIp` do comprador; produção depende de habilitação comercial); a única via PCI-segura com Asaas seria o checkout hospedado (`POST /v3/checkouts`). Fica como GAP-01 | GAP-01 | — | ✅ resolvido pela decisão |
 | B-03 | **D4 revisada — OTP por WhatsApp**: código pronto (5fbe2f7) usando a integração do painel (franquia → Matriz). Falta só **instância WhatsApp conectada** (Evolution/Z-API pareada, ou Meta com template de autenticação aprovado) para validar a entrega real; o e2e só exercita o 503 quando nenhum escopo tem `WHATSAPP_PROVIDER` (não verificável nesta sessão: Docker engine respondendo 500). SMS real deixou de ser bloqueio (canal opcional) | RN-038 (entrega real ponta a ponta), AN-08 | Dono conectar a instância WhatsApp no painel (Plataforma & Integrações → WhatsApp, ou wizard da franquia); para Meta, cadastrar Phone Number ID + template | ⏸ parcial (código ✅) |
 | B-04 | **D5 — proxy de voz real** inexistente | RN-061 (adapter real) | Dono escolher provedor | ⏸ |
@@ -91,7 +91,7 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P0-18 | C | Rastreamento ao vivo do motorista para o passageiro (WS `driver.location.update` → `driver.location`) + mapa real | 5 | P0 | 5 | ⬜ | F5-12, F5-14, TELA-22 | | |
 | P0-19 | C | Retomada da corrida ativa ao abrir o app (passageiro e motorista) + reconexão do socket com volta às salas | 5 | P0 | 5 | ⬜ | RN-073, F5-11, F5-21, F5-22, TELA-30, EST-06 | | |
 | P0-20 | C | PIN de embarque: mostrar ao passageiro, digitar no app do motorista, esconder do DTO do motorista (`svc:440-449`) | 5 | P0 | 5 | ⬜ | RN-060, F5-06, F5-15, TELA-26, TELA-27 | | |
-| P0-21 | C | Notificações do passageiro gravadas com `userId` em vez de `passageiro.id` (`svc:1625,1632,1638,1645`) | 8 | P0 | 7 | ⬜ | F8-01, RN-070 | | |
+| P0-21 | C | Notificações do passageiro gravadas com `userId` em vez de `passageiro.id` (`svc:1625,1632,1638,1645`) | 8 | P0 | 7 | ✅ | F8-01, RN-070 | 9a5d347 | backend/src/corridas/corridas.service.spec.ts › P0-21 — notificação do passageiro vai pelo users.id; passageiro sem conta não é notificado |
 | P0-22 | C | Push ao passageiro em cancelamento e "sem motorista" + tela `PASSENGER_NO_DRIVER_FOUND` | 4/8 | P0 | 4 | ✅ | F4-05, PUSH-02, PUSH-03, TELA-21, EST-03 | cd40324 | backend/src/corridas/corridas.service.spec.ts › P0-22 / PUSH-02 — push ao passageiro em cancelamento (3); processarDispatchFollowUp › P0-22 / PUSH-03; mobile/src/modules/passenger/rides/rideCancelOutcome.test.ts (7) |
 | P0-23 | C | Gravar consentimento LGPD no autocadastro do motorista (`recordConsent` só no cadastro admin, `b/motoristas/motoristas.service.ts:341`) | 0 | P0 | 1 | ✅ | F0-11, RN-040 | d3054f3 | backend/src/driver-registration/driver-registration.service.spec.ts › P0-23 (3); mobile/src/modules/driver-registration/services/driverRegistration.service.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › consentimentos contrato + LGPD |
 | P0-24 | C | Certificate pinning com valores reais; cleartext só em debug (`network_security_config.xml`) | T | P0 | 1 | ⏸ parcial — cleartext só em debug ✅ (b7c2619); pins reais ⏸ B-05 | D6, T-06 | b7c2619 | mobile/src/core/security/nativeSecurityConfig.test.ts › P0-24 |
@@ -106,14 +106,14 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P1-04 | A | No-show e taxa de espera validados/calculados no servidor; "Cheguei" por proximidade | 5 | P1 | 5 | ⬜ | RN-057, RN-058, RN-059 | | |
 | P1-05 | A | Tela e fluxo de recebimento em dinheiro e troco; corrigir "Você recebeu" | 6 | P1 | 6 | ⬜ | RN-064, TELA-31 | | |
 | P1-06 | A | Captura da carteira com retry; Diária e Assinatura condicionadas a pagamento em dia | 6 | P1 | 6 | ⬜ | F6-04, RN-065 | | |
-| P1-07 | C | Avaliação só depois de FINALIZADA, prazo de 7 dias, índice único no banco, sem falso "enviada" (`ratings.service.ts:45-112`) | 7 | P1 | 7 | ⬜ | RN-066, F7-02 | | |
-| P1-08 | C | Recibo detalhado gerado pelo servidor + e-mail ao passageiro | 7 | P1 | 7 | ⬜ | RN-069, F7-01, F7-07, TELA-33 | | |
-| P1-09 | C | Contestação de valor (prazo, estados, efeito financeiro, reversão proporcional motorista/franquia — sem Matriz por corrida, D1) | 7 | P1 | 7 | ⬜ | RN-068, F7-10, TELA-34, TELA-35 | | |
+| P1-07 | C | Avaliação só depois de FINALIZADA, prazo de 7 dias, índice único no banco, sem falso "enviada" (`ratings.service.ts:45-112`) | 7 | P1 | 7 | ✅ | RN-066, F7-02 | bd32fa9, 2b919f7 (migration 1700000270000) | backend/src/ratings/ratings.service.spec.ts › P1-07 (5); mobile/src/modules/passenger/services/ratings.service.test.ts › P1-07 — envio da avaliação (3) |
+| P1-08 | C | Recibo detalhado gerado pelo servidor + e-mail ao passageiro | 7 | P1 | 7 | ✅ | RN-069, F7-01, F7-07, TELA-33 | 9f0a033 | backend/src/corridas/recibo-corrida.service.spec.ts (P1-08 / RN-069); backend/src/email/email.templates.spec.ts › P1-08 — templateReciboCorrida (2); backend/src/corridas/corridas.service.spec.ts › P1-08 — dispara o recibo por e-mail; mobile/src/modules/passenger/history/receipt.service.test.ts (3) |
+| P1-09 | C | Contestação de valor (prazo, estados, efeito financeiro, reversão proporcional motorista/franquia — sem Matriz por corrida, D1) | 7 | P1 | 7 | ✅ | RN-068, F7-10, TELA-34, TELA-35 | cecddc8 (migration 1700000273000) | backend/src/contestacoes/contestacoes.service.spec.ts › P1-09 / RN-068 (abrir, repartirReembolso, decidir/efeito); backend/src/wallets/wallets.service.spec.ts › P1-09 — lancarContestacao; mobile/src/modules/passenger/disputes/fareDispute.service.test.ts (3) |
 | P1-10 | A | Métodos por franquia e `aceitaDinheiro` no backend; escolha de cartão; telas de falha e Pix expirado | 3 | P1 | 2 | ⬜ | RN-045, F3-02, TELA-16, TELA-19, TELA-20 | | |
 | P1-11 | A | Idempotência: `Idempotency-Key`, deduplicação de webhook, timeout no gateway, failover seguro | 3/T | P1 | 2 | ⬜ | RN-051, RN-047, F3-12 | | |
 | P1-12 | A | CNH no autocadastro; OTP de telefone; termos versionados; remover tenant padrão no cadastro | 0 | P1 | 1 | ✅ (OTP WhatsApp pronto; entrega real ⏸ B-03) | RN-038, RN-039, RN-040, F0-06 | — | filhos |
 | P1-13 | A | Prontidão do tenant (RN-036); corrida imediata verifica `tenant.status`; tela "serviço indisponível" | 0 | P1 | 1 | ✅ | RN-036, F0-08, TELA-09, TELA-10 | — | filhos |
-| P1-14 | A | Push de aprovação, documentos e saque; job de vencimento; reenvio reabre a análise | 8 | P1 | 7 | ⬜ | RN-071, PUSH-05, PUSH-06, PUSH-07 | | |
+| P1-14 | A | Push de aprovação, documentos e saque; job de vencimento; reenvio reabre a análise | 8 | P1 | 7 | ✅ | RN-071, PUSH-05, PUSH-06, PUSH-07 | 2aeb1c0, d3c0dc4, 8474266, aec2440 | filhos RN-071, PUSH-05, PUSH-06, PUSH-07 ✅ |
 | P1-15 | A | Pin de embarque arrastável; agendamento pelo passageiro; ETA real por categoria | 1/2 | P1 | 3 | ⬜ | TELA-12, RN-078, F2-07 | | |
 | P1-16 | A | Dinâmica geográfica na estimativa; filtro `serviceType`; erros de estimativa visíveis | 2 | P1 | 3 | ⬜ | F2-05, F2-06, F2-08 | | |
 | P1-17 | A | Modo offline (NetInfo, fila para chegar/iniciar/finalizar; 409 de finalizar tratado como sucesso) | T | P1 | 5 | ⬜ | T-03, F6-01 | | |
@@ -125,10 +125,10 @@ Total de linhas no arquivo: **332** (180 C + 23 A + 129 D). Itens C ⏸ hoje: 8 
 | P2-01 | A | Chat da corrida nos dois sentidos e ligação mascarada | 5 | P2 | 5 | ⬜ | F5-05, RN-061 | | |
 | P2-02 | D | Alteração de destino com novo preço | 5 | P2 | 5 | ⬜ | ↪ RN-062 | | |
 | P2-03 | C | Compartilhar viagem (link público com token, sem PII além do necessário, expira no fim da corrida) | 5 | P2 | 5 | ⬜ | F5-16, TELA-29 | | |
-| P2-04 | A | Gorjeta e tags de avaliação; fonte única da nota do passageiro | 7 | P2 | 7 | ⬜ | RN-067, F7-03, F7-05 | | |
+| P2-04 | A | Gorjeta e tags de avaliação; fonte única da nota do passageiro | 7 | P2 | 7 | ⏸ | RN-067, F7-03, F7-05 | 108f971, 5dd6b64, 4bd824a | filhos F7-03 ✅, F7-05 ✅, RN-067 ⏸ (Pix/cartão da gorjeta) |
 | P2-05 | A | Capacidade, pet e bagagem na categoria; `includedDistanceKm`/`includedTimeMinutes`; dinâmica por demanda | 2 | P2 | 3 | ⬜ | RN-077, F2-03, F2-12 | | |
 | P2-06 | D | Alternância de perfil passageiro ↔ motorista | 0 | P2 | 1 | ✅ (↪ RN-075) | ↪ RN-075 | 0999ebd | ↪ |
-| P2-07 | A | Taxa de aceitação e desempenho no app; fotos do veículo; detecção de cidade por GPS | 8/0 | P2 | 7/1 | 🔄 parte da Etapa 1 ✅ (COMP-F0-01, ff2e236); RN-074/TELA-40 na Etapa 7 | RN-074, TELA-40, COMP-F0-01 | — | — |
+| P2-07 | A | Taxa de aceitação e desempenho no app; fotos do veículo; detecção de cidade por GPS | 8/0 | P2 | 7/1 | ✅ | RN-074, TELA-40, COMP-F0-01 | ff2e236, daa0466, 868ca85 | filhos RN-074, TELA-40, COMP-F0-01 ✅ |
 | P2-08 | C | Endpoint de estimativa em lote (substitui N chamadas a `/estimar`); esconder campos de preço em `GET /service-categories` para papéis de app | 2 | P2 | 3 | ⬜ | F2-06 | | |
 | P2-09 | A | Restringir a chave do Maps; revisar `allowBackup`; categorias de suporte com escopo de tenant | T | P2 | 1 | ✅ código / ⏸ console Google (T-07) | T-07, T-01 | — | filhos |
 
@@ -168,17 +168,17 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | RN-063 | D | Fechamento atômico | 6 | P0 | 6 | ⬜ | ↪ P0-09 | | |
 | RN-064 | C | Corrida em dinheiro: confirmação de recebimento, troco, "não pagou", limite de dívida do motorista e bloqueio | 6 | P1 | 6 | ⬜ | P1-05, F6-05, TELA-31 | | |
 | RN-065 | C | Diária e Assinatura: 100% ao motorista só com pagamento em dia; `registrarDiaria` usa o plano do motorista; documentar/remover fallback de 20% | 6 | P1 | 6 | ⬜ | P1-06, F6-06, D1 | | |
-| RN-066 | A | Avaliação: só após FINALIZADA, prazo 7 dias, unicidade, fonte única de nota, tags | 7 | P1 | 7 | ⬜ | P1-07, P2-04 | | |
-| RN-067 | C | Gorjeta: 100% ao motorista, fora da comissão (modelo, cobrança, repasse) | 7 | P2 | 7 | ⬜ | P2-04, F7-04, TELA-36 | | |
-| RN-068 | D | Contestação de valor | 7 | P1 | 7 | ⬜ | ↪ P1-09 | | |
-| RN-069 | D | Recibo por e-mail ao passageiro gerado pelo servidor | 7 | P1 | 7 | ⬜ | ↪ P1-08 | | |
-| RN-070 | A | Push obrigatório em todas as transições + notificações gravadas com `userId` | 8 | P1 | 7 | ⬜ | P0-21, PUSH-01..07 | | |
-| RN-071 | C | Vencimento de documentos: avisos 30/7/1 dia, mudança automática de status, reenvio reabre análise | 8 | P1 | 7 | ⬜ | P1-14, F8-02 | | |
+| RN-066 | A | Avaliação: só após FINALIZADA, prazo 7 dias, unicidade, fonte única de nota, tags | 7 | P1 | 7 | ⏸ | P1-07, P2-04 | bd32fa9, 108f971, 5dd6b64 | filhos P1-07 ✅; P2-04 ⏸ (só pela gorjeta Pix/cartão) |
+| RN-067 | C | Gorjeta: 100% ao motorista, fora da comissão (modelo, cobrança, repasse) | 7 | P2 | 7 | ⏸ BLOQUEADO (parcial) | P2-04, F7-04, TELA-36 | 4bd824a (migration 1700000275000) | backend/src/gorjetas/gorjetas.service.spec.ts › RN-067 — gorjeta (8); backend/src/wallets/wallets.service.spec.ts › RN-067 — transferirGorjeta (5); mobile/src/modules/passenger/tips/tip.service.test.ts (3). Feito: modelo, regras, carteira (débito+crédito 100% numa transação), push, TELA-36. Pendente: cobrança Pix/cartão pelo roteador — depende de CAP-01/03/04/08 (Etapa 2) e B-01; hoje 409 explícito |
+| RN-068 | D | Contestação de valor | 7 | P1 | 7 | ✅ (↪ P1-09) | ↪ P1-09 | cecddc8 | ver P1-09 |
+| RN-069 | D | Recibo por e-mail ao passageiro gerado pelo servidor | 7 | P1 | 7 | ✅ (↪ P1-08) | ↪ P1-08 | 9f0a033 | ver P1-08 |
+| RN-070 | A | Push obrigatório em todas as transições + notificações gravadas com `userId` | 8 | P1 | 7 | 🔄 parte da Etapa 7 ✅ (P0-21, PUSH-05..07); falta PUSH-01 (Etapa 5), PUSH-02/03 (Etapa 4), PUSH-04 (Etapa 2) | P0-21, PUSH-01..07 | 9a5d347, 2aeb1c0, d3c0dc4, 8474266 | filhos da Etapa 7 ✅; fecha com PUSH-01..04 |
+| RN-071 | C | Vencimento de documentos: avisos 30/7/1 dia, mudança automática de status, reenvio reabre análise | 8 | P1 | 7 | ✅ | P1-14, F8-02 | aec2440 (migration 1700000274000) | backend/src/motoristas/driver-documents.service.spec.ts › RN-071 — vencimento de documentos (13); backend/src/motoristas/motoristas.service.spec.ts › RN-071 — suspenderPorDocumentoVencido (2) |
 | RN-072 | D | Localização em segundo plano obrigatória para motorista online; para ao ficar offline | 0 | P0 | 5 | ⬜ | ↪ P0-17 | | |
 | RN-073 | D | Retomada da corrida ativa + reconexão do socket | 5 | P0 | 5 | ⬜ | ↪ P0-19 | | |
-| RN-074 | C | Taxa de aceitação do motorista: fórmula definida, endpoint e card no app | 8 | P2 | 7 | ⬜ | P2-07, F8-05, TELA-39 | | |
+| RN-074 | C | Taxa de aceitação do motorista: fórmula definida, endpoint e card no app | 8 | P2 | 7 | ✅ | P2-07, F8-05, TELA-39 | daa0466 | backend/src/corridas/corridas.service.spec.ts › RN-074 — desempenho do motorista (getDesempenhoComoMotorista); mobile/src/modules/driver/performance/performance.service.test.ts › RN-074 |
 | RN-075 | C | Alternância de perfil: mesma conta com dois papéis (D8) + troca de contexto | 0 | P2 | 1 | ✅ | D8, P2-06, F0-03, TELA-11 | 0999ebd | backend/src/auth/perfis.service.spec.ts (6); backend/src/driver-registration/driver-registration.service.spec.ts › RN-075 (3); mobile/src/modules/shared/profiles/profiles.service.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › RN-075 troca de perfil |
-| RN-076 | C | Avaliação pendente: pulável com lembrete na próxima abertura (D7); motorista pode avaliar depois | 7 | P1 | 7 | ⬜ | D7, F7-06, TELA-37 | | |
+| RN-076 | C | Avaliação pendente: pulável com lembrete na próxima abertura (D7); motorista pode avaliar depois | 7 | P1 | 7 | ✅ | D7, F7-06, TELA-37 | 343e566 | backend/src/ratings/ratings.service.spec.ts › RN-076 / D7 — avaliações pendentes (3); mobile/src/modules/shared/ratings/pendingRatings.test.ts (3) |
 | RN-077 | C | Atributos da categoria (capacidade, pet, bagagem) + filtro `serviceType` no fluxo de corrida | 2 | P2 | 3 | ⬜ | P2-05, F2-06, F2-12, TELA-15 | | |
 | RN-078 | C | Agendamento: antecedência mín./máx., `allowsScheduling`, preço travado, PASSENGER liberado em `corridas-agendadas.controller.ts` | 1 | P1 | 3 | ⬜ | P1-15, F1-03, F1-04, TELA-13, TELA-14 | | |
 
@@ -218,14 +218,14 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | TELA-30 | D | `ActiveRideResumeGate` (boot) | Ambos | P0 | 5 | ⬜ | ↪ P0-19 | | |
 | TELA-31 | D | `DRIVER_CASH_COLLECTION` | Motorista | P1 | 6 | ⬜ | ↪ RN-064 | | |
 | TELA-32 | C | `DRIVER_RIDE_SUMMARY` (resumo reabrível, linhas que somam o total, cupom e % do modelo) | Motorista | P1 | 6 | ⬜ | F6-07 | | |
-| TELA-33 | D | `PASSENGER_RIDE_RECEIPT` | Passageiro | P1 | 7 | ⬜ | ↪ P1-08 | | |
-| TELA-34 | D | `PASSENGER_FARE_DISPUTE` | Passageiro | P1 | 7 | ⬜ | ↪ P1-09 | | |
-| TELA-35 | D | `PASSENGER_FARE_DISPUTE_DETAIL` | Passageiro | P1 | 7 | ⬜ | ↪ P1-09 | | |
-| TELA-36 | D | `PASSENGER_TIP` | Passageiro | P2 | 7 | ⬜ | ↪ RN-067 | | |
-| TELA-37 | D | `DRIVER_RATE_PASSENGER_LATER` | Motorista | P1 | 7 | ⬜ | ↪ RN-076 | | |
-| TELA-38 | C | `DRIVER_COMPLAINTS` vinculado à corrida | Motorista | P1 | 7 | ⬜ | F7-08 | | |
-| TELA-39 | D | `DRIVER_PERFORMANCE` (nota, aceitação, cancelamento) | Motorista | P2 | 7 | ⬜ | ↪ RN-074 | | |
-| TELA-40 | C | `DRIVER_VEHICLE_PHOTOS` | Motorista | P2 | 7 | ⬜ | P2-07, F0-04, COMP-F8-04 | | |
+| TELA-33 | D | `PASSENGER_RIDE_RECEIPT` | Passageiro | P1 | 7 | ✅ (↪ P1-08) | ↪ P1-08 | 9f0a033 | ver P1-08 (tela `RideReceiptScreen`) |
+| TELA-34 | D | `PASSENGER_FARE_DISPUTE` | Passageiro | P1 | 7 | ✅ (↪ P1-09) | ↪ P1-09 | cecddc8 | ver P1-09 (tela `FareDisputeScreen`) |
+| TELA-35 | D | `PASSENGER_FARE_DISPUTE_DETAIL` | Passageiro | P1 | 7 | ✅ (↪ P1-09) | ↪ P1-09 | cecddc8 | ver P1-09 (tela `FareDisputeDetailScreen`) |
+| TELA-36 | D | `PASSENGER_TIP` | Passageiro | P2 | 7 | ⏸ (↪ RN-067) | ↪ RN-067 | 4bd824a | ver RN-067 (tela `TipScreen`) |
+| TELA-37 | D | `DRIVER_RATE_PASSENGER_LATER` | Motorista | P1 | 7 | ✅ (↪ RN-076) | ↪ RN-076 | 343e566 | ver RN-076 (tela `RatePassengerLaterScreen`) |
+| TELA-38 | C | `DRIVER_COMPLAINTS` vinculado à corrida | Motorista | P1 | 7 | ✅ | F7-08 | 0320da9 | ver F7-08 (botão no histórico do motorista + prefillCorridaId em ComplaintsScreen) |
+| TELA-39 | D | `DRIVER_PERFORMANCE` (nota, aceitação, cancelamento) | Motorista | P2 | 7 | ✅ (↪ RN-074) | ↪ RN-074 | daa0466 | ver RN-074 (tela `PerformanceScreen`) |
+| TELA-40 | C | `DRIVER_VEHICLE_PHOTOS` | Motorista | P2 | 7 | ✅ | P2-07, F0-04, COMP-F8-04 | 868ca85 | backend/src/veiculos/veiculo-fotos.service.spec.ts › TELA-40 — fotos pelo app do motorista (4); backend/src/veiculos/veiculos.service.spec.ts › TELA-40: idDoVeiculoDoMotorista; mobile/src/modules/driver/vehicle/vehiclePhotos.service.test.ts (3) |
 | TELA-41 | D | `DRIVER_PLAN_AND_PAYMENTS` ("Meu Plano e Pagamentos": contratar/trocar modalidade, boletos em aberto, faturas do cartão, Pix da diária com QR, histórico; background padrão do app) | Motorista | P1 | 2 | ⬜ | ↪ MEN-11 | | |
 
 ## Máquina de estados — transições faltantes/inconsistentes
@@ -249,9 +249,9 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | PUSH-02 | D | Cancelada pelo motorista → passageiro | P0 | 4 | ✅ | ↪ P0-22 | cd40324 | ↪ |
 | PUSH-03 | D | Nenhum motorista encontrado → passageiro | P0 | 4 | ✅ | ↪ P0-22 | cd40324 | ↪ |
 | PUSH-04 | C | Pagamento recusado ou estornado → passageiro | P1 | 2 | ⬜ | P0-04, P0-05, RN-070 | | |
-| PUSH-05 | C | Cadastro aprovado/reprovado/bloqueado → motorista (hoje só in-app) | P1 | 7 | ⬜ | P1-14 | | |
-| PUSH-06 | C | Documento aprovado/reprovado → motorista | P1 | 7 | ⬜ | P1-14 | | |
-| PUSH-07 | C | Saque processado → motorista | P1 | 7 | ⬜ | P1-14, COMP-F8-03 | | |
+| PUSH-05 | C | Cadastro aprovado/reprovado/bloqueado → motorista (hoje só in-app) | P1 | 7 | ✅ | P1-14 | 2aeb1c0 | backend/src/motoristas/motoristas.service.spec.ts › PUSH-05; backend/src/notifications/notifications.service.spec.ts › notifyWithPush (3) |
+| PUSH-06 | C | Documento aprovado/reprovado → motorista | P1 | 7 | ✅ | P1-14 | d3c0dc4 | backend/src/motoristas/driver-documents.service.spec.ts › PUSH-06 — decidir(APROVADO/REPROVADO) notifica o motorista por push |
+| PUSH-07 | C | Saque processado → motorista | P1 | 7 | ✅ | P1-14, COMP-F8-03 | 8474266 | backend/src/withdrawals/withdrawals.service.spec.ts › PUSH-07; backend/src/withdrawals/saque-automatico.service.spec.ts › PUSH-07 — claim perdido não notifica |
 
 ## Motor de roteamento — capacidades para o fluxo de corrida (D2/D3, Etapa 2)
 
@@ -303,7 +303,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | MEN-08 | C | **Um boleto por parcela pelo roteador** (`MENSALIDADE`/`BOLETO`), vencimentos escalonados, valor da parcela calculado no servidor; com `boletoRepasseCustos=true`, custo do boleto do gateway somado à parcela (valor do servidor/config, nunca do cliente). Baixa de cada parcela só por webhook assinado (ou consulta ao gateway, CAP-12); parcela vencida → `ATRASADA`; regra de `INADIMPLENTE` no plano (propor RN) | P1 | 2 | ⬜ | MEN-03, MEN-04, CAP-12 | | |
 | MEN-09 | C | **Wizard `OPERACOES_FINANCEIRAS`** (`Cadastro.tsx:52-59`): falta o combo "Mensalidade — Boleto" e existe "Corrida — Boleto", que contraria D3 (corrida não aceita boleto) → adicionar mensalidade-boleto e remover corrida-boleto (alinhado a CAP-13) | P1 | 2 | ⬜ | CAP-13 | | |
 | MEN-10 | C | **App do motorista: parcelas** — lista com status, vencimento, linha digitável copiável e link do boleto de cada parcela | P1 | 2 | ⬜ | MEN-05, MEN-08 | | |
-| MEN-11 | C | **Tela única "Meu Plano e Pagamentos" no app do motorista** (pedido do usuário em 2026-11-05; item do menu lateral do motorista). Uma tela, com abas ou seções, que reúne: (a) **contratar/trocar a modalidade** (assinatura, diária, híbrido, comissão), listando só os planos que a franquia configurou no painel, com valor, meios e parcelas vindos do servidor, e gravando a troca no servidor (hoje a modalidade só é escolhida no autocadastro); (b) **boletos em aberto** da mensalidade, com status, vencimento, linha digitável copiável e link do boleto, incluindo cada parcela (MEN-05/MEN-10); (c) **faturas do cartão** da mensalidade paga no crédito (status, valor, vencimento, parcela x/n); (d) **Pix da diária** com QR Code e copia-e-cola, status ao vivo e liberação automática (DIA-01); (e) **histórico** de boletos/faturas/diárias pagos. O CTA "Pagar diária via Pix" do DIA-02 passa a abrir esta tela (hoje leva à Carteira). **Visual: segue exatamente o padrão do app, com o background padrão das telas (ScreenHeader + LOGO_SAFE_TOP, sem header opaco cobrindo a logo), igual às telas existentes do motorista.** Sem valor, meio ou gateway hardcoded: sem configuração no painel, estado vazio explicativo | P1 | 2 | ⬜ | MEN-05, MEN-08, MEN-10, DIA-01, DIA-02, TELA-41 | | |
+| MEN-11 | C | **Tela única "Meu Plano e Pagamentos" no app do motorista** (pedido do usuário em 2026-11-05; item do menu lateral do motorista). Uma tela, com abas ou seções, que reúne: (a) **trocar a modalidade** (assinatura, diária, híbrido, comissão). Regra do usuário (2026-11-05): **quem define as modalidades é a franquia** — ela ativa e configura no painel quais modalidades oferece; no autocadastro o motorista escolhe entre elas (fluxo que já existe, `OperationalModalityScreen`); nesta tela ele pode trocar depois. Aparecem **só as modalidades que a franquia ativou e configurou**, automaticamente, sem novo build do app (valor, meios e parcelas vindos do servidor), e a troca é gravada no servidor (`motorista.billingPlanId`, validada contra o tenant). Conferir: hoje `listBillingModalities` devolve todas as `driver_billing_plans` do tenant e o wizard cria uma linha por modalidade — se não houver como distinguir modalidade desativada, criar o flag de ativação (independente de `active`, que marca o plano principal) e aplicar o mesmo filtro no autocadastro e nesta tela; (b) **boletos em aberto** da mensalidade, com status, vencimento, linha digitável copiável e link do boleto, incluindo cada parcela (MEN-05/MEN-10); (c) **faturas do cartão** da mensalidade paga no crédito (status, valor, vencimento, parcela x/n); (d) **Pix da diária** com QR Code e copia-e-cola, status ao vivo e liberação automática (DIA-01); (e) **histórico** de boletos/faturas/diárias pagos. O CTA "Pagar diária via Pix" do DIA-02 passa a abrir esta tela (hoje leva à Carteira). **Visual: segue exatamente o padrão do app, com o background padrão das telas (ScreenHeader + LOGO_SAFE_TOP, sem header opaco cobrindo a logo), igual às telas existentes do motorista.** Sem valor, meio ou gateway hardcoded: sem configuração no painel, estado vazio explicativo | P1 | 2 | ⬜ | MEN-05, MEN-08, MEN-10, DIA-01, DIA-02, TELA-41 | | |
 
 **Diária por Pix com liberação automática** (regra do usuário): motorista no plano `DAILY_FEE` paga a diária por Pix; com `paymentConfig.liberacaoAutomatica=true` (gravado pelo wizard, `Cadastro.tsx:928`) o sistema confirma o Pix e libera o motorista para receber corridas no mesmo instante. Hoje a diária é só registro manual (`billing-plans.service.ts:319-321`) e `liberacaoAutomatica` não é lido por nenhum código do backend.
 
@@ -454,26 +454,26 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 
 | ID | Tipo | Etapa (status auditoria) — o que falta | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
-| F7-01 | D | Recibo no app (🟡) | P1 | 7 | ⬜ | ↪ P1-08 | | |
-| F7-02 | C | Avaliação do motorista pelo passageiro (🟡): `rating_motorista` nunca gravado | P1 | 7 | ⬜ | P1-07 | | |
-| F7-03 | C | Tags na avaliação (❌) | P2 | 7 | ⬜ | P2-04 | | |
-| F7-04 | D | Gorjeta (❌) | P2 | 7 | ⬜ | ↪ RN-067 | | |
-| F7-05 | C | Avaliação do passageiro pelo motorista (🟡): duas fontes de nota que se sobrescrevem → fonte única | P2 | 7 | ⬜ | P2-04 | | |
-| F7-06 | D | Avaliação obrigatória ou pulável (🟡) | P1 | 7 | ⬜ | ↪ RN-076 | | |
-| F7-07 | D | Recibo por e-mail (❌) | P1 | 7 | ⬜ | ↪ P1-08 | | |
-| F7-08 | C | Relatar problema (🟡): motorista vincula a corrida; categoria com escopo de tenant | P1 | 7 | ⬜ | TELA-38, T-01 | | |
-| F7-09 | C | Objeto esquecido (🟡): taxa de devolução; consulta paginada | P2 | 7 | ⬜ | — | | |
-| F7-10 | D | Contestação de valor (❌) | P1 | 7 | ⬜ | ↪ P1-09 | | |
+| F7-01 | D | Recibo no app (🟡) | P1 | 7 | ✅ (↪ P1-08) | ↪ P1-08 | 9f0a033 | ver P1-08 |
+| F7-02 | C | Avaliação do motorista pelo passageiro (🟡): `rating_motorista` nunca gravado | P1 | 7 | ✅ | P1-07 | bd32fa9 | backend/src/ratings/ratings.service.spec.ts › P1-07 › grava corridas.rating_motorista quando o passageiro avalia o motorista |
+| F7-03 | C | Tags na avaliação (❌) | P2 | 7 | ✅ | P2-04 | 108f971 (migration 1700000272000) | backend/src/ratings/ratings.service.spec.ts › F7-03 — tags da avaliação (4); mobile/src/modules/shared/ratings/ratingTags.test.ts (4); mobile/src/modules/passenger/services/ratings.service.test.ts › F7-03 |
+| F7-04 | D | Gorjeta (❌) | P2 | 7 | ⏸ (↪ RN-067) | ↪ RN-067 | 4bd824a | ver RN-067 |
+| F7-05 | C | Avaliação do passageiro pelo motorista (🟡): duas fontes de nota que se sobrescrevem → fonte única | P2 | 7 | ✅ | P2-04 | 5dd6b64, 2b919f7 (migration 1700000271000) | backend/src/ratings/ratings.service.spec.ts › F7-05 — fonte única da nota do passageiro (3); backend/src/corridas/corridas.controller.spec.ts › F7-05 |
+| F7-06 | D | Avaliação obrigatória ou pulável (🟡) | P1 | 7 | ✅ (↪ RN-076) | ↪ RN-076 | 343e566 | ver RN-076 |
+| F7-07 | D | Recibo por e-mail (❌) | P1 | 7 | ✅ (↪ P1-08) | ↪ P1-08 | 9f0a033 | ver P1-08 |
+| F7-08 | C | Relatar problema (🟡): motorista vincula a corrida; categoria com escopo de tenant | P1 | 7 | ✅ | TELA-38, T-01 | 0320da9 (categoria por tenant: 609ed42/T-01) | backend/src/support/support.service.spec.ts › F7-08 — reclamação do motorista ligada à corrida (3) |
+| F7-09 | C | Objeto esquecido (🟡): taxa de devolução; consulta paginada | P2 | 7 | ✅ | — | 3da6825 | backend/src/support/support.service.spec.ts › F7-09 — taxa de devolução e consulta paginada (6) + F7-09: listLostItemsForDriver() pagina com EXISTS (1); mobile/src/modules/shared/lost-found/lostFound.utils.test.ts (3) |
+| F7-10 | D | Contestação de valor (❌) | P1 | 7 | ✅ (↪ P1-09) | ↪ P1-09 | cecddc8 | ver P1-09 |
 
 ### Fase 8 — Telas de apoio (4 🟡 + 1 ❌)
 
 | ID | Tipo | Etapa (status auditoria) — o que falta | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
-| F8-01 | D | Notificações (🟡 bug ID) | P0 | 7 | ⬜ | ↪ P0-21 | | |
-| F8-02 | D | Documentos e vencimentos (🟡) | P1 | 7 | ⬜ | ↪ RN-071 | | |
+| F8-01 | D | Notificações (🟡 bug ID) | P0 | 7 | ✅ (↪ P0-21) | ↪ P0-21 | 9a5d347 | ver P0-21 |
+| F8-02 | D | Documentos e vencimentos (🟡) | P1 | 7 | ✅ (↪ RN-071) | ↪ RN-071 | aec2440 | ver RN-071 |
 | F8-03 | C | Status da conta (🟡): rótulo "Documentos: Aprovado" vem do status do veículo (`EditProfileScreen.tsx:344`) | P1 | 1 | ✅ | TELA-05 | 7117e84 | mobile/src/modules/driver/account-status/driverAccountStatus.test.ts › F8-03 (5) |
-| F8-04 | A | Push em todas as transições (🟡): 7 sem push | P1 | 7 | ⬜ | PUSH-01..07 | | |
-| F8-05 | D | Taxa de aceitação (❌) | P2 | 7 | ⬜ | ↪ RN-074 | | |
+| F8-04 | A | Push em todas as transições (🟡): 7 sem push | P1 | 7 | 🔄 PUSH-05..07 ✅ (Etapa 7); falta PUSH-01..04 (Etapas 2/4/5) | PUSH-01..07 | 2aeb1c0, d3c0dc4, 8474266 | fecha com PUSH-01..04 |
+| F8-05 | D | Taxa de aceitação (❌) | P2 | 7 | ✅ (↪ RN-074) | ↪ RN-074 | daa0466 | ver RN-074 |
 
 ### Transversais (7 🟡 + 3 ❌)
 
@@ -509,10 +509,10 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | COMP-F4-02 | D | Sem motorista: estorno que falha fica ESTORNADO | P0 | 2 | ⬜ | ↪ P0-05 | | |
 | COMP-F4-03 | C | Descoberta da oferta por polling a cada 5 s (sem WS) | P1 | 5 | ⬜ | P0-17 | | |
 | COMP-F5-01 | C | Botão SOS flutuante (PRD §16) | P2 | 5 | ⬜ | EST-08 | | |
-| COMP-F8-01 | C | Central de ajuda: chat com o suporte | P2 | 7 | ⬜ | — | | |
+| COMP-F8-01 | C | Central de ajuda: chat com o suporte | P2 | 7 | ✅ | — | d49b6c3 | backend/src/support/support.service.spec.ts › COMP-F8-01 — chat com o suporte (5); mobile/src/modules/shared/faq/supportChat.service.test.ts (3) |
 | COMP-F8-02 | D | Extrato: erro aparece como vazio | P1 | 5 | ⬜ | ↪ T-02 | | |
-| COMP-F8-03 | D | Push de saque | P1 | 7 | ⬜ | ↪ PUSH-07 | | |
-| COMP-F8-04 | D | Fotos do veículo | P2 | 7 | ⬜ | ↪ TELA-40 | | |
+| COMP-F8-03 | D | Push de saque | P1 | 7 | ✅ (↪ PUSH-07) | ↪ PUSH-07 | 8474266 | ver PUSH-07 |
+| COMP-F8-04 | D | Fotos do veículo | P2 | 7 | ✅ (↪ TELA-40) | ↪ TELA-40 | 868ca85 | ver TELA-40 |
 
 ## Divergências doc × código e comentários (Anexo + premissas + §5)
 
@@ -612,3 +612,4 @@ node docs/auditoria/contar-progresso.mjs
 | 0 | 2026-11-01 | main | 0 err | 0 err/19 warn | 3574/3575 (AN-01) | — | 0 err | 1/1 | ok (show/run) | 3/3 | n/a | linha de base |
 | 1 | 2026-11-01 | fix/etapa-1-acesso-seguranca → main (merge --no-ff) | 0 err | 0 err/19 warn | **3673/3673** (248 suítes; AN-01 passou na suíte completa) | ok | 0 err | **66/66** (13 suítes) | 4 migrations (192000–195000): run → revert ×4 → run, show 197 [X] | **22/22** (2 suítes; 19 novos da Etapa 1) | prebuild Android temporário ok (allowBackup=false); iOS não roda em Windows; check-android-resources ok; expo install --check só AN-02 | 20/21 C ✅, P0-24 ⏸ parcial (pins B-05); RN-038 adapter SMS real ⏸ B-03; T-07 console Google ⏸; AN-06..08 |
 | 4 | 2026-11-05 | fix/etapa-4-dispatch-v2 (sem merge/push — aguardando o orquestrador) | 0 err | 0 err/19 warn | **3722/3722** (249 suítes, `--maxWorkers=2`) | ok | 0 err | **81/81** (17 suítes) | ok — 1700000240000/241000/242000 run, revert só da 242000, run, `show` [X] | parcial: `test/e2e/etapa4-despacho-pg.e2e-spec.ts` **7/7** (Postgres real, CorridasService real); e2e via API não rodado — exigiria rebuild do `techdriver_backend` compartilhado com outras etapas | n/a (sem mudança nativa) | painel `tsc` 0 err (status AGUARDANDO_PAGAMENTO nos mapas); PostGIS ⏸ B-06 (fallback cube+earthdistance ativo); AN-11 (era AN-09 na branch; renumerado no merge) |
+| 7 | 2026-11-05 | fix/etapa-7-pos-corrida (worktree; **sem merge**, aguardando o orquestrador) | 0 err | 0 err/19 warn | **3783/3783** (251 suítes, `--maxWorkers=2`) | não rodado | 0 err | **98/98** (23 suítes; na worktree sob `.claude/` o jest do mobile precisa de `--testMatch="**/src/**/*.test.ts?(x)"` — o glob padrão ignora diretório com ponto) | não rodado: banco compartilhado com worktrees paralelas (migrations 1700000272000–275000 pendentes; aplicar/reverter só na hora do merge) | não rodado | n/a (sem mudança nativa) | C da etapa ✅, exceto RN-067 ⏸ parcial (gorjeta Pix/cartão depende de CAP-01/03/04/08 + B-01); RN-070/F8-04 aguardam PUSH-01..04 de outras etapas |

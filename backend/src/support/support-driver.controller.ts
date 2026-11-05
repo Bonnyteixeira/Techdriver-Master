@@ -1,6 +1,9 @@
-import { Controller, Get, Post, Patch, Body, Param, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { SupportService } from './support.service';
+import { ListLostItemsQueryDto } from './dto/list-lost-items-query.dto';
+import { SupportChatMessageDto } from './dto/support-chat-message.dto';
+import { Throttle } from '@nestjs/throttler';
 import { CreateComplaintDto, AddComplaintMessageDto } from './dto/create-complaint.dto';
 import { RespondLostItemDto } from './dto/respond-lost-item.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -60,9 +63,10 @@ export class SupportDriverController {
   // esquecido numa corrida deste motorista) ─────────────────────────────────
   @Get('lost-items')
   @ApiOperation({ summary: 'Protocolos de objeto perdido relacionados às próprias corridas' })
-  async lostItems(@CurrentUser('sub') userId: string) {
-    const data = await this.svc.listLostItemsForDriver(userId);
-    return { success: true, data };
+  async lostItems(@CurrentUser('sub') userId: string, @Query() q: ListLostItemsQueryDto) {
+    // F7-09 — paginado; `data` continua sendo a lista (compatível com o app), página em `meta`.
+    const { items, ...meta } = await this.svc.listLostItemsForDriver(userId, q.page, q.limit);
+    return { success: true, data: items, meta };
   }
 
   @Get('lost-items/:id')
@@ -83,6 +87,22 @@ export class SupportDriverController {
   @ApiOperation({ summary: 'Complementar informações sobre o objeto perdido — só enquanto o protocolo não está encerrado' })
   async addLostItemMessage(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AddComplaintMessageDto, @CurrentUser('sub') userId: string) {
     const data = await this.svc.addLostItemMessageForDriver(userId, id, dto);
+    return { success: true, data };
+  }
+
+  // ─── COMP-F8-01 — chat com o suporte (central de ajuda) ─────────────────
+  @Get('support-chat')
+  @ApiOperation({ summary: 'Conversa aberta com o suporte (null se não houver) e mensagens' })
+  async supportChat(@CurrentUser('sub') userId: string) {
+    const data = await this.svc.getChatSuporte(userId, 'MOTORISTA');
+    return { success: true, data };
+  }
+
+  @Post('support-chat/messages')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Envia mensagem ao suporte — abre a conversa se não houver uma aberta' })
+  async supportChatMessage(@Body() dto: SupportChatMessageDto, @CurrentUser('sub') userId: string) {
+    const data = await this.svc.enviarMensagemChat(userId, 'MOTORISTA', dto);
     return { success: true, data };
   }
 }

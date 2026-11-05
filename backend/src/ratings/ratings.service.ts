@@ -1,9 +1,10 @@
-import { Injectable, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Rating, RatingTarget } from './entities/rating.entity';
 import { CreateRatingDto } from './dto/create-rating.dto';
-import { Corrida } from '../corridas/entities/corrida.entity';
+import { normalizarTags, RATING_TAGS_MAX } from './rating-tags';
+import { Corrida, CorridaStatus } from '../corridas/entities/corrida.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { ADMIN_ROLES, MASTER_ROLES, Role } from '../roles/roles.enum';
@@ -12,6 +13,23 @@ export interface RatingRequester {
   sub: string;
   role?: Role;
   tenantId?: string | null;
+}
+
+// RN-066 / P1-07: avaliação só depois de FINALIZADA e só dentro deste prazo
+// (contado de corridas.finalizado_at). Depois disso o POST é recusado e a
+// corrida deixa de aparecer como avaliação pendente.
+export const RATING_PRAZO_DIAS = 7;
+const RATING_PRAZO_MS = RATING_PRAZO_DIAS * 24 * 60 * 60 * 1000;
+
+export interface RatingPendente {
+  rideId: string;
+  alvo: RatingTarget;
+  nome: string | null;
+  origemEndereco: string;
+  destinoEndereco: string;
+  valorTotal: number | null;
+  finalizadoAt: Date;
+  prazoAte: Date;
 }
 
 export interface RatingListFilters {
@@ -42,7 +60,7 @@ export class RatingsService {
   // CorridasService.avaliarComoMotorista/getCorridaComoPassageiro. Sem isso,
   // qualquer usuário autenticado podia forjar uma avaliação em nome de
   // qualquer pessoa, contra qualquer alvo, pra qualquer corrida.
-  private async resolveParticipantes(rideId: string, target: RatingTarget, requester: RatingRequester): Promise<{ fromUserId: string; toUserId: string; tenantId: string }> {
+  private async resolveParticipantes(rideId: string, target: RatingTarget, requester: RatingRequester): Promise<{ fromUserId: string; toUserId: string | null; tenantId: string; corrida: Corrida }> {
     const corrida = await this.corridasRepo.findOne({ where: { id: rideId } });
     if (!corrida) throw new NotFoundException('Corrida não encontrada');
 
@@ -54,7 +72,7 @@ export class RatingsService {
       if (!corrida.motoristaId) throw new BadRequestException('Corrida ainda não tem motorista atribuído');
       const motorista = await this.motoristasRepo.findOne({ where: { id: corrida.motoristaId } });
       if (!motorista) throw new NotFoundException('Motorista da corrida não encontrado');
-      return { fromUserId: requester.sub, toUserId: motorista.userId, tenantId: corrida.tenantId };
+      return { fromUserId: requester.sub, toUserId: motorista.userId, tenantId: corrida.tenantId, corrida };
     }
 
     const motorista = await this.motoristasRepo.findOne({ where: { userId: requester.sub } });
@@ -63,18 +81,35 @@ export class RatingsService {
     }
     const passageiro = await this.passageirosRepo.findOne({ where: { id: corrida.passageiroId } });
     if (!passageiro) throw new NotFoundException('Passageiro da corrida não encontrado');
-    return { fromUserId: requester.sub, toUserId: passageiro.userId, tenantId: corrida.tenantId };
+    // F7-05: passageiro avulso (sem conta) também é avaliável — to_user_id NULL.
+    return { fromUserId: requester.sub, toUserId: passageiro.userId ?? null, tenantId: corrida.tenantId, corrida };
+  }
+
+  // P1-07: antes aceitava avaliação de corrida em andamento ou cancelada, sem
+  // prazo nenhum. Agora só FINALIZADA e até RATING_PRAZO_DIAS depois.
+  private assertAvaliavel(corrida: Corrida, agora = new Date()): void {
+    if (corrida.status !== CorridaStatus.FINALIZADA) {
+      throw new BadRequestException('Só é possível avaliar após a corrida ser finalizada');
+    }
+    const fim = corrida.finalizadoAt ? new Date(corrida.finalizadoAt).getTime() : NaN;
+    if (!Number.isFinite(fim) || agora.getTime() - fim > RATING_PRAZO_MS) {
+      throw new BadRequestException(`O prazo de ${RATING_PRAZO_DIAS} dias para avaliar esta corrida terminou`);
+    }
   }
 
   async create(dto: CreateRatingDto, requester: RatingRequester): Promise<Rating> {
     if (dto.score < 1 || dto.score > 5) throw new BadRequestException('Score deve ser entre 1 e 5');
 
-    const { fromUserId, toUserId, tenantId } = await this.resolveParticipantes(dto.rideId, dto.target, requester);
+    const { fromUserId, toUserId, tenantId, corrida } = await this.resolveParticipantes(dto.rideId, dto.target, requester);
+    this.assertAvaliavel(corrida);
+    const { tags, invalidas } = normalizarTags(dto.target, dto.tags);
+    if (invalidas.length) throw new BadRequestException(`Tag de avaliação inválida: ${invalidas.join(', ')}`);
+    if (tags.length > RATING_TAGS_MAX) throw new BadRequestException(`No máximo ${RATING_TAGS_MAX} tags por avaliação`);
 
     const existing = await this.repo.findOne({
       where: { rideId: dto.rideId, fromUserId, target: dto.target },
     });
-    if (existing) throw new BadRequestException('Avaliação já registrada para esta corrida');
+    if (existing) throw new ConflictException('Avaliação já registrada para esta corrida');
 
     const rating = this.repo.create({
       rideId: dto.rideId,
@@ -84,14 +119,32 @@ export class RatingsService {
       target: dto.target,
       score: dto.score,
       comment: dto.comment,
+      tags,
     });
-    const saved = await this.repo.save(rating);
+    let saved: Rating;
+    try {
+      saved = await this.repo.save(rating);
+    } catch (err) {
+      // P1-07: dois POSTs simultâneos passavam juntos pelo findOne acima e
+      // gravavam duas avaliações. O índice único UQ_ratings_ride_from_target
+      // fecha a janela; o segundo recebe o mesmo 409 do caminho normal.
+      if ((err as { code?: string })?.code === '23505') throw new ConflictException('Avaliação já registrada para esta corrida');
+      throw err;
+    }
+
+    // F7-02: corridas.rating_motorista existia desde a criação da tabela e
+    // nunca era gravado — o detalhe da corrida seguia "sem avaliação". As
+    // colunas da corrida são só espelho; a fonte da nota é a tabela ratings.
+    if (dto.target === RatingTarget.DRIVER) {
+      await this.corridasRepo.update(dto.rideId, { ratingMotorista: dto.score });
+    } else {
+      await this.corridasRepo.update(dto.rideId, { ratingPassageiro: dto.score, comentarioPassageiro: dto.comment ?? null } as Partial<Corrida>);
+    }
 
     // Achado de auditoria operacional: motoristas.rating/passageiros.rating
     // nunca eram recalculados por este endpoint — o card de nota do motorista
     // ficava travado no default (5.00) pra sempre, mesmo com avaliações reais
-    // do passageiro chegando. Mesmo espírito de recálculo já usado em
-    // CorridasService.avaliarComoMotorista() para o fluxo legado equivalente.
+    // do passageiro chegando.
     if (dto.target === RatingTarget.DRIVER) {
       await this.motoristasRepo.manager.query(
         `UPDATE motoristas SET rating = (
@@ -100,15 +153,68 @@ export class RatingsService {
         [toUserId],
       );
     } else {
+      // F7-05: fonte única da nota do passageiro. Antes havia duas — PATCH
+      // /corridas/:id/avaliar gravava corridas.rating_passageiro e recalculava
+      // pela corrida; POST /ratings recalculava pela tabela ratings — e cada
+      // uma sobrescrevia passageiros.rating ignorando a outra. Agora as duas
+      // rotas passam por aqui e a média sai só de ratings, pela corrida (o
+      // passageiro avulso da Central de Atendimento não tem users.id).
       await this.passageirosRepo.manager.query(
         `UPDATE passageiros SET rating = (
-           SELECT AVG(score) FROM ratings WHERE to_user_id = $1 AND target = 'PASSENGER'
-         ) WHERE user_id = $1`,
-        [toUserId],
+           SELECT AVG(r.score) FROM ratings r
+           JOIN corridas c ON c.id = r.ride_id
+           WHERE c.passageiro_id = $1 AND r.target = 'PASSENGER'
+         ) WHERE id = $1`,
+        [corrida.passageiroId],
       );
     }
 
     return saved;
+  }
+
+  // RN-076 / D7: a avaliação é pulável, mas fica pendente até avaliar ou o
+  // prazo de RATING_PRAZO_DIAS acabar. O app do passageiro usa isto para o
+  // lembrete na próxima abertura; o do motorista para "avaliar depois"
+  // (TELA-37). O papel ativo do JWT decide de que lado: PASSENGER avalia o
+  // motorista, DRIVER avalia o passageiro. Escopo sempre pelo `sub`.
+  async pendentes(requester: RatingRequester): Promise<RatingPendente[]> {
+    const souMotorista = requester.role === Role.DRIVER;
+    if (!souMotorista && requester.role !== Role.PASSENGER) {
+      throw new ForbiddenException('Só passageiro ou motorista têm avaliações pendentes');
+    }
+    const eu = souMotorista
+      ? await this.motoristasRepo.findOne({ where: { userId: requester.sub } })
+      : await this.passageirosRepo.findOne({ where: { userId: requester.sub } });
+    if (!eu) return [];
+
+    const rows: Array<Record<string, unknown>> = await this.corridasRepo.query(
+      `SELECT c.id, c.finalizado_at, c.origem_endereco, c.destino_endereco, c.valor_total, o.name AS nome
+         FROM corridas c
+         JOIN ${souMotorista ? 'passageiros o ON o.id = c.passageiro_id' : 'motoristas o ON o.id = c.motorista_id'}
+        WHERE c.${souMotorista ? 'motorista_id' : 'passageiro_id'} = $1
+          AND c.status = 'FINALIZADA'
+          AND c.finalizado_at >= now() - ($3 || ' days')::interval
+          AND NOT EXISTS (
+            SELECT 1 FROM ratings r WHERE r.ride_id = c.id AND r.from_user_id = $2 AND r.target = '${souMotorista ? 'PASSENGER' : 'DRIVER'}'
+          )
+        ORDER BY c.finalizado_at DESC
+        LIMIT 20`,
+      [eu.id, requester.sub, String(RATING_PRAZO_DIAS)],
+    );
+    return rows.map((r) => {
+      const finalizadoAt = new Date(r.finalizado_at as string);
+      return {
+        rideId: r.id as string,
+        alvo: souMotorista ? RatingTarget.PASSENGER : RatingTarget.DRIVER,
+        // Só o primeiro nome do outro lado.
+        nome: String(r.nome ?? '').split(' ')[0] || null,
+        origemEndereco: r.origem_endereco as string,
+        destinoEndereco: r.destino_endereco as string,
+        valorTotal: r.valor_total != null ? Number(r.valor_total) : null,
+        finalizadoAt,
+        prazoAte: new Date(finalizadoAt.getTime() + RATING_PRAZO_MS),
+      };
+    });
   }
 
   // M-13: escopo obrigatório por papel. Matriz escolhe o tenant; franquia é

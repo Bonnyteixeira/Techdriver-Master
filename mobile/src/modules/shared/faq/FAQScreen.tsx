@@ -24,6 +24,7 @@ export default function FAQScreen() {
   const articleRoute = isDriver ? Routes.DRIVER_FAQ_ARTICLE : Routes.PASSENGER_FAQ_ARTICLE;
   const favoritesRoute = isDriver ? Routes.DRIVER_FAQ_FAVORITES : Routes.PASSENGER_FAQ_FAVORITES;
   const complaintsRoute = isDriver ? Routes.DRIVER_COMPLAINTS : Routes.PASSENGER_COMPLAINTS;
+  const chatRoute = isDriver ? Routes.DRIVER_SUPPORT_CHAT : Routes.PASSENGER_SUPPORT_CHAT;
 
   const [categories, setCategories] = useState<HelpCategory[]>([]);
   const [articles, setArticles] = useState<HelpArticle[]>([]);
@@ -241,9 +242,13 @@ export default function FAQScreen() {
 
           <View style={s.contactBox}>
             <Text style={s.contactTitle}>Não encontrou sua resposta?</Text>
-            <Text style={s.contactSub}>Entre em contato pelo suporte ou abra uma reclamação.</Text>
-            <TouchableOpacity style={s.contactBtn} onPress={() => navigation.navigate(complaintsRoute)} activeOpacity={0.85}>
-              <Text style={s.contactBtnText}>Entrar em Contato</Text>
+            <Text style={s.contactSub}>Converse com o suporte ou abra uma reclamação.</Text>
+            {/* COMP-F8-01 — chat com o suporte. */}
+            <TouchableOpacity style={s.contactBtn} onPress={() => navigation.navigate(chatRoute)} activeOpacity={0.85}>
+              <Text style={s.contactBtnText}>Falar com o suporte</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => navigation.navigate(complaintsRoute)} activeOpacity={0.7} style={{ marginTop: 10 }}>
+              <Text style={s.contactSub}>Abrir uma reclamação</Text>
             </TouchableOpacity>
           </View>
 

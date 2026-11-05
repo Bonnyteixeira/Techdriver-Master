@@ -10,6 +10,7 @@ import { DriverPixKey } from '../motoristas/entities/driver-pix-key.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { Role } from '../roles/roles.enum';
 import { MfaService } from '../auth/mfa.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 const tenantAdmin = { role: Role.TENANT_ADMIN, tenantId: 'tenant-A', sub: 'user-1' };
 const otherTenantAdmin = { role: Role.TENANT_ADMIN, tenantId: 'tenant-B', sub: 'user-2' };
@@ -36,6 +37,7 @@ const mockMotoristaRepo = { findOne: jest.fn() };
 const mockPixKeyRepo = { findOne: jest.fn() };
 const mockAuditLogsService = { log: jest.fn() };
 const mockMfaService = { validateCode: jest.fn() };
+const mockNotifications = { notifyWithPush: jest.fn() };
 
 describe('WithdrawalsService', () => {
   let service: WithdrawalsService;
@@ -51,6 +53,7 @@ describe('WithdrawalsService', () => {
         { provide: getRepositoryToken(DriverPixKey), useValue: mockPixKeyRepo },
         { provide: AuditLogsService, useValue: mockAuditLogsService },
         { provide: MfaService, useValue: mockMfaService },
+        { provide: NotificationsService, useValue: mockNotifications },
       ],
     }).compile();
 
@@ -60,6 +63,7 @@ describe('WithdrawalsService', () => {
     mockRepo.save.mockImplementation((v) => Promise.resolve({ id: 'saque-1', ...v }));
     mockRepo.update.mockResolvedValue({ affected: 1 }); // TD-A08: claim atômico vence por padrão
     mockMfaService.validateCode.mockResolvedValue(true); // MFA válido por padrão nos testes que não são sobre MFA
+    mockNotifications.notifyWithPush.mockResolvedValue(undefined);
     mockPixKeyRepo.findOne.mockResolvedValue(null); // sem chave principal cadastrada por padrão — cai nos fallbacks legados
     // solicitar/rejeitar/marcarPago rodam dentro de manager.transaction() (SELECT FOR
     // UPDATE) — o "manager" fake devolve os mesmos mocks de sempre por entidade.
@@ -267,6 +271,31 @@ describe('WithdrawalsService', () => {
       expect(mockWalletRepo.update).toHaveBeenCalledWith('wallet-1', { balanceBlocked: 0 });
       expect(mockTxRepo.save).toHaveBeenCalled();
       expect(result.status).toBe(WithdrawalStatus.PAGO);
+    });
+
+    // PUSH-07 (RN-070): saque resolvido à mão não avisava o motorista.
+    it.each([
+      ['marcarPago', WithdrawalStatus.PROCESSANDO, WithdrawalStatus.PAGO, (s: WithdrawalsService) => s.marcarPago('saque-1', tenantAdmin, '123456'), 'Saque concluído'],
+      ['rejeitar', WithdrawalStatus.SOLICITADO, WithdrawalStatus.REJEITADO, (s: WithdrawalsService) => s.rejeitar('saque-1', 'dados divergentes', tenantAdmin, '123456'), 'Saque não aprovado'],
+    ])('PUSH-07 — %s notifica o motorista por push depois do commit', async (_n, origem, alvo, acao, titulo) => {
+      mockRepo.findOne
+        .mockResolvedValueOnce({ ...saqueBase, status: origem })
+        .mockResolvedValueOnce({ ...saqueBase, driverId: 'drv-1', status: alvo });
+      mockWalletRepo.findOne.mockResolvedValue({ id: 'wallet-1', balance: 300, balanceBlocked: 200 });
+      mockTxRepo.create.mockImplementation((v: any) => v);
+      mockMotoristaRepo.findOne.mockResolvedValue({ id: 'drv-1', userId: 'user-mot' });
+
+      await acao(service);
+      await new Promise((r) => setImmediate(r));
+
+      expect(mockNotifications.notifyWithPush).toHaveBeenCalledWith('user-mot', 'tenant-A', titulo, expect.any(String), 'saque-1', 'withdrawal');
+    });
+
+    it('PUSH-07 — claim perdido não notifica', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...saqueBase, status: WithdrawalStatus.APROVADO });
+      mockRepo.update.mockResolvedValueOnce({ affected: 0 });
+      await expect(service.marcarPago('saque-1', tenantAdmin, '123456')).rejects.toThrow(BadRequestException);
+      expect(mockNotifications.notifyWithPush).not.toHaveBeenCalled();
     });
 
     it('TD-A08: marcarPago que perde o claim NÃO debita a carteira nem cria transação', async () => {

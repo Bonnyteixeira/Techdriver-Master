@@ -533,7 +533,7 @@ export class SaqueAutomaticoService {
   private async notificar(saque: WithdrawalRequest, titulo: string, corpo: string): Promise<void> {
     try {
       const motorista = await this.motoristaRepo.findOne({ where: { id: saque.driverId } });
-      if (motorista?.userId) await this.notificationsService.create(motorista.userId, saque.tenantId, titulo, corpo, undefined, saque.id, 'withdrawal');
+      if (motorista?.userId) await this.notificationsService.notifyWithPush(motorista.userId, saque.tenantId, titulo, corpo, saque.id, 'withdrawal'); // PUSH-07
     } catch (err) {
       this.logger.warn(`Notificação do saque ${saque.id} falhou: ${(err as Error).message}`);
     }

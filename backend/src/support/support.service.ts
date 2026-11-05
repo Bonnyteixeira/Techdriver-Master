@@ -19,6 +19,8 @@ import { CreateLostItemCategoryDto, UpdateLostItemCategoryDto } from './dto/lost
 import { CreateLostItemDto } from './dto/create-lost-item.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { SettingsService } from '../settings/settings.service';
+import { LOST_ITEMS_LIMITE_MAXIMO, LOST_ITEMS_LIMITE_PADRAO } from './dto/list-lost-items-query.dto';
 import { assertTenantAccess, ScopedRequester } from '../common/utils/tenant-scope.util';
 
 const PROTOCOLO_PREFIXO: Record<TicketTipo, string> = {
@@ -34,6 +36,41 @@ const PROTOCOLO_PREFIXO: Record<TicketTipo, string> = {
 export function categoriaValidaParaTenant(categoria: { ativo: boolean; tenantId?: string | null } | null | undefined, tenantId: string): boolean {
   if (!categoria || !categoria.ativo) return false;
   return !categoria.tenantId || categoria.tenantId === tenantId;
+}
+
+// F7-09 — taxa de devolução (entrega) de objeto esquecido. Preço é decisão da
+// franquia (governança Matriz × Franqueado): chave em `settings` do próprio
+// tenant, com a global (tenant_id NULL, Matriz) como default de rede. O valor
+// nunca vem do app — o servidor lê a configuração, valida e grava no ticket.
+export const SETTING_TAXA_DEVOLUCAO = 'LOST_ITEM_DELIVERY_FEE_CENTS';
+export const TAXA_DEVOLUCAO_MAX_CENTS = 50_000;
+
+/** Configuração inválida (não inteiro, negativa ou acima do teto) vale como "sem taxa". */
+export function taxaDevolucaoDaConfiguracao(raw: string | undefined | null): number {
+  if (raw === undefined || raw === null || !/^\d+$/.test(raw.trim())) return 0;
+  const cents = Number(raw.trim());
+  return cents <= TAXA_DEVOLUCAO_MAX_CENTS ? cents : 0;
+}
+
+// COMP-F8-01 — chat com o suporte na central de ajuda do app. Não é um módulo
+// paralelo: a conversa é um ticket SOLICITACAO marcado com esta subcategoria,
+// atendido na Central de Suporte como qualquer outro (mesmas mensagens, SLA,
+// RBAC e auditoria). Uma conversa aberta por usuário; encerrada pelo suporte
+// (RESOLVIDO/FECHADO), a próxima mensagem abre outra.
+export const CHAT_SUBCATEGORIA = 'Chat do app';
+const CHAT_STATUS_ENCERRADOS = [TicketStatus.RESOLVIDO, TicketStatus.FECHADO];
+
+export interface PaginaLostItems {
+  items: SupportTicket[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+function paginacao(page?: number, limit?: number): { page: number; limit: number; skip: number } {
+  const p = Math.max(1, Math.floor(page ?? 1));
+  const l = Math.min(LOST_ITEMS_LIMITE_MAXIMO, Math.max(1, Math.floor(limit ?? LOST_ITEMS_LIMITE_PADRAO)));
+  return { page: p, limit: l, skip: (p - 1) * l };
 }
 
 @Injectable()
@@ -55,6 +92,7 @@ export class SupportService {
     private readonly corridaRepo: Repository<Corrida>,
     private readonly auditLogsService: AuditLogsService,
     private readonly notificationsService: NotificationsService,
+    private readonly settingsService: SettingsService,
   ) {}
 
   private audit(tenantId: string | null | undefined, userId: string | undefined, action: string, resourceId: string) {
@@ -214,7 +252,11 @@ export class SupportService {
     // virar uma notificação pra ele mesmo. Mensagem interna (nota da equipe
     // pra equipe) também nunca notifica o motorista.
     if (!dto.isInternal && authorId !== ticket.openedBy) {
-      await this.notifyTicketOpener(ticket, 'Sua reclamação recebeu uma resposta', `Protocolo ${ticket.protocolo}: ${authorName} respondeu à sua reclamação.`);
+      if (ticket.subcategoria === CHAT_SUBCATEGORIA) {
+        await this.notifyTicketOpener(ticket, 'O suporte respondeu', `${authorName}: ${String(dto.content ?? '').slice(0, 120)}`);
+      } else {
+        await this.notifyTicketOpener(ticket, 'Sua reclamação recebeu uma resposta', `Protocolo ${ticket.protocolo}: ${authorName} respondeu à sua reclamação.`);
+      }
     }
     return saved;
   }
@@ -400,6 +442,7 @@ export class SupportService {
     const motorista = await this.resolveMotorista(userId);
     const categoria = await this.complaintCategoryRepo.findOne({ where: { id: dto.categoriaId } });
     if (!categoriaValidaParaTenant(categoria, motorista.tenantId)) throw new BadRequestException('Categoria de reclamação inválida.');
+    const relacionado = await this.resolveRelacionadoMotorista(motorista, dto.corridaId);
 
     return this.create({
       subject: dto.assunto,
@@ -408,10 +451,22 @@ export class SupportService {
       subcategoria: categoria.nome,
       priority: (dto.prioridade as TicketPriority) ?? TicketPriority.MEDIA,
       tipo: TicketTipo.CHAMADO,
-      relacionadoTipo: RelacionadoTipo.MOTORISTA,
-      relacionadoId: motorista.id,
+      relacionadoTipo: relacionado.relacionadoTipo,
+      relacionadoId: relacionado.relacionadoId,
       anexos: dto.anexos ?? [],
     }, userId, motorista.tenantId);
+  }
+
+  // F7-08 / TELA-38: o motorista também relata problema de UMA corrida (antes
+  // o corridaId do DTO era ignorado e o chamado ficava só "do motorista").
+  // Mesma checagem de posse do lado do passageiro (resolveRelacionado).
+  private async resolveRelacionadoMotorista(motorista: Motorista, corridaId?: string): Promise<{ relacionadoTipo: RelacionadoTipo; relacionadoId: string }> {
+    if (!corridaId) return { relacionadoTipo: RelacionadoTipo.MOTORISTA, relacionadoId: motorista.id };
+    const corrida = await this.corridaRepo.findOne({ where: { id: corridaId } });
+    if (!corrida || corrida.motoristaId !== motorista.id) {
+      throw new BadRequestException('Corrida inválida — não pertence ao motorista autenticado.');
+    }
+    return { relacionadoTipo: RelacionadoTipo.CORRIDA, relacionadoId: corrida.id };
   }
 
   // BR-COMP-009: só o próprio motorista vê suas reclamações — filtra por
@@ -511,6 +566,57 @@ export class SupportService {
     return this.addMessage(id, { content: dto.content, attachmentUrl: dto.attachmentUrl, isInternal: false }, userId, passageiro.name);
   }
 
+  /* ═══════════════════ Chat com o suporte — App (passageiro e motorista) ════ */
+  // COMP-F8-01. Usuário e tenant sempre do JWT (motorista/passageiro do `sub`);
+  // nunca do corpo. Mensagens internas da equipe nunca aparecem no app.
+
+  private async autorChat(userId: string, papel: 'PASSAGEIRO' | 'MOTORISTA'): Promise<{ id: string; tenantId: string; name: string }> {
+    return papel === 'MOTORISTA' ? this.resolveMotorista(userId) : this.resolvePassageiro(userId);
+  }
+
+  private chatAberto(userId: string): Promise<SupportTicket | null> {
+    return this.ticketRepo.createQueryBuilder('t')
+      .where('t.opened_by = :userId', { userId })
+      .andWhere('t.tipo = :tipo', { tipo: TicketTipo.SOLICITACAO })
+      .andWhere('t.subcategoria = :sub', { sub: CHAT_SUBCATEGORIA })
+      .andWhere('t.status NOT IN (:...encerrados)', { encerrados: CHAT_STATUS_ENCERRADOS })
+      .orderBy('t.created_at', 'DESC')
+      .getOne();
+  }
+
+  async getChatSuporte(userId: string, papel: 'PASSAGEIRO' | 'MOTORISTA'): Promise<{ ticket: SupportTicket | null; messages: TicketMessage[] }> {
+    await this.autorChat(userId, papel);
+    const ticket = await this.chatAberto(userId);
+    return { ticket, messages: ticket ? await this.getMessages(ticket.id, false) : [] };
+  }
+
+  async enviarMensagemChat(
+    userId: string,
+    papel: 'PASSAGEIRO' | 'MOTORISTA',
+    dto: { content: string; attachmentUrl?: string },
+  ): Promise<{ ticket: SupportTicket; message: TicketMessage }> {
+    const autor = await this.autorChat(userId, papel);
+    const content = String(dto.content ?? '').trim();
+    if (!content) throw new BadRequestException('Escreva a mensagem.');
+
+    let ticket = await this.chatAberto(userId);
+    if (!ticket) {
+      ticket = await this.create({
+        subject: 'Chat com o suporte',
+        description: content.slice(0, 500),
+        category: TicketCategory.OPERACIONAL,
+        subcategoria: CHAT_SUBCATEGORIA,
+        priority: TicketPriority.MEDIA,
+        tipo: TicketTipo.SOLICITACAO,
+        relacionadoTipo: papel === 'MOTORISTA' ? RelacionadoTipo.MOTORISTA : RelacionadoTipo.PASSAGEIRO,
+        relacionadoId: autor.id,
+        anexos: [],
+      }, userId, autor.tenantId);
+    }
+    const message = await this.addMessage(ticket.id, { content, attachmentUrl: dto.attachmentUrl, isInternal: false }, userId, autor.name);
+    return { ticket, message };
+  }
+
   /* ═══════════════════ Objetos Perdidos — App Passageiro (self-service) ════ */
   // Mesmo motor de tickets (support_tickets, tipo=OBJETO_PERDIDO) — nunca um
   // módulo paralelo. Corrida relacionada é sempre obrigatória (diferente de
@@ -568,8 +674,21 @@ export class SupportService {
     return this.findOne(ticket.id);
   }
 
-  async listMyLostItems(userId: string): Promise<SupportTicket[]> {
-    return this.ticketRepo.find({ where: { openedBy: userId, tipo: TicketTipo.OBJETO_PERDIDO }, order: { createdAt: 'DESC' } });
+  async listMyLostItems(userId: string, page?: number, limit?: number): Promise<PaginaLostItems> {
+    const pg = paginacao(page, limit);
+    const [items, total] = await this.ticketRepo.findAndCount({
+      where: { openedBy: userId, tipo: TicketTipo.OBJETO_PERDIDO },
+      order: { createdAt: 'DESC' },
+      skip: pg.skip,
+      take: pg.limit,
+    });
+    return { items, total, page: pg.page, limit: pg.limit };
+  }
+
+  /** Taxa de entrega vigente para o tenant (franquia sobrepõe o default da rede). */
+  async taxaDevolucaoCents(tenantId: string | null | undefined): Promise<number> {
+    const config = await this.settingsService.findAll(tenantId ?? null);
+    return taxaDevolucaoDaConfiguracao(config[SETTING_TAXA_DEVOLUCAO]);
   }
 
   private async getOwnLostItem(userId: string, id: string): Promise<SupportTicket> {
@@ -579,10 +698,12 @@ export class SupportService {
     return ticket;
   }
 
-  async getMyLostItem(userId: string, id: string): Promise<{ ticket: SupportTicket; messages: TicketMessage[] }> {
+  async getMyLostItem(userId: string, id: string): Promise<{ ticket: SupportTicket; messages: TicketMessage[]; taxaEntregaCents: number }> {
     const ticket = await this.getOwnLostItem(userId, id);
     const messages = await this.getMessages(id, false);
-    return { ticket, messages };
+    // Cotação exibida ANTES da escolha; a gravada no ticket é recalculada no servidor.
+    const taxaEntregaCents = await this.taxaDevolucaoCents(ticket.tenantId);
+    return { ticket, messages, taxaEntregaCents };
   }
 
   async addMyLostItemMessage(userId: string, id: string, dto: { content: string; attachmentUrl?: string }): Promise<TicketMessage> {
@@ -595,37 +716,52 @@ export class SupportService {
   }
 
   // "Objeto encontrado" — passageiro escolhe como quer receber (RN explícita
-  // do produto: retirar pessoalmente ou pedir entrega). Taxa de devolução
-  // (lostItemDeliveryFeeCents) fica preparada mas nunca é cobrada aqui —
-  // decisão explícita do prompt ("preparar estrutura... não implementar agora").
+  // do produto: retirar pessoalmente ou pedir entrega).
+  // F7-09 — ENTREGA tem a taxa de devolução da franquia (SETTING_TAXA_DEVOLUCAO),
+  // gravada no ticket pelo servidor no momento da escolha; RETIRADA não tem
+  // taxa. A taxa é paga ao motorista na entrega (100% dele, fora da comissão):
+  // a plataforma não cobra nem retém nada dela e a Matriz nunca recebe (D1).
   async chooseLostItemDelivery(userId: string, id: string, metodo: LostItemDeliveryMethod): Promise<SupportTicket> {
     const ticket = await this.getOwnLostItem(userId, id);
     if (ticket.lostItemStage !== LostItemStage.OBJETO_ENCONTRADO) {
       throw new BadRequestException('Só é possível escolher a devolução depois que o objeto for localizado.');
     }
-    await this.ticketRepo.update(id, { lostItemDeliveryMethod: metodo, lostItemStage: LostItemStage.EM_DEVOLUCAO });
+    const taxa = metodo === LostItemDeliveryMethod.ENTREGA ? await this.taxaDevolucaoCents(ticket.tenantId) : 0;
+    await this.ticketRepo.update(id, {
+      lostItemDeliveryMethod: metodo,
+      lostItemStage: LostItemStage.EM_DEVOLUCAO,
+      lostItemDeliveryFeeCents: taxa > 0 ? taxa : null,
+    });
     const atualizado = await this.findOne(id);
+    const sufixoTaxa = taxa > 0 ? ` Taxa de devolução: R$ ${(taxa / 100).toFixed(2).replace('.', ',')}, paga ao motorista na entrega.` : '';
     await this.notifyTicketOpener(
       atualizado,
       'Devolução agendada',
-      `Protocolo ${atualizado.protocolo}: sua devolução foi agendada (${metodo === LostItemDeliveryMethod.RETIRADA ? 'retirada pessoal' : 'entrega'}).`,
+      `Protocolo ${atualizado.protocolo}: sua devolução foi agendada (${metodo === LostItemDeliveryMethod.RETIRADA ? 'retirada pessoal' : 'entrega'}).${sufixoTaxa}`,
     );
     return atualizado;
   }
 
   /* ═══════════════════ Objetos Perdidos — App Motorista (self-service) ═════ */
 
-  async listLostItemsForDriver(userId: string): Promise<SupportTicket[]> {
+  // F7-09 — antes carregava TODAS as corridas do motorista para montar um
+  // IN (...) sem limite; agora é um EXISTS paginado, escopado ao tenant.
+  async listLostItemsForDriver(userId: string, page?: number, limit?: number): Promise<PaginaLostItems> {
     const motorista = await this.resolveMotorista(userId);
-    const corridas = await this.corridaRepo.find({ where: { motoristaId: motorista.id } });
-    const corridaIds = corridas.map((c) => c.id);
-    if (corridaIds.length === 0) return [];
-    return this.ticketRepo.createQueryBuilder('t')
+    const pg = paginacao(page, limit);
+    const [items, total] = await this.ticketRepo.createQueryBuilder('t')
       .where('t.tipo = :tipo', { tipo: TicketTipo.OBJETO_PERDIDO })
+      .andWhere('t.tenant_id = :tenantId', { tenantId: motorista.tenantId })
       .andWhere('t.relacionado_tipo = :rel', { rel: RelacionadoTipo.CORRIDA })
-      .andWhere('t.relacionado_id IN (:...ids)', { ids: corridaIds })
+      .andWhere(
+        'EXISTS (SELECT 1 FROM corridas c WHERE c.id::text = t.relacionado_id AND c.motorista_id = :motoristaId)',
+        { motoristaId: motorista.id },
+      )
       .orderBy('t.created_at', 'DESC')
-      .getMany();
+      .skip(pg.skip)
+      .take(pg.limit)
+      .getManyAndCount();
+    return { items, total, page: pg.page, limit: pg.limit };
   }
 
   private async getLostItemForDriverOwned(userId: string, id: string): Promise<{ ticket: SupportTicket; motorista: Motorista }> {

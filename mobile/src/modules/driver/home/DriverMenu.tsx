@@ -420,10 +420,12 @@ function DriverMenu({ visible, onClose, onNavigate }: DriverMenuProps) {
           <ScrollView style={styles.list} showsVerticalScrollIndicator={false} bounces={false}>
             <MenuItem icon="bell" label={t('menu.notifications')} badge={unreadNotifications} onPress={() => nav(Routes.DRIVER_NOTIFICATIONS)} />
             <MenuItem icon="clock" label={t('menu.history')} onPress={() => nav(Routes.DRIVER_HISTORY)} />
+            <MenuItem icon="chat" label={t('menu.pendingRatings')} onPress={() => nav(Routes.DRIVER_RATE_PASSENGER_LATER)} />
             <MenuItem icon="wallet" label={t('menu.wallet')} onPress={() => nav(Routes.DRIVER_WALLET)} />
             <MenuItem icon="add-user" label={t('menu.referrals')} onPress={() => nav(Routes.DRIVER_REFERRALS)} />
             <MenuItem icon="car" label={t('menu.vehicleInfo')} onPress={() => nav(Routes.DRIVER_VEHICLE)} />
             <MenuItem icon="chart" label={t('menu.earnings')} onPress={() => nav(Routes.DRIVER_EARNINGS)} />
+            <MenuItem icon="chart" label={t('menu.performance')} onPress={() => nav(Routes.DRIVER_PERFORMANCE)} />
             <MenuItem icon="doc" label={t('menu.documents')} onPress={() => nav(Routes.DRIVER_DOCUMENTS)} />
             <MenuItem icon="question" label={t('menu.faq')} onPress={() => nav(Routes.DRIVER_FAQ)} />
             <MenuItem icon="shield" label={t('menu.sos')} onPress={() => nav(Routes.DRIVER_SOS)} />

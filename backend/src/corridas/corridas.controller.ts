@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { IsEnum, IsOptional, IsString, IsNumber, IsUUID, IsBoolean, Min, Max, MaxLength } from 'class-validator';
+import { IsEnum, IsOptional, IsString, IsNumber, IsUUID, IsBoolean, Min, Max, MaxLength, IsArray, ArrayMaxSize } from 'class-validator';
 import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
 import { CorridasService, RequestingUser, scopedTenantId, readScopeOrDeny, MinhasFiltros } from './corridas.service';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
@@ -22,6 +22,10 @@ import { CorridaMensagemTexto } from './entities/corrida-mensagem.entity';
 import { PaymentsService } from '../payments/payments.service';
 import { assertValidTenantIdParam } from '../common/utils/tenant-scope.util';
 import { HeatmapService } from '../heatmap/heatmap.service';
+import { RatingsService } from '../ratings/ratings.service';
+import { RatingTarget } from '../ratings/entities/rating.entity';
+import { RATING_TAGS_MAX } from '../ratings/rating-tags';
+import { ReciboCorridaService } from './recibo-corrida.service';
 
 class AceitarCorridaDto {
   @ApiProperty() @IsUUID() motoristaId: string;
@@ -83,6 +87,8 @@ class AtualizarStatusDto {
 class AvaliarPassageiroDto {
   @ApiProperty({ minimum: 1, maximum: 5 }) @IsNumber() score: number;
   @ApiPropertyOptional() @IsOptional() @IsString() comentario?: string;
+  // F7-03: validadas contra RATING_TAGS.PASSENGER no RatingsService.
+  @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @ArrayMaxSize(RATING_TAGS_MAX) @IsString({ each: true }) @MaxLength(40, { each: true }) tags?: string[];
 }
 
 class EstimarParadaDto {
@@ -150,6 +156,8 @@ export class CorridasController {
     private readonly corrService: CorridasService,
     private readonly paymentsService: PaymentsService,
     private readonly heatmapService: HeatmapService,
+    private readonly ratingsService: RatingsService,
+    private readonly reciboService: ReciboCorridaService,
   ) {}
 
   @Get()
@@ -394,6 +402,15 @@ export class CorridasController {
     return { success: true, data };
   }
 
+  // RN-074 — Meu desempenho (taxa de aceitação, cancelamento e nota, 30 dias).
+  @Get('minhas/desempenho')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Desempenho do motorista logado nos últimos 30 dias (aceitação, cancelamento, nota)' })
+  async getMeuDesempenho(@CurrentUser('sub') userId: string) {
+    const data = await this.corrService.getDesempenhoComoMotorista(userId);
+    return { success: true, data };
+  }
+
   // Menu do Motorista — Ganhos.
   @Get('minhas/ganhos')
   @Roles(Role.DRIVER)
@@ -460,6 +477,26 @@ export class CorridasController {
   async getMotoristaDaCorrida(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: { sub: string }) {
     const data = await this.corrService.getCorridaComoPassageiro(id, user.sub);
     return { success: true, data };
+  }
+
+  // P1-08 / RN-069 — recibo detalhado montado no servidor (composição do valor
+  // a partir do que o fechamento gravou). Passageiro/motorista só da própria
+  // corrida; administração travada no tenant (ReciboCorridaService).
+  @Get(':id/recibo')
+  @Roles(Role.PASSENGER, Role.DRIVER, Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Recibo detalhado da corrida finalizada' })
+  async recibo(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.reciboService.obter(id, user);
+    return { success: true, data };
+  }
+
+  @Post(':id/recibo/email')
+  @Roles(Role.PASSENGER)
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Reenvia o recibo ao e-mail do passageiro' })
+  async reenviarRecibo(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.reciboService.reenviarAoPassageiro(id, user);
+    return { success: true, message: 'Recibo enviado', data };
   }
 
   // Rota de UM segmento fixo — precisa vir antes de qualquer coisa que possa
@@ -672,7 +709,11 @@ export class CorridasController {
     @Body() dto: AvaliarPassageiroDto,
     @CurrentUser() user: RequestingUser & { sub: string },
   ) {
-    const data = await this.corrService.avaliarComoMotorista(id, user.sub, dto.score, dto.comentario);
+    // F7-05: mesma regra e mesma fonte do POST /ratings (target=PASSENGER) —
+    // antes esta rota gravava só na corrida e recalculava a nota por conta
+    // própria, sobrescrevendo a média calculada pela tabela ratings.
+    await this.ratingsService.create({ rideId: id, target: RatingTarget.PASSENGER, score: dto.score, comment: dto.comentario, tags: dto.tags }, user);
+    const data = await this.corrService.findOne(id);
     return { success: true, message: 'Avaliação registrada', data };
   }
 
