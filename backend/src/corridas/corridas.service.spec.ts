@@ -17,6 +17,7 @@ import { Veiculo } from '../veiculos/entities/veiculo.entity';
 import { ServiceCategory } from '../service-categories/entities/service-category.entity';
 import { CustomService } from '../custom-services/entities/custom-service.entity';
 import { SettlementOutbox } from './entities/settlement-outbox.entity';
+import { IdempotencyKey } from '../payments/entities/idempotency-key.entity';
 import { EmailService } from '../email/email.service';
 import { ReciboCorridaService } from './recibo-corrida.service';
 import { PricingRulesService } from '../pricing-rules/pricing-rules.service';
@@ -37,6 +38,8 @@ import { OperationalRulesService } from '../operational-rules/operational-rules.
 import { SettingsService } from '../settings/settings.service';
 import { MotoristasService } from '../motoristas/motoristas.service';
 import { PaymentsService } from '../payments/payments.service';
+import { MetodosCorridaService } from '../payment-providers/metodos-corrida.service';
+import { PaymentStatus as GwStatus, ReferenciaPagamento } from '../payments/entities/payment.entity';
 import { MarketingService } from '../marketing/marketing.service';
 import { Rating } from '../ratings/entities/rating.entity';
 import { CuponsService } from '../cupons/cupons.service';
@@ -108,6 +111,7 @@ const mockTxQuery = jest.fn().mockResolvedValue([]);
 // transação (Corrida + SettlementOutbox). Default "feliz": cria/salva um
 // evento de outbox com id fixo, pra nenhum teste pré-existente de finalizar()
 // (que não faz asserção sobre o outbox) quebrar por causa de um `undefined`.
+const mockIdempotencyKeysRepo = { findOne: jest.fn().mockResolvedValue(null), save: jest.fn(), create: jest.fn((v: any) => v) };
 const mockSettlementOutboxRepo = {
   create: jest.fn((v: any) => v),
   save: jest.fn(async (v: any) => ({ id: 'outbox-1', ...v })),
@@ -119,6 +123,7 @@ mockCorridasRepo.manager.transaction.mockImplementation(async (cb: any) => cb({
   getRepository: (entity: any) => {
     if (entity?.name === 'Passageiro') return mockPassageirosRepo;
     if (entity?.name === 'SettlementOutbox') return mockSettlementOutboxRepo;
+    if (entity?.name === 'IdempotencyKey') return mockIdempotencyKeysRepo;
     return { ...mockCorridasRepo, findOne: mockCorridaTxFindOne };
   },
 }));
@@ -211,7 +216,12 @@ const mockWalletsService = {
 const mockOperationalRulesService = { resolve: jest.fn().mockResolvedValue({ percentualFranquia: 15, percentualMatriz: 5, modeloOperacao: 'PERCENTUAL' }) };
 const mockSettingsService = { findAll: jest.fn().mockResolvedValue({}) };
 const mockMotoristasService = { somaTempoOnline: jest.fn().mockResolvedValue(0) };
-const mockPaymentsService = { create: jest.fn(), reverterPorCancelamentoCorrida: jest.fn(), reconcileForFinalizedRide: jest.fn().mockResolvedValue(undefined) };
+const mockPaymentsService = {
+  create: jest.fn(), reverterPorCancelamentoCorrida: jest.fn(), reconcileForFinalizedRide: jest.fn().mockResolvedValue(undefined),
+  cobrarCartaoCorrida: jest.fn(), pixPendenteDoPassageiro: jest.fn().mockResolvedValue(null), novaTentativaCorrida: jest.fn(), findByRideId: jest.fn().mockResolvedValue(null),
+};
+// RN-045 — por padrão todo método está disponível (o caminho comum não muda).
+const mockMetodosCorrida = { assertMetodoDisponivel: jest.fn().mockResolvedValue(undefined) };
 const mockMarketingService = {
   aplicarCashbackSeElegivel: jest.fn().mockResolvedValue(undefined),
   avaliarBonusMotoristaSeElegivel: jest.fn().mockResolvedValue(undefined),
@@ -263,6 +273,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         { provide: getRepositoryToken(Rating), useValue: mockRatingsRepo },
         { provide: getRepositoryToken(SecurityRiskArea), useValue: mockRiskAreaRepo },
         { provide: getRepositoryToken(SettlementOutbox), useValue: mockSettlementOutboxRepo },
+        { provide: getRepositoryToken(IdempotencyKey), useValue: mockIdempotencyKeysRepo },
         { provide: AuditLogsService, useValue: mockAuditLogsService },
         { provide: EmailService, useValue: mockEmailService },
         { provide: ReciboCorridaService, useValue: mockReciboService },
@@ -290,6 +301,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         { provide: TenantReadinessService, useValue: mockTenantReadiness },
         { provide: CotacaoService, useValue: mockCotacoes },
         { provide: RotaEstimativaService, useValue: mockRotaEstimativa },
+        { provide: MetodosCorridaService, useValue: mockMetodosCorrida },
       ],
     }).compile();
 
@@ -305,6 +317,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       getRepository: (entity: any) => {
         if (entity?.name === 'Passageiro') return mockPassageirosRepo;
         if (entity?.name === 'SettlementOutbox') return mockSettlementOutboxRepo;
+        if (entity?.name === 'IdempotencyKey') return mockIdempotencyKeysRepo;
         return { ...mockCorridasRepo, findOne: mockCorridaTxFindOne };
       },
     }));
@@ -419,7 +432,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       const statusDoClaim = (where: any) => (where?.status?._value ?? where?.status);
 
       it('entra em AGUARDANDO_PAGAMENTO antes de cobrar e só depois da aprovação vai para BUSCANDO_MOTORISTA', async () => {
-        mockPaymentsService.create.mockResolvedValueOnce({ status: 'APROVADO' });
+        mockPaymentsService.cobrarCartaoCorrida.mockResolvedValueOnce({ situacao: 'GARANTIDO', payment: {} });
 
         await service.create(dtoCartao);
 
@@ -429,22 +442,41 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         expect(iAguardando).toBeGreaterThanOrEqual(0);
         expect(updates[iAguardando][0]).toEqual(expect.objectContaining({ id: 'new-1', status: CorridaStatus.SOLICITADA }));
         expect(mockCorridasRepo.update.mock.invocationCallOrder[iAguardando])
-          .toBeLessThan(mockPaymentsService.create.mock.invocationCallOrder[0]);
+          .toBeLessThan(mockPaymentsService.cobrarCartaoCorrida.mock.invocationCallOrder[0]);
         expect(iBuscando).toBeGreaterThan(iAguardando);
         // o claim da busca aceita partir de AGUARDANDO_PAGAMENTO
         expect(statusDoClaim(updates[iBuscando][0])).toEqual(expect.arrayContaining([CorridaStatus.AGUARDANDO_PAGAMENTO]));
       });
 
-      it('cartão recusado: cancela e nunca entra em BUSCANDO_MOTORISTA', async () => {
-        mockPaymentsService.create.mockResolvedValueOnce({ status: 'RECUSADO' });
+      // Etapa 2 (P0-04 / F3-13): a recusa não cancela na hora — a corrida fica
+      // em AGUARDANDO_PAGAMENTO com o pagamento RECUSADO, esperando nova
+      // tentativa na mesma corrida; o worker cancela quando a janela vence.
+      it('cartão recusado: fica em AGUARDANDO_PAGAMENTO com pagamento RECUSADO e nunca entra em BUSCANDO_MOTORISTA', async () => {
+        mockPaymentsService.cobrarCartaoCorrida.mockResolvedValueOnce({ situacao: 'RECUSADO', motivo: 'saldo insuficiente', payment: {} });
 
-        await expect(service.create(dtoCartao)).rejects.toThrow(BadRequestException);
+        await service.create(dtoCartao);
 
         const sets = mockCorridasRepo.update.mock.calls.map(([, set]) => set?.status);
         expect(sets).toContain(CorridaStatus.AGUARDANDO_PAGAMENTO);
-        expect(sets).toContain(CorridaStatus.CANCELADA);
+        expect(mockCorridasRepo.update).toHaveBeenCalledWith('new-1', { pagamentoStatus: PagamentoStatus.RECUSADO });
         expect(sets).not.toContain(CorridaStatus.BUSCANDO_MOTORISTA);
         expect(mockDispatchService.resolve).not.toHaveBeenCalled();
+      });
+
+      it('F3-13 — nova tentativa com Pix a partir de AGUARDANDO_PAGAMENTO despacha com o pagamento PENDENTE (nunca APROVADO antes do gateway)', async () => {
+        const recusada = { ...dtoCartao, id: 'new-1', status: CorridaStatus.AGUARDANDO_PAGAMENTO, pagamentoStatus: PagamentoStatus.RECUSADO };
+        jest.spyOn(service as any, 'findOneComoPassageiro').mockResolvedValue(recusada);
+        mockCorridasRepo.findOne.mockResolvedValue(recusada);
+        mockPaymentsService.novaTentativaCorrida.mockResolvedValueOnce({ situacao: 'GARANTIDO', payment: {} });
+
+        await service.novaTentativaPagamento('new-1', 'user-1', PagamentoMetodo.PIX);
+
+        expect(mockCorridasRepo.update).toHaveBeenCalledWith('new-1', { pagamentoStatus: PagamentoStatus.PENDENTE });
+        expect(mockCorridasRepo.update).not.toHaveBeenCalledWith('new-1', { pagamentoStatus: PagamentoStatus.APROVADO });
+        expect(mockCorridasRepo.update).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'new-1' }),
+          expect.objectContaining({ status: CorridaStatus.BUSCANDO_MOTORISTA }),
+        );
       });
 
       it('confirmação assíncrona (webhook) despacha a corrida que está em AGUARDANDO_PAGAMENTO', async () => {
@@ -2991,9 +3023,10 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         id: 'new-q', tenantId: 'tenant-real', passageiroId: 'pass-real', status: CorridaStatus.SOLICITADA,
         origemLat: -21.13, origemLng: -48.97, destinoLat: -21.15, destinoLng: -48.99, valorCotado: 37.9, cotacaoId: 'q-1',
       });
-      mockPaymentsService.create.mockResolvedValue({ status: 'APROVADO' });
+      // Etapa 2 — cartão é pré-autorizado pelo roteador (cobrarCartaoCorrida).
+      mockPaymentsService.cobrarCartaoCorrida.mockResolvedValueOnce({ situacao: 'GARANTIDO', payment: {} });
       await service.create({ ...corpo, pagamentoMetodo: PagamentoMetodo.CARTAO_CREDITO }, passageiro);
-      expect(mockPaymentsService.create).toHaveBeenCalledWith(expect.objectContaining({ amount: 37.9 }));
+      expect(mockPaymentsService.cobrarCartaoCorrida).toHaveBeenCalledWith(expect.objectContaining({ amount: 37.9 }));
     });
   });
 
@@ -3750,6 +3783,168 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       ]);
       expect(c.servicos).toEqual([{ id: 'srv-A', nome: 'Pet', icone: 'Dog' }]);
       expect(c.servicosNomes).toEqual(['Pet']);
+    });
+  });
+  // ─── Etapa 2 — pagamento da corrida pelo Motor de Roteamento ─────────────
+  describe('Etapa 2 — pagamento da corrida', () => {
+    const dtoCartao = { tenantId: 'tenant-A', passageiroId: 'pass-1', origemEndereco: 'A', destinoEndereco: 'B', pagamentoMetodo: PagamentoMetodo.CARTAO_CREDITO } as any;
+    const sendPush = jest.fn().mockResolvedValue(undefined);
+
+    beforeEach(() => {
+      (mockNotificationsService as any).sendPush = sendPush;
+      mockPaymentsService.pixPendenteDoPassageiro.mockResolvedValue(null);
+      mockMetodosCorrida.assertMetodoDisponivel.mockResolvedValue(undefined);
+      mockIdempotencyKeysRepo.findOne.mockResolvedValue(null);
+      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-1', tenantId: 'tenant-A', userId: 'user-pass-1', fcmToken: 'fcm-1' });
+      const saved = { ...dtoCartao, id: 'new-1', status: CorridaStatus.SOLICITADA };
+      mockCorridasRepo.create.mockReturnValue(saved);
+      mockCorridasRepo.save.mockResolvedValue(saved);
+      mockCorridasRepo.findOne.mockResolvedValue(saved);
+      jest.spyOn(service as any, 'valorEstimadoParaCobranca').mockResolvedValue(25);
+    });
+
+    it('P0-04 — cartão RECUSADO: corrida fica com pagamento RECUSADO, sem despacho, e o passageiro recebe push (PUSH-04)', async () => {
+      mockPaymentsService.cobrarCartaoCorrida.mockResolvedValue({ situacao: 'RECUSADO', motivo: 'saldo insuficiente', payment: {} });
+
+      await service.create(dtoCartao, tenantAdmin);
+
+      expect(mockPaymentsService.cobrarCartaoCorrida).toHaveBeenCalledWith(expect.objectContaining({ rideId: 'new-1', amount: 25, method: 'CARTAO_CREDITO' }));
+      expect(mockCorridasRepo.update).toHaveBeenCalledWith('new-1', { pagamentoStatus: 'RECUSADO' });
+      expect(mockDispatchService.resolve).not.toHaveBeenCalled();
+      expect(mockEventsGateway.broadcastToRide).toHaveBeenCalledWith('new-1', 'ride.payment.updated', expect.objectContaining({ pagamentoStatus: 'RECUSADO' }));
+      await new Promise((r) => setImmediate(r));
+      expect(sendPush).toHaveBeenCalledWith('user-pass-1', 'tenant-A', 'Pagamento recusado', expect.stringContaining('saldo insuficiente'), 'fcm-1', expect.objectContaining({ type: 'PAYMENT_RECUSADO' }), expect.anything());
+    });
+
+    it('cartão GARANTIDO (pré-autorizado) → pagamento APROVADO na corrida e despacho', async () => {
+      mockPaymentsService.cobrarCartaoCorrida.mockResolvedValue({ situacao: 'GARANTIDO', payment: {} });
+      await service.create(dtoCartao, tenantAdmin);
+      expect(mockCorridasRepo.update).toHaveBeenCalledWith('new-1', { pagamentoStatus: 'APROVADO' });
+      expect(mockDispatchService.resolve).toHaveBeenCalled();
+    });
+
+    it('RN-047 — resultado incerto (PENDENTE) não despacha até a conciliação', async () => {
+      mockPaymentsService.cobrarCartaoCorrida.mockResolvedValue({ situacao: 'PENDENTE', payment: {} });
+      await service.create(dtoCartao, tenantAdmin);
+      expect(mockCorridasRepo.update).toHaveBeenCalledWith('new-1', { pagamentoStatus: 'PENDENTE' });
+      expect(mockDispatchService.resolve).not.toHaveBeenCalled();
+    });
+
+    it('F3-02 — o cartão escolhido no app vai para a cobrança', async () => {
+      mockPaymentsService.cobrarCartaoCorrida.mockResolvedValue({ situacao: 'GARANTIDO', payment: {} });
+      await service.create({ ...dtoCartao, cartaoId: 'card-2' }, tenantAdmin);
+      expect(mockPaymentsService.cobrarCartaoCorrida).toHaveBeenCalledWith(expect.objectContaining({ cartaoId: 'card-2' }));
+    });
+
+    it('D3 — Pix é pós-pago: nada é cobrado na criação e a corrida vai direto ao despacho', async () => {
+      await service.create({ ...dtoCartao, pagamentoMetodo: PagamentoMetodo.PIX }, tenantAdmin);
+      expect(mockPaymentsService.cobrarCartaoCorrida).not.toHaveBeenCalled();
+      expect(mockPaymentsService.create).not.toHaveBeenCalled();
+      expect(mockDispatchService.resolve).toHaveBeenCalled();
+    });
+
+    it('RN-045 — método não liberado pela franquia/roteador é recusado antes de gravar a corrida', async () => {
+      mockMetodosCorrida.assertMetodoDisponivel.mockRejectedValue(new BadRequestException('Forma de pagamento não aceita nesta cidade.'));
+      await expect(service.create({ ...dtoCartao, pagamentoMetodo: PagamentoMetodo.DINHEIRO }, tenantAdmin)).rejects.toThrow('não aceita nesta cidade');
+      expect(mockMetodosCorrida.assertMetodoDisponivel).toHaveBeenCalledWith('tenant-A', PagamentoMetodo.DINHEIRO, expect.objectContaining({ id: 'pass-1' }));
+      expect(mockCorridasRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('CAP-11 — Pix pós-pago de corrida anterior em aberto bloqueia nova solicitação (409 PIX_PENDENTE)', async () => {
+      mockPaymentsService.pixPendenteDoPassageiro.mockResolvedValue({ id: 'pay-old', rideId: 'corrida-velha', amount: 18.5 });
+      const err = await service.create(dtoCartao, tenantAdmin).catch((e) => e);
+      expect(err).toBeInstanceOf(ConflictException);
+      expect(err.getResponse()).toEqual(expect.objectContaining({ code: 'PIX_PENDENTE', corridaId: 'corrida-velha' }));
+      expect(mockCorridasRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('T-04 — retry com a mesma Idempotency-Key devolve a MESMA corrida, sem gravar nem cobrar de novo', async () => {
+      mockIdempotencyKeysRepo.findOne.mockResolvedValue({ recursoId: 'corrida-ja-criada' });
+      mockCorridasRepo.findOne.mockResolvedValue({ id: 'corrida-ja-criada', status: CorridaStatus.SOLICITADA });
+
+      const r = await service.create(dtoCartao, { ...tenantAdmin, sub: 'user-admin' } as any, 'chave-123456');
+
+      expect(r.id).toBe('corrida-ja-criada');
+      expect(mockCorridasRepo.save).not.toHaveBeenCalled();
+      expect(mockPaymentsService.cobrarCartaoCorrida).not.toHaveBeenCalled();
+    });
+
+    it('T-04 — primeira requisição grava a chave na mesma transação da corrida', async () => {
+      mockPaymentsService.cobrarCartaoCorrida.mockResolvedValue({ situacao: 'GARANTIDO', payment: {} });
+      await service.create(dtoCartao, { ...tenantAdmin, sub: 'user-admin' } as any, 'chave-123456');
+      expect(mockIdempotencyKeysRepo.save).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-admin', escopo: 'CORRIDA_CREATE', chave: 'chave-123456', recursoId: 'new-1' }));
+    });
+
+    it('COMP-F3-03 — carteira inexistente não é engolida: recusa clara e a corrida é cancelada', async () => {
+      (mockWalletsService as any).bloquearSaldoInterno = jest.fn().mockRejectedValue(new NotFoundException('Carteira não encontrada'));
+      await expect(service.create({ ...dtoCartao, pagamentoMetodo: PagamentoMetodo.CARTEIRA_DIGITAL }, tenantAdmin))
+        .rejects.toThrow('ainda não tem carteira');
+      expect(mockCorridasRepo.update).toHaveBeenCalledWith('new-1', expect.objectContaining({ status: CorridaStatus.CANCELADA }));
+      expect(mockDispatchService.resolve).not.toHaveBeenCalled();
+    });
+
+    describe('P0-06 / RN-050 — gate de pagamento', () => {
+      it('aceitar() recusa corrida com cartão sem pagamento garantido', async () => {
+        mockCorridasRepo.findOne.mockReset();
+        mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.SOLICITADA, { pagamentoMetodo: PagamentoMetodo.CARTAO_CREDITO, pagamentoStatus: 'RECUSADO' as any }));
+        await expect(service.aceitar('corrida-1', 'driver-1', 'veiculo-1')).rejects.toThrow(ConflictException);
+        expect(mockCorridasRepo.update).not.toHaveBeenCalled();
+      });
+
+      it('aceitar() recusa carteira com reserva não confirmada', async () => {
+        mockCorridasRepo.findOne.mockReset();
+        mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.SOLICITADA, { pagamentoMetodo: PagamentoMetodo.CARTEIRA_DIGITAL, pagamentoStatus: 'PENDENTE' as any }));
+        await expect(service.aceitar('corrida-1', 'driver-1', 'veiculo-1')).rejects.toThrow('ainda não foi confirmado');
+      });
+
+      it('PATCH /:id/status também exige o pagamento garantido', async () => {
+        mockCorridasRepo.findOne.mockReset();
+        mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.MOTORISTA_ACEITO, { pagamentoMetodo: PagamentoMetodo.CARTAO_DEBITO, pagamentoStatus: 'PENDENTE' as any }));
+        await expect(service.atualizarStatus('corrida-1', CorridaStatus.MOTORISTA_A_CAMINHO, masterAdmin as any)).rejects.toThrow(ConflictException);
+      });
+    });
+
+    describe('efeitos de pagamento (webhook / worker)', () => {
+      const ef = (status: GwStatus, extra: object = {}) => ({
+        paymentId: 'pay-1', referenciaTipo: ReferenciaPagamento.CORRIDA, referenciaId: null, rideId: 'corrida-1' as string | null, tenantId: 'tenant-A',
+        passengerId: 'pass-1', driverId: null, status, anterior: GwStatus.PENDENTE, valor: 30, ...extra,
+      });
+
+      it('Pix pago depois do cancelamento da corrida → reversão (devolução) pelo PaymentsService', async () => {
+        mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.CANCELADA, { pagamentoMetodo: PagamentoMetodo.PIX }));
+        await service.aplicarEfeitosPagamento([ef(GwStatus.APROVADO)]);
+        expect(mockPaymentsService.reverterPorCancelamentoCorrida).toHaveBeenCalledWith('corrida-1');
+      });
+
+      it('Pix do fim da corrida pago → pagamento APROVADO na corrida', async () => {
+        mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.FINALIZADA, { pagamentoMetodo: PagamentoMetodo.PIX }));
+        await service.aplicarEfeitosPagamento([ef(GwStatus.APROVADO)]);
+        expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', { pagamentoStatus: 'APROVADO' });
+      });
+
+      it('PUSH-04 — estorno concluído pelo worker avisa o passageiro', async () => {
+        mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.CANCELADA, { pagamentoMetodo: PagamentoMetodo.CARTAO_CREDITO, pagamentoStatus: 'ESTORNO_PENDENTE' as any }));
+        await service.aplicarEfeitosPagamento([ef(GwStatus.ESTORNADO, { anterior: GwStatus.ESTORNO_PENDENTE })]);
+        expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', { pagamentoStatus: 'ESTORNADO' });
+        await new Promise((r) => setImmediate(r));
+        expect(sendPush).toHaveBeenCalledWith('user-pass-1', 'tenant-A', 'Pagamento estornado', expect.any(String), 'fcm-1', expect.anything(), expect.anything());
+      });
+
+      it('efeito de mensalidade/diária não mexe em corrida', async () => {
+        mockCorridasRepo.findOne.mockReset();
+        await service.aplicarEfeitosPagamento([ef(GwStatus.APROVADO, { referenciaTipo: ReferenciaPagamento.MENSALIDADE, rideId: null })]);
+        expect(mockCorridasRepo.findOne).not.toHaveBeenCalled();
+      });
+    });
+
+    it('F3-13 — recusa sem nova tentativa na janela cancela a corrida com PAGAMENTO_RECUSADO', async () => {
+      mockCorridasRepo.find.mockResolvedValue([{ id: 'corrida-1', tenantId: 'tenant-A' }]);
+      const n = await service.cancelarRecusasExpiradas();
+      expect(n).toBe(1);
+      expect(mockCorridasRepo.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'corrida-1', pagamentoStatus: 'RECUSADO' }),
+        expect.objectContaining({ status: CorridaStatus.CANCELADA, cancelamentoMotivo: CancelamentoMotivo.PAGAMENTO_RECUSADO }),
+      );
     });
   });
 });

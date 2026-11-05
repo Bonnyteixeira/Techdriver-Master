@@ -50,16 +50,10 @@ export const paymentMethodsService = {
   },
 
   // ─── Cartões tokenizados (nunca número/CVV completos — só o que o
-  // gateway devolve depois da tokenização) ──────────────────────────────────
+  // gateway devolve depois da tokenização). O cadastro em si é pelo SDK do
+  // gateway no aparelho (cadastroCartao.ts, P0-01) ─────────────────────────
   async listCards(): Promise<PassengerCardDto[]> {
     const { data } = await api.get(Endpoints.PASSENGER_CARDS);
-    return data.data;
-  },
-
-  async tokenizeCard(payload: {
-    holderName: string; number: string; expiryMonth: string; expiryYear: string; ccv: string; holderDocument: string; tipo: PassengerCardTipo;
-  }): Promise<PassengerCardDto> {
-    const { data } = await api.post(Endpoints.PASSENGER_CARDS, payload);
     return data.data;
   },
 

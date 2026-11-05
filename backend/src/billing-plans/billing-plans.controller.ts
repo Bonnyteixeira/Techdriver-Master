@@ -78,6 +78,7 @@ export class BillingPlansController {
       dto.expiresAt ? new Date(dto.expiresAt) : undefined,
       dto.paymentMethod,
       dto.installments,
+      dto.meio,
     );
     return { success: true, message: 'Assinatura criada', data };
   }

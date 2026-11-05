@@ -13,6 +13,9 @@ import { CorridasAgendadasService } from './corridas-agendadas.service';
 import { CorridasAgendadasController } from './corridas-agendadas.controller';
 import { CorridasAgendadasSchedulerService } from './corridas-agendadas-scheduler.service';
 import { SettlementOutboxWorkerService } from './settlement-outbox-worker.service';
+import { PagamentosWorkerService } from './pagamentos-worker.service';
+import { IdempotencyKey } from '../payments/entities/idempotency-key.entity';
+import { PaymentProvidersModule } from '../payment-providers/payment-providers.module';
 import { CorridasAgendadasProcessor } from './corridas-agendadas.processor';
 import { DispatchFollowUpProcessor } from './dispatch-followup.processor';
 import { OcorrenciasService } from './ocorrencias.service';
@@ -49,10 +52,12 @@ import { CotacaoService } from './cotacao/cotacao.service';
 import { RotaEstimativaService } from './cotacao/rota-estimativa.service';
 import { CotacaoController } from './cotacao/cotacao.controller';
 import { RatingsModule } from '../ratings/ratings.module';
+import { CobrancasMotoristaModule } from '../cobrancas-motorista/cobrancas-motorista.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Corrida, CorridaMensagem, Motorista, Passageiro, Veiculo, ServiceCategory, CustomService, CorridaAgendada, Ocorrencia, User, Rating, SecurityRiskArea, SettlementOutbox, CorridaCotacao]),
+    TypeOrmModule.forFeature([Corrida, CorridaMensagem, Motorista, Passageiro, Veiculo, ServiceCategory, CustomService, CorridaAgendada, Ocorrencia, User, Rating, SecurityRiskArea, SettlementOutbox, CorridaCotacao, IdempotencyKey]),
+    PaymentProvidersModule,
     PricingRulesModule,
     PricingEngineModule,
     BillingPlansModule,
@@ -74,6 +79,7 @@ import { RatingsModule } from '../ratings/ratings.module';
     GeofencesModule,
     StorageModule,
     RatingsModule,
+    CobrancasMotoristaModule,
   ],
   // 3ª passada (red-team): os sub-controllers vêm ANTES do CorridasController —
   // `GET /corridas/:id` (ParseUUIDPipe) sombreava `GET /corridas/agendadas` e
@@ -81,7 +87,7 @@ import { RatingsModule } from '../ratings/ratings.module';
   // devolvia 400 "uuid is expected"), deixando as duas listagens inacessíveis.
   // Falhava fechado (sem vazamento), mas as telas não carregavam.
   controllers: [CorridasAgendadasController, OcorrenciasController, CotacaoController, CorridasController],
-  providers: [CorridasService, ReciboCorridaService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService, DispatchFollowUpProcessor, SettlementOutboxWorkerService, CotacaoService, RotaEstimativaService],
+  providers: [CorridasService, ReciboCorridaService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService, DispatchFollowUpProcessor, SettlementOutboxWorkerService, CotacaoService, RotaEstimativaService, PagamentosWorkerService],
   // CorridasAgendadasService exportado para a Central de Atendimento orquestrar
   // o fluxo "Nova Solicitação" (imediata ou agendada) num único endpoint.
   exports: [CorridasService, CorridasAgendadasService],

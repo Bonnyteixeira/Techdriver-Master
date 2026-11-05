@@ -305,7 +305,7 @@ describe('CorridasController', () => {
 
       const result = await controller.create(dto, passenger);
 
-      expect(mockCorridasService.create).toHaveBeenCalledWith(dto, passenger);
+      expect(mockCorridasService.create).toHaveBeenCalledWith(dto, passenger, undefined);
       expect(result).toEqual({
         success: true,
         message: 'Corrida solicitada com sucesso',

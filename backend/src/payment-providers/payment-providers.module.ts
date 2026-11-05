@@ -11,6 +11,9 @@ import { PagBankAdapter } from './adapters/pagbank.adapter';
 import { EfiAdapter } from './adapters/efi.adapter';
 import { PaymentProviderRegistry } from './payment-provider.registry';
 import { PaymentRouterService } from './payment-router.service';
+import { MetodosCorridaService } from './metodos-corrida.service';
+import { CobrancaGatewayService } from './cobranca-gateway.service';
+import { Tenant } from '../tenants/entities/tenant.entity';
 import { TenantPaymentProvidersService } from './tenant-payment-providers.service';
 import { TenantPaymentProvidersController } from './tenant-payment-providers.controller';
 import { PaymentRoutingRulesService } from './payment-routing-rules.service';
@@ -21,12 +24,12 @@ import { AuthModule } from '../auth/auth.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([PaymentProvider, TenantPaymentProvider, PaymentRoutingRule]),
+    TypeOrmModule.forFeature([PaymentProvider, TenantPaymentProvider, PaymentRoutingRule, Tenant]),
     IntegrationsModule,
     AuthModule,
   ],
   controllers: [TenantPaymentProvidersController, PaymentRoutingRulesController, PaymentProvidersCatalogController],
-  providers: [AsaasAdapter, MercadoPagoAdapter, PagarmeAdapter, StripeAdapter, PagBankAdapter, EfiAdapter, PaymentProviderRegistry, PaymentRouterService, TenantPaymentProvidersService, PaymentRoutingRulesService],
-  exports: [PaymentRouterService, PaymentProviderRegistry, AsaasAdapter],
+  providers: [AsaasAdapter, MercadoPagoAdapter, PagarmeAdapter, StripeAdapter, PagBankAdapter, EfiAdapter, PaymentProviderRegistry, PaymentRouterService, TenantPaymentProvidersService, PaymentRoutingRulesService, MetodosCorridaService, CobrancaGatewayService],
+  exports: [PaymentRouterService, PaymentProviderRegistry, AsaasAdapter, MetodosCorridaService, CobrancaGatewayService],
 })
 export class PaymentProvidersModule {}

@@ -326,6 +326,7 @@ describe('CorridasAgendadasService', () => {
           cupomCodigo: 'BEMVINDO', paradas: [{ endereco: 'P1', lat: -23.555, lng: -46.635 }],
         }),
         undefined,
+        undefined,
         { cotacaoId: 'q-1', valorCotado: 42.5 },
       );
       expect(mockCotacoes.vincularCorrida).toHaveBeenCalledWith('q-1', 'corrida-1');

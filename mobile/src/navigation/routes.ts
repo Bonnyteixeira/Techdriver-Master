@@ -88,6 +88,10 @@ export const Routes = {
   PASSENGER_FARE_DISPUTE: 'PassengerFareDispute',
   PASSENGER_FARE_DISPUTE_DETAIL: 'PassengerFareDisputeDetail',
   PASSENGER_TIP: 'PassengerTip', // RN-067 / TELA-36
+  // Etapa 2 — pagamento da corrida.
+  PASSENGER_PAYMENT_FAILED: 'PassengerPaymentFailed', // TELA-20
+  PASSENGER_PIX_PAYMENT: 'PassengerPixPayment', // TELA-18
+  PASSENGER_PIX_EXPIRED: 'PassengerPixExpired', // TELA-19 (mesma tela, estado vencido)
   PASSENGER_WALLET: 'PassengerWallet',
   PASSENGER_PAYMENTS: 'PassengerPayments',
   PASSENGER_REFERRALS: 'PassengerReferrals',
@@ -125,6 +129,8 @@ export const Routes = {
   DRIVER_NOTIFICATION_DETAIL: 'DriverNotificationDetail',
   DRIVER_HISTORY: 'DriverHistory',
   DRIVER_WALLET: 'DriverWallet',
+  // MEN-11 / TELA-41 — Meu Plano e Pagamentos (modalidade, boletos, Pix da diária).
+  DRIVER_PLAN_AND_PAYMENTS: 'DriverPlanAndPayments',
   DRIVER_REFERRALS: 'DriverReferrals',
   DRIVER_EARNINGS: 'DriverEarnings',
   DRIVER_FAQ: 'DriverFAQ',

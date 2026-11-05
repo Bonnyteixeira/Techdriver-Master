@@ -2,8 +2,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import {
   IPaymentProvider, PaymentProviderCredentials, CreateChargeParams, CreateSubscriptionParams, ChargeResult, WebhookResult,
   TransferParams, TransferResult, TransferStatus, TransferWebhookResult, TransferenciaRecusadaError,
+  CapacidadesGateway, StatusGateway, EstornoOpcoes, SituacaoGateway, GatewayConfiguracaoError,
 } from '../interfaces/payment-provider.interface';
 import { constantTimeEqual } from '../../common/utils/constant-time-equal.util';
+import { erroDaResposta, exigirCredencialOuDryRun, fetchGateway } from '../utils/gateway-http.util';
 
 // Adapter real da Asaas — substitui o antigo AsaasService fixo numa única
 // conta global: agora recebe as credenciais do tenant resolvidas pelo
@@ -13,6 +15,18 @@ export class AsaasAdapter implements IPaymentProvider {
   readonly code = 'ASAAS';
   private readonly logger = new Logger(AsaasAdapter.name);
 
+  // GAP-01 — cartão sem tokenização client-side com chave pública (só o
+  // `access_token` secreto), sem pré-autorização; webhook com token estático
+  // (não assinado) → confirmação só por consulta (CAP-12). Pix/boleto reais;
+  // Pix expira por dia (`dueDate`) — o servidor expira em minutos pela
+  // coluna `pix_expira_em`. Segue como gateway do saque automático (SAQUE).
+  capacidades(): CapacidadesGateway {
+    return {
+      pix: true, boleto: true, tokenizacaoCliente: false, cartaoSalvo: false, preAutorizacao: false,
+      capturaParcial: false, estornoParcial: true, webhookAssinado: false, idempotencia: false, expiracaoPixMinutos: false,
+    };
+  }
+
   private baseUrl(credentials: PaymentProviderCredentials): string {
     return credentials.ambiente === 'Produção' ? 'https://api.asaas.com/api/v3' : 'https://sandbox.asaas.com/api/v3';
   }
@@ -20,18 +34,15 @@ export class AsaasAdapter implements IPaymentProvider {
   private async request<T>(credentials: PaymentProviderCredentials, method: string, path: string, body?: unknown): Promise<T> {
     const key = credentials.secretKey?.trim();
     if (!key) {
-      this.logger.warn(`[DRY-RUN] Asaas sem secretKey configurada — ${method} ${path}`);
+      exigirCredencialOuDryRun(this.logger, 'Asaas', `${method} ${path}`);
       return { id: `dry_${Date.now()}`, status: 'PENDING' } as unknown as T;
     }
-    const res = await fetch(`${this.baseUrl(credentials)}${path}`, {
+    const res = await fetchGateway('Asaas', `${this.baseUrl(credentials)}${path}`, {
       method,
       headers: { 'Content-Type': 'application/json', access_token: key },
       body: body ? JSON.stringify(body) : undefined,
     });
-    if (!res.ok) {
-      const err = await res.text();
-      throw new Error(`Asaas ${method} ${path} → ${res.status}: ${err}`);
-    }
+    if (!res.ok) throw await erroDaResposta('Asaas', method, path, res);
     return res.json() as Promise<T>;
   }
 
@@ -44,7 +55,7 @@ export class AsaasAdapter implements IPaymentProvider {
     return customer.id;
   }
 
-  private async createCharge(credentials: PaymentProviderCredentials, params: CreateChargeParams, billingType: 'PIX' | 'CREDIT_CARD' | 'DEBIT_CARD' | 'BOLETO'): Promise<ChargeResult> {
+  private async createCharge(credentials: PaymentProviderCredentials, params: CreateChargeParams, billingType: 'PIX' | 'BOLETO'): Promise<ChargeResult> {
     const customerId = await this.ensureCustomer(credentials, params);
     const payment = await this.request<any>(credentials, 'POST', '/payments', {
       customer: customerId,
@@ -65,8 +76,14 @@ export class AsaasAdapter implements IPaymentProvider {
       result.pixPayload = pix.payload;
     }
     if (billingType === 'BOLETO') {
-      result.boletoUrl = payment.bankSlipUrl ?? `https://sandbox.asaas.com/dry-run/${payment.id}`;
-      result.boletoLinhaDigitavel = payment.identificationField ?? '00000.00000 00000.000000 00000.000000 0 00000000000000';
+      const dry = !credentials.secretKey?.trim();
+      result.boletoUrl = payment.bankSlipUrl ?? (dry ? `https://sandbox.asaas.com/dry-run/${payment.id}` : undefined);
+      result.boletoLinhaDigitavel = payment.identificationField ?? (dry ? '00000.00000 00000.000000 00000.000000 0 00000000000000' : undefined);
+      // A linha digitável do Asaas sai de um endpoint próprio quando não vem no POST.
+      if (!dry && !result.boletoLinhaDigitavel) {
+        const campo = await this.request<{ identificationField?: string }>(credentials, 'GET', `/payments/${payment.id}/identificationField`).catch(() => null);
+        result.boletoLinhaDigitavel = campo?.identificationField ?? undefined;
+      }
     }
     return result;
   }
@@ -75,12 +92,15 @@ export class AsaasAdapter implements IPaymentProvider {
     return this.createCharge(credentials, params, 'PIX');
   }
 
-  createCreditCard(credentials: PaymentProviderCredentials, params: CreateChargeParams) {
-    return this.createCharge(credentials, params, 'CREDIT_CARD');
+  // GAP-01 / P0-01 — cartão com PAN no backend é proibido (PCI): sem
+  // tokenização client-side com chave pública, o Asaas não é gateway de
+  // cartão da corrida (o roteador pula pela capacidade `cartaoSalvo`).
+  async createCreditCard(): Promise<ChargeResult> {
+    throw new GatewayConfiguracaoError('Asaas: cartão não suportado neste fluxo (sem tokenização client-side com chave pública — GAP-01).');
   }
 
-  createDebitCard(credentials: PaymentProviderCredentials, params: CreateChargeParams) {
-    return this.createCharge(credentials, params, 'DEBIT_CARD');
+  async createDebitCard(): Promise<ChargeResult> {
+    throw new GatewayConfiguracaoError('Asaas: cartão não suportado neste fluxo (sem tokenização client-side com chave pública — GAP-01).');
   }
 
   createBoleto(credentials: PaymentProviderCredentials, params: CreateChargeParams) {
@@ -101,89 +121,29 @@ export class AsaasAdapter implements IPaymentProvider {
     return { externalId: subscription.id, status: subscription.status };
   }
 
-  async getStatus(credentials: PaymentProviderCredentials, externalId: string) {
+  private static readonly SITUACAO: Record<string, SituacaoGateway> = {
+    CONFIRMED: 'APROVADO', RECEIVED: 'APROVADO', RECEIVED_IN_CASH: 'APROVADO', PAYMENT_APPROVED: 'APROVADO',
+    PENDING: 'PENDENTE', OVERDUE: 'PENDENTE', AWAITING_RISK_ANALYSIS: 'PENDENTE',
+    REFUNDED: 'ESTORNADO', REFUND_REQUESTED: 'ESTORNADO', REFUND_IN_PROGRESS: 'ESTORNADO',
+    CANCELLED: 'CANCELADO', DELETED: 'CANCELADO',
+  };
+
+  // CAP-12 — o webhook Asaas não é assinado: quem confirma é esta consulta.
+  async getStatus(credentials: PaymentProviderCredentials, externalId: string): Promise<StatusGateway> {
     const payment = await this.request<any>(credentials, 'GET', `/payments/${externalId}`);
-    return { status: payment.status, value: Number(payment.value) };
+    return { status: payment.status, value: Number(payment.value), situacao: AsaasAdapter.SITUACAO[payment.status] };
   }
 
-  async refund(credentials: PaymentProviderCredentials, externalId: string) {
-    const result = await this.request<{ status: string }>(credentials, 'POST', `/payments/${externalId}/refund`);
+  // CAP-05 — o Asaas aceita `value` para devolver só parte da cobrança.
+  async refund(credentials: PaymentProviderCredentials, externalId: string, opcoes?: EstornoOpcoes) {
+    const result = await this.request<{ status: string }>(credentials, 'POST', `/payments/${externalId}/refund`,
+      opcoes?.valor != null ? { value: Number(opcoes.valor.toFixed(2)) } : undefined);
     return { status: result.status };
   }
 
   async cancel(credentials: PaymentProviderCredentials, externalId: string) {
     const result = await this.request<{ status: string }>(credentials, 'DELETE', `/payments/${externalId}`);
     return { status: result?.status ?? 'CANCELADO' };
-  }
-
-  // Tokenização de cartão do passageiro (Onboarding Etapa 05, BR-PASS-011) —
-  // fora do contrato IPaymentProvider de propósito: nenhum outro adapter
-  // implementa isto ainda (PassengerPaymentMethodsService checa
-  // `adapter instanceof AsaasAdapter` antes de chamar). Nunca recebe/devolve
-  // PAN/CVV brutos além desta única chamada — quem persiste só guarda o
-  // `creditCardToken` devolvido aqui.
-  async tokenizeCard(
-    credentials: PaymentProviderCredentials,
-    params: {
-      customerId?: string; customerName: string; customerDocument: string; customerEmail?: string;
-      holderName: string; number: string; expiryMonth: string; expiryYear: string; ccv: string; remoteIp: string;
-    },
-  ): Promise<{ customerId: string; creditCardToken: string; creditCardNumber: string; creditCardBrand: string }> {
-    const customerId = params.customerId ?? await this.ensureCustomer(credentials, {
-      externalReference: '', value: 0, dueDate: '',
-      customerName: params.customerName, customerDocument: params.customerDocument, customerEmail: params.customerEmail,
-    });
-
-    const key = credentials.secretKey?.trim();
-    if (!key) {
-      this.logger.warn('[DRY-RUN] Asaas sem secretKey configurada — tokenizeCreditCard');
-      return {
-        customerId,
-        creditCardToken: `dry_token_${Date.now()}`,
-        creditCardNumber: `**** **** **** ${params.number.slice(-4)}`,
-        creditCardBrand: 'DESCONHECIDA',
-      };
-    }
-
-    const result = await this.request<{ creditCardToken: string; creditCardNumber: string; creditCardBrand: string }>(
-      credentials, 'POST', `/customers/${customerId}/tokenizeCreditCard`,
-      {
-        creditCard: {
-          holderName: params.holderName, number: params.number,
-          expiryMonth: params.expiryMonth, expiryYear: params.expiryYear, ccv: params.ccv,
-        },
-        creditCardHolderInfo: { name: params.holderName, email: params.customerEmail, cpfCnpj: params.customerDocument },
-        remoteIp: params.remoteIp,
-      },
-    );
-    return { customerId, ...result };
-  }
-
-  // Cobrança real de cartão usando um token já emitido por tokenizeCard()
-  // (Onboarding/Formas de Pagamento) — fora do contrato IPaymentProvider de
-  // propósito, mesma razão de tokenizeCard logo acima (nenhum outro adapter
-  // tem cartão tokenizado funcionando; PaymentsService checa
-  // `instanceof AsaasAdapter` antes de chamar). Diferente de createCharge():
-  // não chama ensureCustomer (o customerId já existe, veio da tokenização) e
-  // manda `creditCardToken` no corpo — sem isso a Asaas rejeita cobrança de
-  // cartão (exige creditCard OU creditCardToken, nunca nenhum dos dois).
-  async chargeWithToken(
-    credentials: PaymentProviderCredentials,
-    customerId: string,
-    creditCardToken: string,
-    params: { externalReference: string; value: number; description?: string },
-    billingType: 'CREDIT_CARD' | 'DEBIT_CARD',
-  ): Promise<ChargeResult> {
-    const payment = await this.request<any>(credentials, 'POST', '/payments', {
-      customer: customerId,
-      billingType,
-      value: params.value,
-      dueDate: new Date().toISOString().split('T')[0],
-      description: params.description,
-      externalReference: params.externalReference,
-      creditCardToken,
-    });
-    return { externalId: payment.id, status: payment.status };
   }
 
   // ─── Repasse / saque (POST /v3/transfers) ───────────────────────────────
@@ -269,6 +229,8 @@ export class AsaasAdapter implements IPaymentProvider {
 
   // Asaas assina o webhook com o header `asaas-access-token` == o token
   // configurado no próprio painel Asaas (não é HMAC) — comparação direta.
+  // Por não ser assinatura sobre o corpo (`webhookAssinado=false`), aprovação
+  // vinda deste webhook só vale depois de confirmada por getStatus (CAP-12).
   validateWebhook(credentials: PaymentProviderCredentials, signature: string | undefined): boolean {
     return constantTimeEqual(signature, credentials.webhookSecret);
   }
@@ -282,6 +244,9 @@ export class AsaasAdapter implements IPaymentProvider {
     };
     const status = statusMap[payload.payment.status];
     if (!status) return null;
-    return { externalId: payload.payment.id, externalReference: payload.payment.externalReference, status };
+    return {
+      externalId: payload.payment.id, externalReference: payload.payment.externalReference, status,
+      eventId: typeof payload.id === 'string' ? payload.id : undefined,
+    };
   }
 }

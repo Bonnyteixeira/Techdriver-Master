@@ -29,6 +29,8 @@ export enum PagamentoStatus {
   APROVADO = 'APROVADO',
   RECUSADO = 'RECUSADO',
   ESTORNADO = 'ESTORNADO',
+  // RN-052 — estorno pedido, ainda não confirmado pelo gateway (retry em curso).
+  ESTORNO_PENDENTE = 'ESTORNO_PENDENTE',
 }
 
 export enum CancelamentoMotivo {
@@ -49,6 +51,8 @@ export enum CancelamentoMotivo {
   // vez de deixá-la presa pra sempre em SOLICITADA (ver
   // CorridasService.aprovarOperacional).
   REJEITADA_OPERACIONALMENTE = 'REJEITADA_OPERACIONALMENTE',
+  // P0-04 / F3-13 — cartão recusado sem nova tentativa no prazo (migration 1700000203000).
+  PAGAMENTO_RECUSADO = 'PAGAMENTO_RECUSADO',
 }
 
 @Entity('corridas')

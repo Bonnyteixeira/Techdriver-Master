@@ -450,7 +450,7 @@ export class CorridasAgendadasService {
         } : {}),
       };
       const corrida = doApp
-        ? await this.corridasService.create(dadosCorrida, undefined, {
+        ? await this.corridasService.create(dadosCorrida, undefined, undefined, {
           cotacaoId: agendada.cotacaoId, valorCotado: agendada.valorCotado != null ? Number(agendada.valorCotado) : null,
         })
         : await this.corridasService.create(dadosCorrida);

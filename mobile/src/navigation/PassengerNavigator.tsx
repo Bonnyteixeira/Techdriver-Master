@@ -46,6 +46,9 @@ export default function PassengerNavigator() {
       <Stack.Screen name={Routes.PASSENGER_FARE_DISPUTE} getComponent={() => require('@modules/passenger/disputes/FareDisputeScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_FARE_DISPUTE_DETAIL} getComponent={() => require('@modules/passenger/disputes/FareDisputeDetailScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_TIP} getComponent={() => require('@modules/passenger/tips/TipScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_PAYMENT_FAILED} getComponent={() => require('@modules/passenger/payments/PaymentFailedScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_PIX_PAYMENT} getComponent={() => require('@modules/passenger/payments/PixPaymentScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_PIX_EXPIRED} getComponent={() => require('@modules/passenger/payments/PixPaymentScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_WALLET} getComponent={() => require('@modules/passenger/wallet/WalletScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_PAYMENTS} getComponent={() => require('@modules/passenger/payments/PaymentsScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_REFERRALS} getComponent={() => require('@modules/shared/referrals/ReferralsScreen').default} />

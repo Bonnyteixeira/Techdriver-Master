@@ -178,6 +178,12 @@ export default function RideCompletedScreen() {
             </View>
             <Text style={s.fareValue}>{totalFare}</Text>
           </View>
+          {/* TELA-18 — Pix pós-pago (D3): gerado no fechamento pelo valor final; pagar aqui. */}
+          {!!corridaId && ride?.pagamentoMetodo === 'PIX' && (
+            <TouchableOpacity onPress={() => navigation.navigate(Routes.PASSENGER_PIX_PAYMENT, { corridaId })} activeOpacity={0.7}>
+              <Text style={s.receiptLink}>Pagamento Pix (QR Code e copia e cola)</Text>
+            </TouchableOpacity>
+          )}
           {/* P1-08: composição do valor vem do recibo do servidor (também enviado por e-mail). */}
           {!!corridaId && (
             <TouchableOpacity onPress={() => navigation.navigate(Routes.PASSENGER_RIDE_RECEIPT, { id: corridaId })} activeOpacity={0.7}>

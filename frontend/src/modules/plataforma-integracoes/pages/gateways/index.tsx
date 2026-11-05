@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { CheckCircle2, Link2, Pencil, Plus, RefreshCw, Trash2, XCircle } from "lucide-react";
 import { Input } from "../../../../components/ui/input";
+import NumberInput from "../../../../components/ui/number-input";
 import { Textarea } from "../../../../components/ui/textarea";
 import { Checkbox } from "../../../../components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../../components/ui/select";
@@ -21,6 +22,8 @@ const VAZIO = {
   nome: "", fornecedor: "", ambiente: "Sandbox" as Gateway["ambiente"],
   publicKey: "", secretKey: "", accessToken: "", webhookSecret: "", urlCallback: "",
   descricao: "", servicos: [] as ServicoGateway[], certificado: "", chavePix: "",
+  pixExpiracaoMinutos: 0,
+  custoBoleto: 0,
 };
 
 type FormState = typeof VAZIO;
@@ -68,6 +71,8 @@ const Gateways: React.FC<{ tenantId?: string; embedded?: boolean }> = ({ tenantI
       urlCallback: g.urlCallback ?? "",
       descricao: g.descricao ?? "",
       servicos: (g.servicos ?? []) as ServicoGateway[],
+      pixExpiracaoMinutos: g.pixExpiracaoMinutos ?? 0,
+      custoBoleto: g.custoBoleto ?? 0,
     });
     setShowForm(true);
   };
@@ -81,12 +86,13 @@ const Gateways: React.FC<{ tenantId?: string; embedded?: boolean }> = ({ tenantI
       const payload: Partial<Gateway> = {
         nome: form.nome, fornecedor: form.fornecedor, ambiente: form.ambiente,
         publicKey: form.publicKey, urlCallback: form.urlCallback, descricao: form.descricao,
-        servicos: form.servicos,
+        servicos: form.servicos, pixExpiracaoMinutos: form.pixExpiracaoMinutos || null,
+        custoBoleto: form.custoBoleto || null,
       };
       for (const k of CAMPOS_SECRETOS) if (form[k]) (payload as any)[k] = form[k];
       await gatewaysService.update(editId, payload);
     } else {
-      await gatewaysService.create(form, tenantId);
+      await gatewaysService.create({ ...form, pixExpiracaoMinutos: form.pixExpiracaoMinutos || null, custoBoleto: form.custoBoleto || null }, tenantId);
     }
     fecharForm();
     carregar();
@@ -171,6 +177,18 @@ const Gateways: React.FC<{ tenantId?: string; embedded?: boolean }> = ({ tenantI
             <Input label="Secret Key" type="password" placeholder={editId ? "•••••••• — deixe em branco para manter" : ""} value={form.secretKey} onChange={(e) => setForm((f) => ({ ...f, secretKey: e.target.value }))} />
             <Input label="Access Token" type="password" placeholder={editId ? "•••••••• — deixe em branco para manter" : ""} value={form.accessToken} onChange={(e) => setForm((f) => ({ ...f, accessToken: e.target.value }))} />
             <Input label="Webhook Secret" type="password" placeholder={editId ? "•••••••• — deixe em branco para manter" : ""} value={form.webhookSecret} onChange={(e) => setForm((f) => ({ ...f, webhookSecret: e.target.value }))} />
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-neutral-400">Validade do Pix (minutos)</label>
+              <NumberInput decimal={false} placeholder="15" value={form.pixExpiracaoMinutos} onChange={(v) => setForm((f) => ({ ...f, pixExpiracaoMinutos: v }))}
+                className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+              <p className="mt-1 text-xs text-neutral-500">Prazo para o passageiro pagar o Pix da corrida (5 a 1440). Vazio = 15 min.</p>
+            </div>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-neutral-400">Custo do boleto (R$)</label>
+              <NumberInput placeholder="0,00" value={form.custoBoleto} onChange={(v) => setForm((f) => ({ ...f, custoBoleto: v }))}
+                className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-sm text-white outline-none focus:border-blue-500" />
+              <p className="mt-1 text-xs text-neutral-500">Tarifa do boleto neste gateway. Somada à parcela da mensalidade do motorista quando o plano repassa o custo do boleto.</p>
+            </div>
             <Input label="Chave Pix (só Efí)" placeholder={editId ? "•••••••• — deixe em branco para manter" : ""} value={form.chavePix} onChange={(e) => setForm((f) => ({ ...f, chavePix: e.target.value }))} />
             <div className="sm:col-span-2"><Textarea label="Certificado mTLS em base64 — .p12 (só Efí)" rows={2} placeholder={editId ? "•••••••• — deixe em branco para manter" : ""} value={form.certificado} onChange={(e) => setForm((f) => ({ ...f, certificado: e.target.value }))} /></div>
             <div className="sm:col-span-2"><Textarea label="Observações" rows={2} value={form.descricao} onChange={(e) => setForm((f) => ({ ...f, descricao: e.target.value }))} /></div>

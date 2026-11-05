@@ -88,6 +88,21 @@ export const Endpoints = {
   PASSENGER_CARDS: '/passengers/me/cards',
   PASSENGER_CARD_BY_ID: (id: string) => `/passengers/me/cards/${id}`,
   PASSENGER_CARD_PRINCIPAL: (id: string) => `/passengers/me/cards/${id}/principal`,
+  // P0-01 / CAP-03 — cartão cadastrado no SDK do gateway (SetupIntent).
+  PASSENGER_CARD_SETUP: '/passengers/me/cards/setup',
+  // CAP-02 — formas de pagamento da corrida disponíveis no tenant + chave pública.
+  PASSENGER_PAYMENT_CONFIG: '/passengers/me/payment-config',
+  // TELA-18/19/20 · F3-13 · F3-16 — pagamento da própria corrida.
+  CORRIDA_PAGAMENTO: (id: string) => `/corridas/${id}/pagamento`,
+  CORRIDA_PAGAMENTO_NOVA_TENTATIVA: (id: string) => `/corridas/${id}/pagamento/nova-tentativa`,
+  CORRIDA_PAGAMENTO_PIX_REEMITIR: (id: string) => `/corridas/${id}/pagamento/pix/reemitir`,
+
+  // Motorista — mensalidade (parcelas) e diária por Pix (MEN-05/10/11, DIA-01).
+  DRIVER_MENSALIDADE_PARCELAS: '/motoristas/me/mensalidade/parcelas',
+  DRIVER_MENSALIDADE_PARCELA_COBRANCA: (id: string) => `/motoristas/me/mensalidade/parcelas/${id}/cobranca`,
+  DRIVER_DIARIA: '/motoristas/me/diaria',
+  DRIVER_DIARIA_PIX: '/motoristas/me/diaria/pix',
+  DRIVER_PLANO: '/motoristas/me/plano',
 
   // Carrinhos de motoristas próximos na Home (decorativo — ver
   // backend/src/passageiros/passenger-profile.controller.ts, reaproveita

@@ -114,8 +114,8 @@ export const rideRequestService = {
   },
 
   // ─── Cupom ────────────────────────────────────────────────────────────────
-  async validateCoupon(codigo: string, passageiroId: string, valorCorrida?: number): Promise<CouponValidationDto> {
-    const { data } = await api.post(Endpoints.CUPOM_VALIDAR, { codigo, passageiroId, valorCorrida });
+  async validateCoupon(codigo: string, passageiroId: string, valorCorrida?: number, categoriaId?: string): Promise<CouponValidationDto> {
+    const { data } = await api.post(Endpoints.CUPOM_VALIDAR, { codigo, passageiroId, valorCorrida, categoriaId });
     return data.data;
   },
 
@@ -138,11 +138,16 @@ export const rideRequestService = {
     // (foto tirada/selecionada na tela de solicitação); o backend valida
     // conteúdo real e resolve pra URL definitiva (ver CorridasService.create).
     anexos?: string[];
-  }): Promise<{
+    // TELA-16 / F3-02 — cartão escolhido (senão o servidor usa o principal).
+    cartaoId?: string;
+  }, idempotencyKey?: string): Promise<{
     id: string; status: string; pagamentoStatus: string;
-    pagamento: { status: string; pixQrCode: string | null; pixPayload: string | null } | null;
+    // Cartão: resultado real da pré-autorização. Pix é pós-pago (D3) — sem QR aqui.
+    pagamento: { status: string; motivoRecusa: string | null } | null;
   }> {
-    const { data } = await api.post(Endpoints.CORRIDAS, payload);
+    // RN-051 / T-04 — mesma chave no retry da MESMA tentativa (queda de rede)
+    // devolve a mesma corrida, sem cobrar de novo.
+    const { data } = await api.post(Endpoints.CORRIDAS, payload, idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined);
     return { ...data.data, pagamento: data.pagamento ?? null };
   },
 

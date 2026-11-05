@@ -123,10 +123,10 @@ describe('BillingPlansController', () => {
       mockSvc.createSubscription.mockResolvedValue({ id: 'sub1' });
 
       const result = await controller.subscribe({
-        driverId: 'd1', planId: 'plan1', expiresAt: '2027-01-01', paymentMethod: 'PIX', installments: 3,
+        driverId: 'd1', planId: 'plan1', expiresAt: '2027-01-01', paymentMethod: 'PIX', installments: 3, meio: 'BOLETO',
       } as any, tenantAdmin);
 
-      expect(mockSvc.createSubscription).toHaveBeenCalledWith('d1', 'plan1', tenantAdmin, new Date('2027-01-01'), 'PIX', 3);
+      expect(mockSvc.createSubscription).toHaveBeenCalledWith('d1', 'plan1', tenantAdmin, new Date('2027-01-01'), 'PIX', 3, 'BOLETO');
       expect(result).toEqual({ success: true, message: 'Assinatura criada', data: { id: 'sub1' } });
     });
 
@@ -135,7 +135,7 @@ describe('BillingPlansController', () => {
 
       await controller.subscribe({ driverId: 'd1', planId: 'plan1' } as any, tenantAdmin);
 
-      expect(mockSvc.createSubscription).toHaveBeenCalledWith('d1', 'plan1', tenantAdmin, undefined, undefined, undefined);
+      expect(mockSvc.createSubscription).toHaveBeenCalledWith('d1', 'plan1', tenantAdmin, undefined, undefined, undefined, undefined);
     });
   });
 

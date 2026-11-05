@@ -1,6 +1,6 @@
 import { IsUUID, IsOptional, IsDateString, IsEnum, IsInt, Min, Max } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { SubscriptionPaymentMethod } from '../entities/driver-subscription.entity';
+import { MeioMensalidade, SubscriptionPaymentMethod } from '../entities/driver-subscription.entity';
 
 export class CreateSubscriptionDto {
   @ApiProperty()
@@ -21,7 +21,12 @@ export class CreateSubscriptionDto {
   @IsEnum(SubscriptionPaymentMethod)
   paymentMethod?: SubscriptionPaymentMethod;
 
-  @ApiPropertyOptional({ minimum: 1, maximum: 4, default: 1, description: 'Só relevante quando paymentMethod = PARCELADO' })
+  @ApiPropertyOptional({ enum: MeioMensalidade, description: 'MEN-06 — meio da mensalidade (separado do nº de parcelas). Validado contra o paymentConfig do plano.' })
+  @IsOptional()
+  @IsEnum(MeioMensalidade)
+  meio?: MeioMensalidade;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 4, default: 1, description: 'Nº de parcelas: com `meio`, limitado pelo plano (boletoMaxParcelas/creditoMaxParcelas); sem `meio`, só relevante quando paymentMethod = PARCELADO' })
   @IsOptional()
   @IsInt()
   @Min(1)

@@ -1,10 +1,11 @@
 import {
-  Injectable, NotFoundException, ConflictException, ForbiddenException,
+  Injectable, NotFoundException, ConflictException, ForbiddenException, Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Cupom, CupomStatus, TipoDesconto } from './entities/cupom.entity';
 import { CupomUso } from './entities/cupom-uso.entity';
+import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { CreateCupomDto } from './dto/create-cupom.dto';
 import { UpdateCupomDto } from './dto/update-cupom.dto';
 import { ValidarCupomDto } from './dto/validar-cupom.dto';
@@ -46,6 +47,10 @@ export class CuponsService {
     private readonly repo: Repository<Cupom>,
     @InjectRepository(CupomUso)
     private readonly usosRepo: Repository<CupomUso>,
+    // F3-15 — perfil do passageiro do JWT (limite por usuário na prévia);
+    // opcional só para os testes antigos que montam o service sem ele.
+    @Optional() @InjectRepository(Passageiro)
+    private readonly passageirosRepo?: Repository<Passageiro>,
   ) {}
 
   async create(dto: CreateCupomDto, user: RequestingUser): Promise<Cupom> {
@@ -157,6 +162,20 @@ export class CuponsService {
     const tenantId = user.tenantId ?? null;
     if (!tenantId && !isMaster(user)) {
       return { valido: false, desconto: 0, mensagem: 'Cupom não encontrado' };
+    }
+    // F3-15 — com operação no token, a prévia usa a MESMA validação do
+    // create()/finalizar() (categoria + limite por usuário), em vez de dizer
+    // "válido" e a corrida recusar depois. Passageiro logado: o limite por
+    // usuário é contado pelo perfil do JWT, nunca pelo passageiroId do corpo.
+    if (tenantId) {
+      let passageiroId: string | undefined = dto.passageiroId;
+      if (user.role === Role.PASSENGER) {
+        const proprio = user.sub && this.passageirosRepo
+          ? await this.passageirosRepo.findOne({ where: { userId: user.sub, tenantId }, select: { id: true } })
+          : null;
+        passageiroId = proprio?.id ?? undefined;
+      }
+      return this.validarParaCorrida({ codigo, tenantId, categoriaId: dto.categoriaId ?? null, passageiroId, valorCorrida: dto.valorCorrida });
     }
     const q = this.repo.createQueryBuilder('c').where('c.codigo = :codigo', { codigo });
     if (tenantId) {

@@ -1,7 +1,7 @@
 import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { Payment, PaymentMethod, PaymentStatus } from './entities/payment.entity';
+import { In, IsNull, LessThanOrEqual, Not, Repository } from 'typeorm';
+import { Payment, PaymentMethod, PaymentStatus, ReferenciaPagamento } from './entities/payment.entity';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { PassengerCardToken } from '../security/entities/passenger-card-token.entity';
 import { Corrida } from '../corridas/entities/corrida.entity';
@@ -10,14 +10,13 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { BillingPlansService } from '../billing-plans/billing-plans.service';
 import { SiemService } from '../siem/siem.service';
 import { SiemAction } from '../siem/entities/siem-event.entity';
-import { PaymentRouterService, RoutingCandidate } from '../payment-providers/payment-router.service';
-import { AsaasAdapter } from '../payment-providers/adapters/asaas.adapter';
-import { PaymentProviderRegistry } from '../payment-providers/payment-provider.registry';
 import { ContextoNegocio, MetodoPagamento } from '../payment-providers/entities/payment-routing-rule.entity';
-import { CreateChargeParams } from '../payment-providers/interfaces/payment-provider.interface';
+import {
+  CreateChargeParams, GatewayConfiguracaoError, PagamentoIncertoError, PagamentoRecusadoError, SituacaoGateway,
+} from '../payment-providers/interfaces/payment-provider.interface';
+import { CobrancaGatewayService, erroDeGatewayParaHttp } from '../payment-providers/cobranca-gateway.service';
 import { PassageirosService } from '../passageiros/passageiros.service';
 import { WalletsService } from '../wallets/wallets.service';
-import { WalletOwnerType } from '../wallets/entities/wallet.entity';
 import { TransactionType } from '../wallets/entities/wallet-transaction.entity';
 import { MfaService } from '../auth/mfa.service';
 import { assertMfaStepUp } from '../common/utils/mfa-step-up.util';
@@ -28,6 +27,80 @@ export interface RequestingUser {
   role: Role;
   tenantId?: string | null;
 }
+
+/** Resultado da cobrança da corrida no create (P0-04 / RN-047). */
+export type SituacaoCobrancaCorrida = 'GARANTIDO' | 'RECUSADO' | 'PENDENTE';
+
+export interface ResultadoCobrancaCorrida {
+  payment: Payment;
+  situacao: SituacaoCobrancaCorrida;
+  motivo?: string;
+}
+
+/**
+ * Efeito de uma mudança de status de pagamento que o domínio dono da
+ * referência (corrida, mensalidade, diária) precisa aplicar — devolvido pelos
+ * webhooks e pelo worker de pendências, nunca aplicado aqui (PaymentsModule
+ * não importa Corridas/BillingPlans para não criar ciclo).
+ */
+export interface EfeitoPagamento {
+  paymentId: string;
+  referenciaTipo: ReferenciaPagamento;
+  referenciaId: string | null;
+  rideId: string | null;
+  tenantId: string;
+  passengerId: string | null;
+  driverId: string | null;
+  status: PaymentStatus;
+  anterior: PaymentStatus;
+  valor: number;
+}
+
+// P0-05 / RN-052 — retry do estorno com recuo exponencial (1, 2, 4… min, teto
+// 60 min). Passado o limite, continua ESTORNO_PENDENTE (nunca ESTORNADO falso)
+// e fica para ação humana na tela "Falhas e Pendências".
+export const ESTORNO_MAX_TENTATIVAS = 8;
+// RN-047 — resultado incerto: primeira consulta ao gateway depois de 1 min.
+const CONCILIAR_APOS_MS = 60_000;
+
+const TERMINAIS = new Set<PaymentStatus>([
+  PaymentStatus.ESTORNADO, PaymentStatus.CANCELADO, PaymentStatus.RECUSADO, PaymentStatus.EXPIRADO,
+]);
+
+/**
+ * Transição permitida de status vinda do gateway (webhook/consulta). Gateways
+ * reentregam fora de ordem: estado terminal nunca regride; APROVADO só vai a
+ * estorno; AUTORIZADO só a captura/cancelamento. EXPIRADO aceita APROVADO
+ * (Pix pago depois do prazo — o dinheiro entrou, a pendência é quitada).
+ */
+export function transicaoGatewayValida(atual: PaymentStatus, novo: PaymentStatus): boolean {
+  if (atual === novo) return false;
+  if (atual === PaymentStatus.EXPIRADO) return novo === PaymentStatus.APROVADO;
+  if (TERMINAIS.has(atual)) return false;
+  if (atual === PaymentStatus.APROVADO || atual === PaymentStatus.ESTORNADO_PARCIAL) {
+    return [PaymentStatus.ESTORNADO, PaymentStatus.ESTORNADO_PARCIAL].includes(novo);
+  }
+  if (atual === PaymentStatus.ESTORNO_PENDENTE) return [PaymentStatus.ESTORNADO, PaymentStatus.CANCELADO].includes(novo);
+  if (atual === PaymentStatus.AUTORIZADO) return [PaymentStatus.APROVADO, PaymentStatus.CANCELADO].includes(novo);
+  return true;
+}
+
+export const STATUS_POR_SITUACAO: Partial<Record<SituacaoGateway, PaymentStatus>> = {
+  APROVADO: PaymentStatus.APROVADO,
+  AUTORIZADO: PaymentStatus.AUTORIZADO,
+  RECUSADO: PaymentStatus.RECUSADO,
+  ESTORNADO: PaymentStatus.ESTORNADO,
+  ESTORNADO_PARCIAL: PaymentStatus.ESTORNADO_PARCIAL,
+  CANCELADO: PaymentStatus.CANCELADO,
+  PENDENTE: PaymentStatus.PENDENTE,
+};
+
+const METODO_GATEWAY: Partial<Record<PaymentMethod, MetodoPagamento>> = {
+  [PaymentMethod.PIX]: MetodoPagamento.PIX,
+  [PaymentMethod.BOLETO]: MetodoPagamento.BOLETO,
+  [PaymentMethod.CARTAO_CREDITO]: MetodoPagamento.CARTAO_CREDITO,
+  [PaymentMethod.CARTAO_DEBITO]: MetodoPagamento.CARTAO_DEBITO,
+};
 
 @Injectable()
 export class PaymentsService {
@@ -43,72 +116,38 @@ export class PaymentsService {
     private readonly auditLogsService: AuditLogsService,
     private readonly billingPlansService: BillingPlansService,
     private readonly siemService: SiemService,
-    private readonly paymentRouterService: PaymentRouterService,
-    private readonly asaasAdapter: AsaasAdapter,
-    private readonly providerRegistry: PaymentProviderRegistry,
+    private readonly cobranca: CobrancaGatewayService,
     private readonly passageirosService: PassageirosService,
     private readonly walletsService: WalletsService,
     private readonly mfaService: MfaService,
     private readonly metricsService: MetricsService,
   ) {}
 
-  // ─── Financial Settlement Engine — DESATIVADO (achado real construindo o
-  // fluxo de Confirmação e Pagamento) ──────────────────────────────────────
-  // Este método achava que era "o único ponto do sistema que credita carteira
-  // a partir de um pagamento", mas CorridasService.finalizar() já tem seu
-  // próprio motor de liquidação real e testado (liquidarRepasses(), rodando
-  // pra TODAS as formas de pagamento desde a Gestão Operacional), usando o
-  // valor FINAL real da corrida + OperationalRulesService — não o valor
-  // ESTIMADO usado aqui via BillingPlansService, e com um `referenceId`
-  // diferente (corrida.id, não payment.id), então a idempotência de
-  // WalletsService.creditSettlement (chave referenceId+type) NÃO pegaria a
-  // duplicata: os dois motores rodando juntos credita a franquia DUAS vezes
-  // pela mesma corrida, com valores até divergentes. Como Payment.create()
-  // nunca tinha uma chamada real vinda do ciclo de vida de Corridas até este
-  // pass (POST /payments genérico só é usado manualmente por admin), esta
-  // liquidação nunca chegou a rodar de verdade — desativada aqui antes que
-  // rode pela primeira vez e duplique valores. CorridasService.finalizar() é
-  // a única fonte de verdade de liquidação; Payment continua existindo só
-  // como registro de cobrança (Pix/cartão) e alvo de estorno/cancelamento.
+  // ─── Financial Settlement Engine — DESATIVADO ───────────────────────────
+  // CorridasService.finalizar() (liquidarRepasses, valor FINAL + regras
+  // operacionais, referenceId = corrida.id) é a única fonte de verdade da
+  // liquidação; rodar outra aqui (valor estimado, referenceId = payment.id)
+  // creditaria a franquia duas vezes pela mesma corrida. Payment é registro
+  // de cobrança e alvo de estorno/cancelamento.
   private async settle(payment: Payment): Promise<void> {
     if (payment.status !== PaymentStatus.APROVADO) return;
     this.logger.debug(`Payment ${payment.id} aprovado — liquidação fica a cargo de CorridasService.finalizar() (liquidarRepasses), não deste método.`);
   }
 
-  // Chamado pelo WebhooksService depois de atualizar o status — trata da
-  // busca do registro atualizado e do no-op quando o novo status não for
-  // APROVADO (ex.: virou CANCELADO/RECUSADO, nada a liquidar).
   async settleIfApproved(paymentId: string): Promise<void> {
     const payment = await this.repo.findOne({ where: { id: paymentId } });
     if (!payment) return;
     await this.settle(payment);
   }
 
-  // P7 (hardening — certificação nacional): a checagem findOne+save abaixo
-  // tem uma janela de corrida — achado real por teste de concorrência HTTP
-  // contra Postgres real, duas requisições simultâneas criavam dois Payments
-  // pra mesma corrida, duplicando o crédito de settlement. A constraint
-  // única em `payments.ride_id` (migration 1700000055000) fecha a janela de
-  // verdade; o catch do 23505 aqui só transforma o erro de banco genérico
-  // numa resposta HTTP limpa, igual ao padrão já usado em WalletsService.
-  //
-  // Certificação de produção (achado CRÍTICO real): POST /payments é
-  // acessível a TENANT_ADMIN/MANAGER (franquia), mas `dto.tenantId`,
-  // `dto.passengerId`, `dto.driverId` e `dto.rideId` eram 100% controlados
-  // pelo cliente, sem NENHUMA validação — o `create()` nunca recebia
-  // `requester` nem checava se a corrida referenciada sequer existia. Uma
-  // franquia forjava um Payment pra QUALQUER tenantId (poluindo relatórios/
-  // getStats de outra franquia), com um rideId inventado (nunca existiu como
-  // Corrida) e método DINHEIRO/CARTEIRA — aprovado na hora, sem gateway
-  // nenhum de verdade por trás. Pior: se o rideId forjado coincidisse com o
-  // de uma corrida REAL ainda não finalizada, o Payment fraudulento "reserva"
-  // a linha (ride_id é UNIQUE) e reconcileForFinalizedRide() preserva
-  // `existing.driverId` sobre o real — um driverId forjado sobrevivia à
-  // liquidação de verdade da corrida. Agora: tenantId sempre resolvido do
-  // requester (papel de franquia travado no próprio tenant); rideId validado
-  // contra uma Corrida REAL, do MESMO tenant, do MESMO passageiro; driverId
-  // sempre o da própria Corrida (nunca o do body) — nenhum campo financeiro
-  // aceito sem checagem cruzada contra a entidade que ele afirma representar.
+  /** RN-051 — chave determinística por operação e tentativa (retry da MESMA tentativa nunca cobra 2x). */
+  static chaveIdempotencia(payment: Pick<Payment, 'id' | 'tentativas'>, operacao: string): string {
+    return `${payment.id}:${operacao}:${payment.tentativas ?? 0}`;
+  }
+
+  // POST /payments (admin) — tenant/passageiro/motorista/valor sempre
+  // conferidos contra a Corrida REAL (achados críticos de certificação:
+  // tenant, rideId e driverId forjados; amount menor que o valor fechado).
   async create(dto: CreatePaymentDto, requester?: RequestingUser): Promise<Payment> {
     let tenantId = dto.tenantId;
     if (requester) {
@@ -123,19 +162,6 @@ export class PaymentsService {
       if (corrida.passageiroId !== dto.passengerId) {
         throw new BadRequestException('Passageiro informado não corresponde ao passageiro da corrida.');
       }
-      // driverId nunca é o do corpo — sempre o já atribuído na Corrida (ou
-      // nenhum, se ainda não foi aceita por um motorista).
-      //
-      // Fechamento pra produção (2026-09-22) — achado real: `dto.amount`
-      // nunca era cross-validado contra `corrida.valorTotal`, mesmo com
-      // rideId/passengerId/driverId já travados na corrida real. Uma
-      // franquia processando um pagamento manual (TENANT_ADMIN/MANAGER)
-      // para uma corrida já finalizada (valorTotal definido) conseguia
-      // declarar qualquer `amount` — inclusive menor que o valor real —
-      // reduzindo a comissão da plataforma calculada em cima dele
-      // (`calculateCommission` usa `dto.amount`, não `corrida.valorTotal`).
-      // Mesmo padrão do driverId: quando a corrida já tem um valor real
-      // fechado, ele sempre prevalece sobre o corpo da requisição.
       const amount = corrida.valorTotal != null ? Number(corrida.valorTotal) : dto.amount;
       dto = { ...dto, driverId: corrida.motoristaId ?? undefined, tenantId, amount };
     }
@@ -156,168 +182,197 @@ export class PaymentsService {
     }
 
     if (dto.method === PaymentMethod.PIX || dto.method === PaymentMethod.BOLETO) {
-      await this.repo.update(saved.id, await this.processarCobranca(saved, dto.method));
+      try {
+        // MEN-01 — o contexto vem de quem cobra: POST /payments é pagamento de
+        // corrida (boleto em CORRIDA é recusado pelo roteador, CAP-13/D3).
+        await this.repo.update(saved.id, await this.processarCobranca(saved, dto.method, ContextoNegocio.CORRIDA));
+      } catch (err) {
+        await this.repo.update(saved.id, { status: PaymentStatus.CANCELADO, ultimoErro: String((err as Error).message).slice(0, 500) });
+        this.metricsService.recordPaymentOperation('create', 'falha');
+        throw erroDeGatewayParaHttp(err);
+      }
     } else if (dto.method === PaymentMethod.CARTAO_CREDITO || dto.method === PaymentMethod.CARTAO_DEBITO) {
-      await this.repo.update(saved.id, await this.processarCobrancaCartao(saved, dto.method));
+      await this.autorizarCartao(saved, dto.method);
     } else {
-      // DINHEIRO/CARTEIRA — cobrados por fora do gateway (dinheiro em espécie
-      // na entrega; Carteira já é saldo bloqueado antes de chegar aqui, ver
-      // CorridasService.reservarCarteira). Registro só documental.
+      // DINHEIRO/CARTEIRA — fora do gateway (dinheiro em espécie; carteira já
+      // reservada em CorridasService). Registro só documental.
       await this.repo.update(saved.id, { status: PaymentStatus.APROVADO });
     }
 
-    // RN-BD-003: auditoria de movimentação financeira
-    void this.auditLogsService.log({
-      tenantId,
-      userId: dto.passengerId,
-      action: 'PAYMENT_PROCESSED',
-      resource: 'payments',
-      resourceId: saved.id,
-    });
+    void this.auditLogsService.log({ tenantId, userId: dto.passengerId, action: 'PAYMENT_PROCESSED', resource: 'payments', resourceId: saved.id });
     void this.siemService.emit({
       tenantId, userId: dto.passengerId, action: SiemAction.PAYMENT_PROCESSED,
       metadata: { paymentId: saved.id, amount: dto.amount, method: dto.method },
     });
     const result = await this.findOne(saved.id);
-    await this.settle(result); // no-op se ainda não APROVADO (ex.: boleto pendente)
+    await this.settle(result);
     this.metricsService.recordPaymentOperation('create', 'sucesso');
     return result;
   }
 
-  // Payment Router: Tenant → Regras → Payment Router → Gateway. Resolve a
-  // cadeia de gateways configurados pro tenant+operação (ordenada por
-  // prioridade — RN de failover: se o primeiro falhar, tenta o próximo) e
-  // dispara a cobrança real no primeiro que responder. Sem nenhuma regra
-  // configurada ainda pro tenant (caso comum logo após esta migration), cai
-  // pra Asaas em dry-run — mesmo comportamento que o sistema sempre teve,
-  // só deixa de ser fixo assim que o tenant cadastrar um gateway de verdade.
-  private async processarCobranca(payment: Payment, method: PaymentMethod.PIX | PaymentMethod.BOLETO): Promise<Partial<Payment>> {
-    const metodoPagamento = method === PaymentMethod.PIX ? MetodoPagamento.PIX : MetodoPagamento.BOLETO;
-    const chain = await this.paymentRouterService.resolveChain(payment.tenantId, ContextoNegocio.CORRIDA, metodoPagamento);
-    const candidates: RoutingCandidate[] = chain.length > 0 ? chain : [{
-      adapter: this.asaasAdapter,
-      credentials: { ambiente: 'Sandbox' },
-      tenantPaymentProvider: null as any,
-    }];
-
-    const passageiro = await this.passageirosService.findOne(payment.passengerId).catch(() => null);
-    const dueDate = new Date();
-    if (method === PaymentMethod.BOLETO) dueDate.setDate(dueDate.getDate() + 3);
+  // Payment Router: Tenant → Regra (contexto + método) → cadeia de gateways.
+  // MEN-02 — sem regra, erro explícito (antes caía num Asaas Sandbox fixo).
+  // P0-07 — validade do Pix decidida pelo SERVIDOR (`pix_expira_em`).
+  private async processarCobranca(
+    payment: Payment, method: PaymentMethod.PIX | PaymentMethod.BOLETO, contexto: ContextoNegocio,
+    extra?: { dueDate?: Date; description?: string; customer?: { name: string; document?: string; email?: string } },
+  ): Promise<Partial<Payment>> {
+    const metodo = method === PaymentMethod.PIX ? MetodoPagamento.PIX : MetodoPagamento.BOLETO;
+    const passageiro = !extra?.customer && payment.passengerId
+      ? await this.passageirosService.findOne(payment.passengerId).catch(() => null) : null;
+    const dueDate = extra?.dueDate ?? new Date();
     const params: CreateChargeParams = {
       externalReference: payment.id,
       value: Number(payment.amount),
       dueDate: dueDate.toISOString().split('T')[0],
-      description: `Corrida #${payment.rideId}`,
-      customerName: passageiro?.name ?? 'Passageiro TechDriver',
-      customerDocument: passageiro?.cpf ?? undefined,
-      customerEmail: passageiro?.email ?? undefined,
+      description: extra?.description ?? `Corrida #${payment.rideId}`,
+      customerName: extra?.customer?.name ?? passageiro?.name ?? 'Passageiro TechDriver',
+      customerDocument: extra?.customer?.document ?? passageiro?.cpf ?? undefined,
+      customerEmail: extra?.customer?.email ?? passageiro?.email ?? undefined,
+      idempotencyKey: PaymentsService.chaveIdempotencia(payment, method === PaymentMethod.PIX ? 'pix' : 'boleto'),
     };
-
-    let lastError: Error | null = null;
-    for (const candidate of candidates) {
-      try {
-        const result = method === PaymentMethod.PIX
-          ? await candidate.adapter.createPix(candidate.credentials, params)
-          : await candidate.adapter.createBoleto(candidate.credentials, params);
-        return {
-          externalId: result.externalId,
-          tenantPaymentProviderId: candidate.tenantPaymentProvider?.id ?? null,
-          pixPayload: result.pixPayload,
-          pixQrCode: result.pixQrCode,
-          boletoUrl: result.boletoUrl ?? null,
-          boletoLinhaDigitavel: result.boletoLinhaDigitavel ?? null,
-          boletoVencimento: method === PaymentMethod.BOLETO ? dueDate : null,
-          // PIX/Boleto nunca são "pagos" no instante em que a cobrança é
-          // gerada — só existe confirmação de verdade quando o webhook do
-          // gateway avisa (settleIfApproved). Achado real ao construir o
-          // fluxo de Confirmação e Pagamento: PIX ficava marcado APROVADO
-          // aqui mesmo sem o passageiro ter pago nada ainda.
-          status: PaymentStatus.PENDENTE,
-        };
-      } catch (err) {
-        lastError = err as Error;
-        this.logger.warn(`Gateway ${candidate.adapter.code} falhou pra ${ContextoNegocio.CORRIDA}/${metodoPagamento} (tenant ${payment.tenantId}): ${lastError.message}`);
-      }
-    }
-    this.metricsService.recordPaymentOperation('create', 'falha');
-    throw lastError ?? new BadRequestException('Nenhum gateway de pagamento disponível para esta operação');
+    const { result, candidato, expiraEmMinutos } = await this.cobranca.gerarCobranca(payment.tenantId, contexto, metodo, params);
+    return {
+      externalId: result.externalId,
+      tenantPaymentProviderId: candidato.tenantPaymentProvider.id,
+      pixPayload: result.pixPayload,
+      pixQrCode: result.pixQrCode,
+      pixExpiraEm: expiraEmMinutos ? new Date(Date.now() + expiraEmMinutos * 60_000) : null,
+      boletoUrl: result.boletoUrl ?? null,
+      boletoLinhaDigitavel: result.boletoLinhaDigitavel ?? null,
+      boletoVencimento: method === PaymentMethod.BOLETO ? dueDate : null,
+      // Pix/boleto só ficam pagos quando o gateway confirma (webhook assinado
+      // ou consulta — CAP-12), nunca no instante em que a cobrança nasce.
+      status: PaymentStatus.PENDENTE,
+      ultimoErro: null,
+    };
   }
 
-  // Cobrança real de cartão usando o token salvo no onboarding/Formas de
-  // Pagamento (PassengerCardToken.gatewayToken) — decisão explícita do
-  // usuário: cobra o valor na hora (a Asaas, único gateway com token de
-  // cartão funcionando hoje, não expõe hold/captura separados na API usada
-  // aqui), com estorno automático se a corrida não vingar (ver
-  // CorridasService.reverterPagamento). Roteamento normal (Tenant → Regra →
-  // cadeia de gateways); só completa de fato se o candidato resolvido for a
-  // Asaas — os outros 5 adapters não têm cobrança de cartão com token
-  // implementada (mesma limitação honesta do tokenizeCard).
-  private async processarCobrancaCartao(payment: Payment, method: PaymentMethod.CARTAO_CREDITO | PaymentMethod.CARTAO_DEBITO): Promise<Partial<Payment>> {
-    const cartao = await this.cardTokenRepo.findOne({ where: { passengerId: payment.passengerId, isPrincipal: true } });
+  // ─── Cartão da corrida (D2 — pré-autorização pelo roteador) ─────────────
+  // P0-04 / RN-047 / CAP-04 — o cartão escolhido (F3-02; senão o principal) é
+  // pré-autorizado pelo valor estimado (`capture_method=manual` no Stripe) e
+  // capturado no fechamento. Recusa → RECUSADO (a corrida fica aguardando
+  // nova tentativa/troca de método; F3-13); incerto → PROCESSANDO com
+  // conciliação por consulta (nunca failover, nunca cobrança dupla).
+  private async autorizarCartao(payment: Payment, method: PaymentMethod.CARTAO_CREDITO | PaymentMethod.CARTAO_DEBITO): Promise<ResultadoCobrancaCorrida> {
+    const cartao = payment.cartaoId
+      ? await this.cardTokenRepo.findOne({ where: { id: payment.cartaoId, passengerId: payment.passengerId } })
+      : await this.cardTokenRepo.findOne({ where: { passengerId: payment.passengerId, isPrincipal: true } });
     if (!cartao) {
+      await this.repo.update(payment.id, { status: PaymentStatus.RECUSADO, ultimoErro: 'Nenhum cartão cadastrado' });
       throw new BadRequestException('Nenhum cartão cadastrado. Cadastre um cartão em Formas de Pagamento antes de pagar com cartão.');
     }
-
-    const metodoPagamento = method === PaymentMethod.CARTAO_CREDITO ? MetodoPagamento.CARTAO_CREDITO : MetodoPagamento.CARTAO_DEBITO;
-    const chain = await this.paymentRouterService.resolveChain(payment.tenantId, ContextoNegocio.CORRIDA, metodoPagamento);
-    const candidates: RoutingCandidate[] = chain.length > 0 ? chain : [{
-      adapter: this.asaasAdapter,
-      credentials: { ambiente: 'Sandbox' },
-      tenantPaymentProvider: null as any,
-    }];
-    const billingType = method === PaymentMethod.CARTAO_CREDITO ? 'CREDIT_CARD' : 'DEBIT_CARD';
-
-    let lastError: Error | null = null;
-    for (const candidate of candidates) {
-      if (!(candidate.adapter instanceof AsaasAdapter)) {
-        this.logger.warn(`Cobrança de cartão com token só suportada na Asaas hoje — gateway ${candidate.adapter.code} pulado (corrida ${payment.rideId})`);
-        continue;
+    const metodo = method === PaymentMethod.CARTAO_CREDITO ? MetodoPagamento.CARTAO_CREDITO : MetodoPagamento.CARTAO_DEBITO;
+    try {
+      const { autorizacao, candidato } = await this.cobranca.autorizarCartao(payment.tenantId, metodo, cartao, {
+        value: Number(payment.amount),
+        externalReference: payment.id,
+        description: `Corrida #${payment.rideId}`,
+        idempotencyKey: PaymentsService.chaveIdempotencia(payment, 'autorizar'),
+      });
+      const base: Partial<Payment> = {
+        externalId: autorizacao.externalId,
+        tenantPaymentProviderId: candidato.tenantPaymentProvider.id,
+        cartaoId: cartao.id,
+        ultimoErro: null,
+      };
+      if (autorizacao.situacao === 'PENDENTE') {
+        await this.repo.update(payment.id, { ...base, status: PaymentStatus.PROCESSANDO, conciliarApos: new Date(Date.now() + CONCILIAR_APOS_MS) });
+        return { payment: await this.findOne(payment.id), situacao: 'PENDENTE' };
       }
-      try {
-        const result = await candidate.adapter.chargeWithToken(
-          candidate.credentials, cartao.gatewayCustomerId, cartao.gatewayToken,
-          { externalReference: payment.id, value: Number(payment.amount), description: `Corrida #${payment.rideId}` },
-          billingType,
-        );
-        // Sem secretKey configurada, o adapter roda em dry-run (mesmo padrão
-        // já usado em toda a Payment Routing Engine) — trata como aprovado
-        // pra permitir exercitar o fluxo completo sem gateway real
-        // configurado, sempre logado como [DRY-RUN] pelo adapter.
-        const dryRun = !candidate.credentials.secretKey?.trim();
-        const aprovado = dryRun || ['CONFIRMED', 'RECEIVED', 'PAYMENT_APPROVED'].includes(result.status);
-        return {
-          externalId: result.externalId,
-          tenantPaymentProviderId: candidate.tenantPaymentProvider?.id ?? null,
-          status: aprovado ? PaymentStatus.APROVADO : PaymentStatus.RECUSADO,
-        };
-      } catch (err) {
-        lastError = err as Error;
-        this.logger.warn(`Gateway ${candidate.adapter.code} falhou pra cobrança de cartão (corrida ${payment.rideId}): ${lastError.message}`);
+      const capturado = autorizacao.situacao === 'APROVADO';
+      await this.repo.update(payment.id, {
+        ...base,
+        status: capturado ? PaymentStatus.APROVADO : PaymentStatus.AUTORIZADO,
+        valorAutorizado: autorizacao.valorAutorizado,
+        valorCapturado: capturado ? autorizacao.valorAutorizado : null,
+      });
+      return { payment: await this.findOne(payment.id), situacao: 'GARANTIDO' };
+    } catch (err) {
+      if (err instanceof PagamentoRecusadoError) {
+        await this.repo.update(payment.id, { status: PaymentStatus.RECUSADO, cartaoId: cartao.id, ultimoErro: err.message.slice(0, 500) });
+        this.metricsService.recordPaymentOperation('create', 'falha');
+        return { payment: await this.findOne(payment.id), situacao: 'RECUSADO', motivo: err.message };
       }
+      if (err instanceof GatewayConfiguracaoError) {
+        await this.repo.update(payment.id, { status: PaymentStatus.CANCELADO, ultimoErro: err.message.slice(0, 500) });
+        this.metricsService.recordPaymentOperation('create', 'falha');
+        throw erroDeGatewayParaHttp(err);
+      }
+      // Incerto (timeout/5xx/rede) ou erro não tipado: pode ter autorizado —
+      // conciliação por consulta ao gateway, nunca nova tentativa às cegas.
+      this.logger.warn(`Autorização de cartão incerta (pagamento ${payment.id}): ${(err as Error).message}`);
+      await this.repo.update(payment.id, {
+        status: PaymentStatus.PROCESSANDO, cartaoId: cartao.id,
+        conciliarApos: new Date(Date.now() + CONCILIAR_APOS_MS), ultimoErro: String((err as Error).message).slice(0, 500),
+      });
+      return { payment: await this.findOne(payment.id), situacao: 'PENDENTE' };
     }
-    if (lastError) throw lastError;
-    return { status: PaymentStatus.RECUSADO };
   }
 
-  // Tela de Confirmação e Pagamento (app passageiro) — busca o Payment gerado
-  // por CorridasService.create() pra exibir QR/payload de Pix ou o status
-  // real de uma cobrança de cartão, sem duplicar a criação.
+  /** Cobrança do cartão na criação da corrida (CorridasService.create). */
+  async cobrarCartaoCorrida(args: {
+    rideId: string; tenantId: string; passengerId: string; amount: number;
+    method: PaymentMethod.CARTAO_CREDITO | PaymentMethod.CARTAO_DEBITO; cartaoId?: string | null;
+  }): Promise<ResultadoCobrancaCorrida> {
+    if (args.cartaoId) {
+      const dono = await this.cardTokenRepo.findOne({ where: { id: args.cartaoId, passengerId: args.passengerId } });
+      if (!dono) throw new BadRequestException('Cartão escolhido não encontrado nas suas formas de pagamento.');
+    }
+    const { comissaoPlataforma: platformFee, valorMotorista: driverAmount } =
+      await this.billingPlansService.calculateCommission(args.tenantId, args.amount);
+    const payment = await this.repo.save(this.repo.create({
+      rideId: args.rideId, tenantId: args.tenantId, passengerId: args.passengerId, amount: args.amount,
+      method: args.method, platformFee, driverAmount, cartaoId: args.cartaoId ?? null, status: PaymentStatus.PROCESSANDO,
+    }));
+    return this.autorizarCartao(payment, args.method);
+  }
+
+  /**
+   * F3-13 — nova tentativa NA MESMA corrida depois de uma recusa: outro
+   * cartão (ou o mesmo) gera nova tentativa (nova Idempotency-Key), ou troca
+   * para Pix (pós-pago, D3 — nada é cobrado agora).
+   */
+  async novaTentativaCorrida(rideId: string, passengerId: string, opcao: { metodo: PaymentMethod; cartaoId?: string | null }): Promise<ResultadoCobrancaCorrida> {
+    const payment = await this.repo.findOne({ where: { rideId } });
+    if (!payment || payment.passengerId !== passengerId) throw new NotFoundException('Pagamento da corrida não encontrado');
+    if (![PaymentStatus.RECUSADO, PaymentStatus.CANCELADO].includes(payment.status)) {
+      throw new BadRequestException('Só é possível tentar de novo depois de uma recusa.');
+    }
+    const claim = await this.repo.update(
+      { id: payment.id, status: payment.status } as any,
+      { status: PaymentStatus.PROCESSANDO, tentativas: (payment.tentativas ?? 0) + 1, method: opcao.metodo, cartaoId: opcao.cartaoId ?? null },
+    );
+    if (!claim.affected) throw new BadRequestException('Outra tentativa de pagamento já está em andamento.');
+    const atual = await this.findOne(payment.id);
+    if (opcao.metodo === PaymentMethod.PIX) {
+      // D3 — Pix da corrida é pós-pago: a cobrança nasce no fechamento.
+      await this.repo.update(payment.id, { status: PaymentStatus.PENDENTE, externalId: null as any, tenantPaymentProviderId: null, ultimoErro: null });
+      return { payment: await this.findOne(payment.id), situacao: 'GARANTIDO' };
+    }
+    if (opcao.metodo !== PaymentMethod.CARTAO_CREDITO && opcao.metodo !== PaymentMethod.CARTAO_DEBITO) {
+      throw new BadRequestException('Nova tentativa aceita só cartão ou Pix.');
+    }
+    if (opcao.cartaoId) {
+      const dono = await this.cardTokenRepo.findOne({ where: { id: opcao.cartaoId, passengerId } });
+      if (!dono) throw new BadRequestException('Cartão escolhido não encontrado nas suas formas de pagamento.');
+    }
+    return this.autorizarCartao(atual, opcao.metodo);
+  }
+
+  /** Pagamento da corrida como o app o vê (TELA-18/19/20, F3-16). */
   async findByRideId(rideId: string): Promise<Payment | null> {
     return this.repo.findOne({ where: { rideId } });
   }
 
-  // Reconciliação payment ↔ corrida no fechamento (Sprint de Hardening do
-  // Dashboard — Etapa 3). Ao finalizar(), a corrida tem o valor REAL
-  // (tarifa dinâmica + pedágio + espera); o payment de cartão/PIX nasceu com o
-  // ESTIMADO e dinheiro/carteira nunca geraram payment nenhum. Aqui garantimos
-  // uma linha em `payments` por corrida finalizada, com o valor final e status
-  // APROVADO, PRA TODO MÉTODO — assim o registro de pagamento bate exatamente
-  // com corridas.valor_total / Settlement / Royalties / Dashboard.
-  //
-  // Não mexe em pagamentos ESTORNADO/CANCELADO (estados terminais de reversão —
-  // uma corrida finalizada com pagamento revertido é anomalia pra investigar,
-  // não pra sobrescrever). É idempotente: reprocessar a mesma corrida converge
-  // pro mesmo estado.
+  // ─── Fechamento da corrida ──────────────────────────────────────────────
+  // Garante uma linha em `payments` por corrida finalizada, com o valor final:
+  // dinheiro/carteira são confirmados pelo próprio fechamento; cartão é
+  // CAPTURADO (CAP-04) e Pix pós-pago é GERADO agora pelo valor final
+  // validado no servidor (P0-07 / D3). Idempotente. Estado terminal de
+  // reversão não é sobrescrito. A política para valor final > autorizado
+  // (complemento/estorno parcial) é da Etapa 6 (P0-11): aqui a captura fica
+  // limitada ao autorizado e a diferença é registrada em `ultimo_erro`.
   private static readonly METODO_MAP: Record<string, PaymentMethod> = {
     PIX: PaymentMethod.PIX,
     CARTAO_CREDITO: PaymentMethod.CARTAO_CREDITO,
@@ -329,36 +384,96 @@ export class PaymentsService {
   async reconcileForFinalizedRide(args: {
     rideId: string; tenantId: string; passengerId: string; driverId?: string | null;
     metodo?: string | null; valorTotal: number; valorMotorista: number; comissaoPlataforma: number;
-  }): Promise<void> {
+  }): Promise<Payment | null> {
     const method = PaymentsService.METODO_MAP[args.metodo ?? ''] ?? PaymentMethod.DINHEIRO;
     const amount = Number(args.valorTotal.toFixed(2));
     const driverAmount = Number(args.valorMotorista.toFixed(2));
     const platformFee = Number(args.comissaoPlataforma.toFixed(2));
-
-    // Pagamentos/carteiras — só o GATEWAY confirma Pix/boleto/cartão (webhook ou
-    // resposta síncrona da cobrança). Antes este fechamento marcava APROVADO
-    // para TODO método, inclusive um Pix ainda aguardando pagamento — o
-    // registro aparecia como "pago" sem confirmação nenhuma do gateway.
-    // Dinheiro/Carteira não passam por gateway: o fechamento da corrida é a
-    // própria confirmação (dinheiro entregue ao motorista / saldo debitado).
     const confirmadoNoFechamento = method === PaymentMethod.DINHEIRO || method === PaymentMethod.CARTEIRA;
 
-    const existing = await this.repo.findOne({ where: { rideId: args.rideId } });
-    if (existing) {
-      if (existing.status === PaymentStatus.ESTORNADO || existing.status === PaymentStatus.CANCELADO) return;
-      await this.repo.update(existing.id, {
+    let payment = await this.repo.findOne({ where: { rideId: args.rideId } });
+    if (payment) {
+      if ([PaymentStatus.ESTORNADO, PaymentStatus.CANCELADO, PaymentStatus.ESTORNO_PENDENTE].includes(payment.status)) return payment;
+      await this.repo.update(payment.id, {
         amount, driverAmount, platformFee,
-        driverId: existing.driverId ?? args.driverId ?? null,
+        driverId: payment.driverId ?? args.driverId ?? null,
         ...(confirmadoNoFechamento ? { status: PaymentStatus.APROVADO } : {}),
       });
-      return;
+    } else {
+      payment = await this.repo.save(this.repo.create({
+        rideId: args.rideId, tenantId: args.tenantId, passengerId: args.passengerId,
+        driverId: args.driverId ?? null, amount, driverAmount, platformFee, method,
+        status: confirmadoNoFechamento ? PaymentStatus.APROVADO : PaymentStatus.PENDENTE,
+      }));
     }
-    await this.repo.save(this.repo.create({
-      rideId: args.rideId, tenantId: args.tenantId, passengerId: args.passengerId,
-      driverId: args.driverId ?? null,
-      amount, driverAmount, platformFee, method,
-      status: confirmadoNoFechamento ? PaymentStatus.APROVADO : PaymentStatus.PENDENTE,
-    }));
+    payment = await this.findOne(payment.id);
+
+    if (payment.status === PaymentStatus.AUTORIZADO) await this.capturar(payment, amount);
+    if (method === PaymentMethod.PIX && payment.status === PaymentStatus.PENDENTE && !payment.externalId) {
+      await this.gerarPixPosPago(payment).catch((err) => {
+        this.logger.error(`Pix pós-pago da corrida ${args.rideId} não foi gerado: ${(err as Error).message}`);
+      });
+    }
+    return this.findOne(payment.id);
+  }
+
+  /** P0-07 — Pix do valor final (ou reemissão, CAP-11), pelo roteador CORRIDA/PIX. */
+  async gerarPixPosPago(payment: Payment): Promise<Payment> {
+    const anteriores = payment.externalId ? [...(payment.externalIdsAnteriores ?? []), payment.externalId] : (payment.externalIdsAnteriores ?? []);
+    try {
+      const dados = await this.processarCobranca(payment, PaymentMethod.PIX, ContextoNegocio.CORRIDA);
+      await this.repo.update(payment.id, { ...dados, externalIdsAnteriores: anteriores });
+    } catch (err) {
+      await this.repo.update(payment.id, { ultimoErro: String((err as Error).message).slice(0, 500) });
+      throw err;
+    }
+    return this.findOne(payment.id);
+  }
+
+  /** CAP-11 — reemite o Pix vencido (nova cobrança, nova chave de idempotência). */
+  async reemitirPixCorrida(rideId: string, passengerId: string): Promise<Payment> {
+    const payment = await this.repo.findOne({ where: { rideId } });
+    if (!payment || payment.passengerId !== passengerId || payment.method !== PaymentMethod.PIX) throw new NotFoundException('Pix da corrida não encontrado');
+    if (payment.status !== PaymentStatus.EXPIRADO) throw new BadRequestException('Só um Pix vencido pode ser gerado de novo.');
+    const claim = await this.repo.update({ id: payment.id, status: PaymentStatus.EXPIRADO } as any, { status: PaymentStatus.PENDENTE, tentativas: (payment.tentativas ?? 0) + 1 });
+    if (!claim.affected) throw new BadRequestException('O Pix já está sendo gerado.');
+    try {
+      return await this.gerarPixPosPago(await this.findOne(payment.id));
+    } catch (err) {
+      await this.repo.update(payment.id, { status: PaymentStatus.EXPIRADO });
+      throw erroDeGatewayParaHttp(err);
+    }
+  }
+
+  /** CAP-11 — Pix pós-pago em aberto (não pago) que bloqueia nova solicitação. */
+  async pixPendenteDoPassageiro(passengerId: string): Promise<Payment | null> {
+    return this.repo.findOne({
+      where: { passengerId, method: PaymentMethod.PIX, referenciaTipo: ReferenciaPagamento.CORRIDA, status: In([PaymentStatus.PENDENTE, PaymentStatus.EXPIRADO]), externalId: Not(IsNull()) },
+      order: { createdAt: 'ASC' },
+    });
+  }
+
+  // CAP-04 — captura no fechamento (valor ≤ autorizado). Incerto → fica em
+  // `captura_pendente_valor` e o worker repete com a MESMA chave.
+  private async capturar(payment: Payment, valorFinal: number): Promise<void> {
+    const autorizado = Number(payment.valorAutorizado ?? payment.amount);
+    const valor = Math.min(valorFinal, autorizado);
+    const diferenca = Number((valorFinal - autorizado).toFixed(2));
+    try {
+      const { adapter, credentials } = await this.cobranca.gatewayDoPagamento(payment.tenantPaymentProviderId);
+      if (!adapter.capturar) throw new GatewayConfiguracaoError(`Gateway ${adapter.code} sem captura.`);
+      const r = await adapter.capturar(credentials, payment.externalId, valor, PaymentsService.chaveIdempotencia(payment, 'capturar'));
+      await this.repo.update(payment.id, {
+        status: PaymentStatus.APROVADO, valorCapturado: r.valorCapturado || valor, capturaPendenteValor: null,
+        ultimoErro: diferenca > 0 ? `Valor final excede o autorizado em R$ ${diferenca.toFixed(2)} — complemento pela política P0-11 (Etapa 6).` : null,
+      });
+    } catch (err) {
+      this.logger.warn(`Captura do pagamento ${payment.id} não concluída: ${(err as Error).message}`);
+      await this.repo.update(payment.id, {
+        capturaPendenteValor: valor, conciliarApos: new Date(Date.now() + CONCILIAR_APOS_MS),
+        ultimoErro: String((err as Error).message).slice(0, 500),
+      });
+    }
   }
 
   async findOne(id: string): Promise<Payment> {
@@ -376,78 +491,86 @@ export class PaymentsService {
     return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
-  // Resolve o adapter+credenciais que processaram um pagamento específico —
-  // usado por refund/getGatewayStatus. Sem tenant_payment_provider_id
-  // (pagamento antigo, de antes desta arquitetura, ou caiu no fallback
-  // dry-run) usa Asaas em Sandbox, mesmo comportamento de sempre.
-  private async resolverGatewayDoPagamento(payment: Payment): Promise<RoutingCandidate> {
-    if (!payment.tenantPaymentProviderId) {
-      return { adapter: this.asaasAdapter, credentials: { ambiente: 'Sandbox' }, tenantPaymentProvider: null as any };
-    }
-    const provider = await this.paymentRouterService.findProviderById(payment.tenantPaymentProviderId);
-    if (!provider) return { adapter: this.asaasAdapter, credentials: { ambiente: 'Sandbox' }, tenantPaymentProvider: null as any };
-    const adapter = this.providerRegistry.get(provider.fornecedor) ?? this.asaasAdapter;
-    return {
-      adapter,
-      credentials: { ambiente: provider.ambiente, publicKey: provider.publicKey, secretKey: provider.secretKey, accessToken: provider.accessToken, webhookSecret: provider.webhookSecret, certificado: provider.certificado, chavePix: provider.chavePix },
-      tenantPaymentProvider: provider,
-    };
-  }
-
-  // Reversão automática por cancelamento de corrida (chamada por
-  // CorridasService.cancelar(), nunca por um endpoint direto — diferente de
-  // refund(), que é ação administrativa com step-up de MFA, isto é um
-  // efeito colateral do sistema, sem operador humano confirmando). Se a
-  // cobrança já tinha sido aprovada (cartão), estorna de verdade no gateway;
-  // se ainda estava pendente (Pix aguardando pagamento), cancela a cobrança.
-  // No-op silencioso se a corrida nunca teve Payment (Dinheiro/Carteira usam
-  // outro mecanismo — ver CorridasService.reverterPagamento).
-  async reverterPorCancelamentoCorrida(rideId: string): Promise<void> {
+  // ─── Reversão por cancelamento (P0-05 / RN-052) ─────────────────────────
+  // Efeito do sistema (sem operador): pré-autorização é LIBERADA; cobrança
+  // capturada é ESTORNADA; Pix ainda não gerado (pós-pago) só é cancelado.
+  // Se o gateway falhar, o pagamento vai para ESTORNO_PENDENTE com retry —
+  // nunca ESTORNADO sem o dinheiro ter voltado. Devolve o status final para
+  // a corrida sincronizar `pagamento_status` e avisar o passageiro.
+  async reverterPorCancelamentoCorrida(rideId: string): Promise<PaymentStatus | null> {
     const payment = await this.repo.findOne({ where: { rideId } });
-    if (!payment) return;
+    if (!payment) return null;
+    let final: PaymentStatus = payment.status;
 
-    if (payment.status === PaymentStatus.APROVADO) {
+    if ([PaymentStatus.APROVADO, PaymentStatus.AUTORIZADO].includes(payment.status)) {
+      const liberar = payment.status === PaymentStatus.AUTORIZADO;
+      const claim = await this.repo.update(
+        { id: payment.id, status: payment.status } as any,
+        { status: PaymentStatus.ESTORNO_PENDENTE, refundReason: 'Corrida cancelada', estornoValorPendente: liberar ? null : Number(payment.amount) },
+      );
+      if (!claim.affected) return (await this.findOne(payment.id)).status;
+      final = await this.executarEstorno(await this.findOne(payment.id));
+    } else if ([PaymentStatus.PENDENTE, PaymentStatus.PROCESSANDO].includes(payment.status)) {
       if (payment.externalId) {
-        const { adapter, credentials } = await this.resolverGatewayDoPagamento(payment);
         try {
-          await adapter.refund(credentials, payment.externalId);
-        } catch (err) {
-          this.logger.warn(`Estorno automático falhou pro pagamento ${payment.id} (corrida ${rideId}): ${(err as Error).message}`);
-        }
-      }
-      await this.repo.update(payment.id, { status: PaymentStatus.ESTORNADO, refundReason: 'Corrida cancelada' });
-    } else if (payment.status === PaymentStatus.PENDENTE || payment.status === PaymentStatus.PROCESSANDO) {
-      if (payment.externalId) {
-        const { adapter, credentials } = await this.resolverGatewayDoPagamento(payment);
-        try {
+          const { adapter, credentials } = await this.cobranca.gatewayDoPagamento(payment.tenantPaymentProviderId);
           await adapter.cancel(credentials, payment.externalId);
         } catch (err) {
           this.logger.warn(`Cancelamento de cobrança pendente falhou pro pagamento ${payment.id} (corrida ${rideId}): ${(err as Error).message}`);
         }
       }
-      await this.repo.update(payment.id, { status: PaymentStatus.CANCELADO });
+      await this.repo.update(payment.id, { status: PaymentStatus.CANCELADO, pixExpiraEm: null });
+      final = PaymentStatus.CANCELADO;
     }
 
     void this.auditLogsService.log({
       tenantId: payment.tenantId, userId: payment.passengerId, action: 'PAYMENT_CANCELED_BY_RIDE_CANCELLATION',
-      resource: 'payments', resourceId: payment.id,
+      resource: 'payments', resourceId: payment.id, metadata: { status: final },
     });
+    return final;
   }
 
-  // P7 (hardening): estorno é operação financeira crítica (doc/SECURITY.md
-  // §19) — exige step-up de MFA além do RBAC comum já aplicado pelo guard.
-  //
-  // Certificação de produção (Financeiro — fechamento Go-Live): refund()
-  // fazia findOne() → checagem de status em memória → chamada ao gateway →
-  // update() em passos separados — o mesmo TOCTOU que WithdrawalsService já
-  // corrige com claimTransicao(), nunca replicado aqui. Duplo clique ou um
-  // retry de rede na mesma requisição de estorno passavam os DOIS pela
-  // checagem de status (ambos liam APROVADO antes de qualquer um escrever) e
-  // chamavam adapter.refund() no gateway externo DUAS VEZES — dinheiro real
-  // saindo da conta da plataforma duas vezes, mesmo a reversão da liquidação
-  // interna (reverseSettlement) já sendo idempotente por referenceId. UPDATE
-  // condicional reivindica a transição atomicamente ANTES de tocar no
-  // gateway — só a requisição que ganha a corrida chega a chamar o adapter.
+  /**
+   * Executa o estorno/liberação de um pagamento já em ESTORNO_PENDENTE.
+   * Sucesso → ESTORNADO (ou CANCELADO, se era só pré-autorização); falha →
+   * continua ESTORNO_PENDENTE com a próxima tentativa agendada.
+   */
+  private async executarEstorno(payment: Payment): Promise<PaymentStatus> {
+    const tentativa = (payment.estornoTentativas ?? 0) + 1;
+    try {
+      if (payment.externalId) {
+        const { adapter, credentials } = await this.cobranca.gatewayDoPagamento(payment.tenantPaymentProviderId);
+        const chave = `${payment.id}:estorno:${payment.tentativas ?? 0}`;
+        if (payment.estornoValorPendente == null && adapter.cancelarAutorizacao) {
+          await adapter.cancelarAutorizacao(credentials, payment.externalId, chave);
+        } else {
+          const valor = payment.estornoValorPendente != null ? Number(payment.estornoValorPendente) : undefined;
+          const total = valor == null || valor >= Number(payment.valorCapturado ?? payment.amount);
+          await adapter.refund(credentials, payment.externalId, { ...(total ? {} : { valor }), idempotencyKey: chave });
+        }
+      }
+      const final = payment.estornoValorPendente == null ? PaymentStatus.CANCELADO : PaymentStatus.ESTORNADO;
+      await this.repo.update(payment.id, {
+        status: final, estornoTentativas: tentativa, estornoProximaTentativaEm: null, ultimoErro: null,
+        valorEstornado: final === PaymentStatus.ESTORNADO ? Number(payment.estornoValorPendente ?? payment.amount) : 0,
+      });
+      if (final === PaymentStatus.ESTORNADO) await this.reverterLiquidacaoDoPagamento(payment, payment.refundReason ?? 'Estorno');
+      return final;
+    } catch (err) {
+      const recuoMin = Math.min(60, 2 ** (tentativa - 1));
+      const desistiu = tentativa >= ESTORNO_MAX_TENTATIVAS;
+      await this.repo.update(payment.id, {
+        estornoTentativas: tentativa,
+        estornoProximaTentativaEm: desistiu ? null : new Date(Date.now() + recuoMin * 60_000),
+        ultimoErro: String((err as Error).message).slice(0, 500),
+      });
+      this.logger.warn(`Estorno do pagamento ${payment.id} falhou (tentativa ${tentativa}${desistiu ? ', limite atingido — ação manual' : ''}): ${(err as Error).message}`);
+      return PaymentStatus.ESTORNO_PENDENTE;
+    }
+  }
+
+  // Estorno pelo admin (com step-up de MFA). Claim atômico antes do gateway
+  // (duplo clique nunca estorna duas vezes); falha no gateway desfaz o claim.
   async refund(id: string, reason: string, userId?: string, mfaCode?: string, ip?: string): Promise<Payment> {
     await assertMfaStepUp(this.mfaService, userId, mfaCode);
     const payment = await this.findOne(id);
@@ -461,33 +584,19 @@ export class PaymentsService {
     }
 
     if (payment.externalId) {
-      const { adapter, credentials } = await this.resolverGatewayDoPagamento(payment);
       try {
-        await adapter.refund(credentials, payment.externalId);
+        const { adapter, credentials } = await this.cobranca.gatewayDoPagamento(payment.tenantPaymentProviderId);
+        await adapter.refund(credentials, payment.externalId, { idempotencyKey: `${payment.id}:estorno-admin:${payment.tentativas ?? 0}` });
       } catch (err) {
-        // O estorno no gateway não aconteceu de fato — desfaz o claim pra
-        // permitir uma nova tentativa, em vez de deixar o pagamento preso em
-        // ESTORNADO sem o dinheiro ter realmente voltado.
         await this.repo.update(id, { status: PaymentStatus.APROVADO });
-        throw err;
+        throw erroDeGatewayParaHttp(err);
       }
     }
+    await this.repo.update(id, { valorEstornado: Number(payment.valorCapturado ?? payment.amount) });
 
     await this.reverterLiquidacaoDoPagamento(payment, reason);
 
-    // RN-BD-003: auditoria de estorno financeiro. P7 (hardening —
-    // certificação nacional): userId agora é quem de fato executou o estorno
-    // (o admin autenticado com MFA), não o passageiro — e passa a gravar o
-    // IP da requisição (coluna já existia em AuditLog, mas nenhuma das 4
-    // operações financeiras críticas com step-up de MFA a preenchia).
-    void this.auditLogsService.log({
-      tenantId: payment.tenantId,
-      userId,
-      action: 'PAYMENT_REFUNDED',
-      resource: 'payments',
-      resourceId: id,
-      ip,
-    });
+    void this.auditLogsService.log({ tenantId: payment.tenantId, userId, action: 'PAYMENT_REFUNDED', resource: 'payments', resourceId: id, ip });
     void this.siemService.emit({
       tenantId: payment.tenantId, userId: payment.passengerId, action: SiemAction.PAYMENT_REFUNDED,
       metadata: { paymentId: id, reason },
@@ -496,14 +605,10 @@ export class PaymentsService {
     return this.findOne(id);
   }
 
-  // TD-M01 (Remediação Go-Live): reversão financeira da liquidação de uma
-  // corrida estornada — reverte o repasse do motorista, a retenção da franquia
-  // e o cashback do passageiro. A liquidação usa `referenceId = corrida.id`
-  // (NÃO payment.id — são UUIDs distintos); antes, `refund()` procurava por
-  // payment.id, nunca achava o crédito e o estorno era um no-op silencioso.
-  // Idempotente (reverseSettlement é no-op se já houve ESTORNO). Compartilhado
-  // por refund() (admin, com MFA) e pelo webhook de chargeback/estorno.
+  // TD-M01: reversão da liquidação da corrida estornada (motorista, franquia,
+  // cashback) por `referenceId = corrida.id`. Idempotente. Só corrida.
   private async reverterLiquidacaoDoPagamento(payment: Payment, reason: string): Promise<void> {
+    if (payment.referenciaTipo && payment.referenciaTipo !== ReferenciaPagamento.CORRIDA) return;
     const refRide = payment.rideId ?? payment.id;
     await this.walletsService.reverseSettlement({
       ownerId: payment.tenantId, tenantId: payment.tenantId,
@@ -526,9 +631,6 @@ export class PaymentsService {
     }
   }
 
-  // Chamado pelo WebhooksService quando o gateway reporta REFUNDED/chargeback.
-  // Sem MFA (é sistema, não um admin) e sem chamar o gateway de novo (o estorno
-  // já aconteceu do lado do provedor). Idempotente.
   async reverterLiquidacaoPorWebhook(paymentId: string, reason: string): Promise<void> {
     const payment = await this.repo.findOne({ where: { id: paymentId } });
     if (!payment) return;
@@ -539,6 +641,178 @@ export class PaymentsService {
     });
   }
 
+  // ─── Status vindo do gateway (webhook assinado ou consulta) ─────────────
+  /**
+   * Aplica a situação informada pelo gateway com transição válida (gateway
+   * reentrega fora de ordem). Devolve o efeito para o domínio dono da
+   * referência, ou null se nada mudou.
+   */
+  async aplicarSituacaoGateway(
+    paymentId: string, situacao: SituacaoGateway, origem: string, extra?: { valorEstornado?: number },
+  ): Promise<EfeitoPagamento | null> {
+    const novo = STATUS_POR_SITUACAO[situacao];
+    if (!novo) return null;
+    const payment = await this.repo.findOne({ where: { id: paymentId } });
+    if (!payment || !transicaoGatewayValida(payment.status, novo)) {
+      if (payment && novo !== payment.status) {
+        this.logger.warn(`Status do gateway fora de ordem ignorado (${origem}): pagamento ${payment.id} em ${payment.status}, evento pedia ${novo}.`);
+      }
+      return null;
+    }
+    const claim = await this.repo.update({ id: payment.id, status: payment.status } as any, {
+      status: novo,
+      ...(novo === PaymentStatus.APROVADO ? { pixExpiraEm: null, conciliarApos: null, ...(payment.status === PaymentStatus.AUTORIZADO ? { valorCapturado: payment.valorAutorizado } : {}) } : {}),
+      ...(novo === PaymentStatus.AUTORIZADO ? { conciliarApos: null, valorAutorizado: payment.valorAutorizado ?? payment.amount } : {}),
+      ...(novo === PaymentStatus.RECUSADO || novo === PaymentStatus.CANCELADO ? { conciliarApos: null } : {}),
+      ...(extra?.valorEstornado != null ? { valorEstornado: extra.valorEstornado } : {}),
+    });
+    if (!claim.affected) return null;
+    this.logger.log(`Pagamento ${payment.id} → ${novo} (${origem})`);
+    if (novo === PaymentStatus.ESTORNADO) {
+      await this.reverterLiquidacaoPorWebhook(payment.id, `Estorno/chargeback (${origem})`)
+        .catch((err) => this.logger.error(`Falha ao reverter liquidação do pagamento ${payment.id}: ${(err as Error).message}`));
+    }
+    return {
+      paymentId: payment.id, referenciaTipo: payment.referenciaTipo ?? ReferenciaPagamento.CORRIDA, referenciaId: payment.referenciaId ?? null,
+      rideId: payment.rideId ?? null, tenantId: payment.tenantId, passengerId: payment.passengerId ?? null, driverId: payment.driverId ?? null,
+      status: novo, anterior: payment.status, valor: Number(payment.amount),
+    };
+  }
+
+  /**
+   * P0-07 — Pix pago em duplicidade (cobrança anterior de uma reemissão) ou
+   * depois de a corrida ser cancelada: o dinheiro entrou sem dívida
+   * correspondente → devolução automática pelo gateway que recebeu.
+   */
+  async devolverPagamentoIndevido(tenantPaymentProviderId: string | null, externalId: string, paymentId: string, motivo: string): Promise<void> {
+    try {
+      const { adapter, credentials } = await this.cobranca.gatewayDoPagamento(tenantPaymentProviderId);
+      await adapter.refund(credentials, externalId, { idempotencyKey: `${paymentId}:devolucao:${externalId}` });
+      void this.auditLogsService.log({ action: 'PAYMENT_DUPLICATE_REFUNDED', resource: 'payments', resourceId: paymentId, metadata: { externalId, motivo } });
+    } catch (err) {
+      this.logger.error(`Devolução automática de ${externalId} (pagamento ${paymentId}) falhou — ação manual: ${(err as Error).message}`);
+    }
+  }
+
+  // ─── Worker de pendências (expiração do Pix, retry de estorno, conciliação, captura) ──
+  async processarPendencias(lote = 20): Promise<EfeitoPagamento[]> {
+    const agora = new Date();
+    const efeitos: EfeitoPagamento[] = [];
+
+    // 1. Estorno pendente (P0-05) — retry com recuo.
+    const estornos = await this.repo.find({
+      where: { status: PaymentStatus.ESTORNO_PENDENTE, estornoProximaTentativaEm: LessThanOrEqual(agora) }, take: lote,
+    });
+    for (const p of estornos) {
+      const final = await this.executarEstorno(p);
+      if (final !== PaymentStatus.ESTORNO_PENDENTE) efeitos.push(this.efeito(p, final));
+    }
+
+    // 2. Conciliação de resultado incerto (RN-047) e captura pendente (CAP-04).
+    const conciliar = await this.repo.find({ where: { conciliarApos: LessThanOrEqual(agora) }, take: lote });
+    for (const p of conciliar) {
+      if (p.capturaPendenteValor != null && p.status === PaymentStatus.AUTORIZADO) {
+        await this.capturar(p, Number(p.capturaPendenteValor));
+        continue;
+      }
+      if (!p.externalId || p.status !== PaymentStatus.PROCESSANDO) {
+        await this.repo.update(p.id, { conciliarApos: null });
+        continue;
+      }
+      const ef = await this.conciliarPorConsulta(p, 'conciliação');
+      if (ef) efeitos.push(ef);
+      else await this.repo.update(p.id, { conciliarApos: new Date(Date.now() + 5 * CONCILIAR_APOS_MS) });
+    }
+
+    // 3. Pix vencido (P0-07 / CAP-14) — confere no gateway antes de expirar.
+    const vencidos = await this.repo.find({
+      where: { method: PaymentMethod.PIX, status: PaymentStatus.PENDENTE, pixExpiraEm: LessThanOrEqual(agora) }, take: lote,
+    });
+    for (const p of vencidos) {
+      const pago = await this.conciliarPorConsulta(p, 'consulta na expiração');
+      if (pago) { efeitos.push(pago); continue; }
+      if (p.externalId) {
+        try {
+          const { adapter, credentials } = await this.cobranca.gatewayDoPagamento(p.tenantPaymentProviderId);
+          await adapter.cancel(credentials, p.externalId);
+        } catch (err) {
+          this.logger.warn(`Cancelar Pix vencido ${p.id} no gateway falhou: ${(err as Error).message}`);
+        }
+      }
+      const claim = await this.repo.update({ id: p.id, status: PaymentStatus.PENDENTE } as any, { status: PaymentStatus.EXPIRADO, pixExpiraEm: null });
+      if (claim.affected) efeitos.push(this.efeito(p, PaymentStatus.EXPIRADO));
+    }
+    return efeitos;
+  }
+
+  /** CAP-12 — consulta ao gateway: a única confirmação válida além do webhook assinado. */
+  async conciliarPorConsulta(payment: Payment, origem: string): Promise<EfeitoPagamento | null> {
+    if (!payment.externalId) return null;
+    try {
+      const { adapter, credentials } = await this.cobranca.gatewayDoPagamento(payment.tenantPaymentProviderId);
+      const remoto = await adapter.getStatus(credentials, payment.externalId);
+      if (!remoto.situacao || remoto.situacao === 'PENDENTE') return null;
+      return this.aplicarSituacaoGateway(payment.id, remoto.situacao, `${adapter.code} — ${origem}`);
+    } catch (err) {
+      this.logger.warn(`Consulta ao gateway do pagamento ${payment.id} falhou: ${(err as Error).message}`);
+      return null;
+    }
+  }
+
+  private efeito(p: Payment, status: PaymentStatus): EfeitoPagamento {
+    return {
+      paymentId: p.id, referenciaTipo: p.referenciaTipo ?? ReferenciaPagamento.CORRIDA, referenciaId: p.referenciaId ?? null,
+      rideId: p.rideId ?? null, tenantId: p.tenantId, passengerId: p.passengerId ?? null, driverId: p.driverId ?? null,
+      status, anterior: p.status, valor: Number(p.amount),
+    };
+  }
+
+  // ─── Cobranças do motorista (MEN-03 / MEN-08 / DIA-01) ──────────────────
+  /**
+   * Gera (ou devolve, se já existir viva) a cobrança de uma parcela da
+   * mensalidade (BOLETO/PIX) ou da diária (PIX) pelo roteador, contexto
+   * MENSALIDADE. Valor e vencimento vêm do chamador (billing-plans, sempre do
+   * servidor). Idempotente pela referência (UNIQUE parcial na migration).
+   */
+  async cobrarMotorista(args: {
+    referenciaTipo: ReferenciaPagamento.MENSALIDADE | ReferenciaPagamento.DIARIA; referenciaId: string;
+    tenantId: string; driverId: string; valor: number; metodo: PaymentMethod.BOLETO | PaymentMethod.PIX;
+    vencimento: Date; descricao: string; cliente: { name: string; document?: string; email?: string };
+  }): Promise<Payment> {
+    let payment = await this.repo.findOne({ where: { referenciaTipo: args.referenciaTipo, referenciaId: args.referenciaId } });
+    if (payment && payment.externalId && [PaymentStatus.PENDENTE, PaymentStatus.APROVADO].includes(payment.status)) return payment;
+    if (!payment) {
+      try {
+        payment = await this.repo.save(this.repo.create({
+          rideId: null as any, passengerId: null as any, tenantId: args.tenantId, driverId: args.driverId,
+          referenciaTipo: args.referenciaTipo, referenciaId: args.referenciaId,
+          amount: args.valor, driverAmount: 0, platformFee: args.valor, method: args.metodo, status: PaymentStatus.PROCESSANDO,
+        }));
+      } catch (err: any) {
+        if (err.code === '23505') return (await this.repo.findOne({ where: { referenciaTipo: args.referenciaTipo, referenciaId: args.referenciaId } }))!;
+        throw err;
+      }
+    } else {
+      await this.repo.update(payment.id, { tentativas: (payment.tentativas ?? 0) + 1, amount: args.valor, method: args.metodo, status: PaymentStatus.PROCESSANDO });
+      payment = await this.findOne(payment.id);
+    }
+    try {
+      const dados = await this.processarCobranca(payment, args.metodo, ContextoNegocio.MENSALIDADE, {
+        dueDate: args.vencimento, description: args.descricao, customer: args.cliente,
+      });
+      await this.repo.update(payment.id, dados);
+    } catch (err) {
+      await this.repo.update(payment.id, { status: PaymentStatus.CANCELADO, ultimoErro: String((err as Error).message).slice(0, 500) });
+      throw erroDeGatewayParaHttp(err);
+    }
+    return this.findOne(payment.id);
+  }
+
+  async findPorReferencia(referenciaTipo: ReferenciaPagamento, referenciaIds: string[]): Promise<Payment[]> {
+    if (referenciaIds.length === 0) return [];
+    return this.repo.find({ where: { referenciaTipo, referenciaId: In(referenciaIds) } });
+  }
+
   async getStats(tenantId?: string) {
     const q = this.repo.createQueryBuilder('p').select('SUM(p.amount)', 'total').addSelect('COUNT(*)', 'count');
     if (tenantId) q.where('p.tenant_id = :tenantId', { tenantId });
@@ -546,42 +820,50 @@ export class PaymentsService {
     return q.getRawOne();
   }
 
-  // Módulo Pagamentos — Tela "Falhas e Pendências": reenvia ao gateway um
-  // pagamento que falhou/foi recusado/cancelado, repetindo o mesmo fluxo do
-  // create() sem recalcular a divisão de comissão (já definida na tentativa original).
+  // P0-03 — "Falhas e Pendências": reenvia ao gateway DE VERDADE (antes
+  // cartão/dinheiro viravam APROVADO sem chamar ninguém). Nova tentativa =
+  // nova chave de idempotência. Dinheiro/carteira não passam por gateway.
   async reprocess(id: string): Promise<Payment> {
     const payment = await this.findOne(id);
-    if (![PaymentStatus.RECUSADO, PaymentStatus.CANCELADO, PaymentStatus.PENDENTE].includes(payment.status)) {
-      throw new BadRequestException('Apenas pagamentos recusados, cancelados ou pendentes podem ser reprocessados');
+    if (![PaymentStatus.RECUSADO, PaymentStatus.CANCELADO, PaymentStatus.PENDENTE, PaymentStatus.EXPIRADO].includes(payment.status)) {
+      throw new BadRequestException('Apenas pagamentos recusados, cancelados, pendentes ou expirados podem ser reprocessados');
     }
-    await this.repo.update(id, { status: PaymentStatus.PROCESSANDO });
+    if (!METODO_GATEWAY[payment.method]) {
+      throw new BadRequestException('Dinheiro e carteira não passam por gateway — não há o que reprocessar.');
+    }
+    const claim = await this.repo.update({ id, status: payment.status } as any, { status: PaymentStatus.PROCESSANDO, tentativas: (payment.tentativas ?? 0) + 1 });
+    if (!claim.affected) throw new BadRequestException('Pagamento já está sendo reprocessado.');
+    const atual = await this.findOne(id);
 
-    if (payment.method === PaymentMethod.PIX || payment.method === PaymentMethod.BOLETO) {
-      await this.repo.update(id, await this.processarCobranca(payment, payment.method));
-    } else {
-      await this.repo.update(id, { status: PaymentStatus.APROVADO });
+    try {
+      if (atual.method === PaymentMethod.PIX || atual.method === PaymentMethod.BOLETO) {
+        const contexto = atual.referenciaTipo && atual.referenciaTipo !== ReferenciaPagamento.CORRIDA ? ContextoNegocio.MENSALIDADE : ContextoNegocio.CORRIDA;
+        await this.repo.update(id, await this.processarCobranca(atual, atual.method, contexto));
+      } else {
+        await this.autorizarCartao(atual, atual.method as PaymentMethod.CARTAO_CREDITO | PaymentMethod.CARTAO_DEBITO);
+      }
+    } catch (err) {
+      await this.repo.update(id, { status: payment.status, ultimoErro: String((err as Error).message).slice(0, 500) });
+      throw erroDeGatewayParaHttp(err);
     }
 
-    void this.auditLogsService.log({
-      tenantId: payment.tenantId,
-      userId: payment.passengerId,
-      action: 'PAYMENT_REPROCESSED',
-      resource: 'payments',
-      resourceId: id,
-    });
+    void this.auditLogsService.log({ tenantId: payment.tenantId, userId: payment.passengerId, action: 'PAYMENT_REPROCESSED', resource: 'payments', resourceId: id });
     const result = await this.findOne(id);
     await this.settle(result);
     return result;
   }
 
-  // Tela "Conciliação": compara o registro local com o status/valor reportado
-  // pelo gateway em tempo real (o gateway certo, resolvido por
-  // tenant_payment_provider_id — não sempre Asaas como antes).
+  // Tela "Conciliação": status/valor reportado pelo gateway que processou.
   async getGatewayStatus(id: string): Promise<{ gatewayStatus: string; gatewayValue: number } | null> {
     const payment = await this.findOne(id);
     if (!payment.externalId) return null;
-    const { adapter, credentials } = await this.resolverGatewayDoPagamento(payment);
-    const remote = await adapter.getStatus(credentials, payment.externalId);
-    return { gatewayStatus: remote.status, gatewayValue: remote.value };
+    try {
+      const { adapter, credentials } = await this.cobranca.gatewayDoPagamento(payment.tenantPaymentProviderId);
+      const remote = await adapter.getStatus(credentials, payment.externalId);
+      return { gatewayStatus: remote.status, gatewayValue: remote.value };
+    } catch (err) {
+      if (err instanceof PagamentoIncertoError || err instanceof GatewayConfiguracaoError) throw erroDeGatewayParaHttp(err);
+      throw err;
+    }
   }
 }
