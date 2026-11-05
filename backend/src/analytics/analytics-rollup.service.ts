@@ -101,7 +101,7 @@ export class AnalyticsRollupService {
              COUNT(*)::int total,
              COUNT(*) FILTER (WHERE status='FINALIZADA')::int fin,
              COUNT(*) FILTER (WHERE status='CANCELADA')::int can,
-             COUNT(*) FILTER (WHERE status NOT IN ('SOLICITADA','BUSCANDO_MOTORISTA'))::int aceitas,
+             COUNT(*) FILTER (WHERE status NOT IN ('SOLICITADA','AGUARDANDO_PAGAMENTO','BUSCANDO_MOTORISTA'))::int aceitas,
              COUNT(*) FILTER (WHERE motorista_id IS NOT NULL)::int com_mot,
              COALESCE(SUM(EXTRACT(EPOCH FROM (aceito_at - created_at))/60)
                FILTER (WHERE aceito_at IS NOT NULL AND EXTRACT(EPOCH FROM (aceito_at - created_at))/60 BETWEEN 0 AND 60),0) espera_soma,

@@ -81,13 +81,20 @@ export interface ConfigWhatsApp {
   webhook: string;
   numero: string;
   instanceName: string;
+  // RN-038 / B-03 — só Meta Cloud API: o OTP do cadastro sai por template de
+  // autenticação aprovado no WhatsApp Manager (texto livre é recusado).
+  metaPhoneNumberId: string;
+  otpTemplate: string;
+  otpTemplateIdioma: string;
+  otpTemplateBotao: boolean;
   status: StatusWhatsApp;
   ultimaConexao: string | null;
 }
 
 const DEFAULT_WHATSAPP: ConfigWhatsApp = {
   tipo: "API Key", fornecedor: "", urlBase: "", apiKey: "", webhook: "", numero: "",
-  instanceName: "", status: "DESCONECTADO", ultimaConexao: null,
+  instanceName: "", metaPhoneNumberId: "", otpTemplate: "", otpTemplateIdioma: "pt_BR", otpTemplateBotao: true,
+  status: "DESCONECTADO", ultimaConexao: null,
 };
 
 export const whatsappService = {
@@ -101,6 +108,10 @@ export const whatsappService = {
       webhook: s.WHATSAPP_WEBHOOK || "",
       numero: s.WHATSAPP_NUMBER || "",
       instanceName: s.WHATSAPP_INSTANCE_NAME || "",
+      metaPhoneNumberId: s.WHATSAPP_META_PHONE_NUMBER_ID || "",
+      otpTemplate: s.WHATSAPP_OTP_TEMPLATE || "",
+      otpTemplateIdioma: s.WHATSAPP_OTP_TEMPLATE_LANG || DEFAULT_WHATSAPP.otpTemplateIdioma,
+      otpTemplateBotao: s.WHATSAPP_OTP_TEMPLATE_BUTTON !== "false",
       status: (s.WHATSAPP_STATUS as StatusWhatsApp) || "DESCONECTADO",
       ultimaConexao: s.WHATSAPP_LAST_CONNECTION_AT || null,
     };
@@ -114,6 +125,10 @@ export const whatsappService = {
     if (payload.webhook !== undefined) updates.WHATSAPP_WEBHOOK = payload.webhook;
     if (payload.numero !== undefined) updates.WHATSAPP_NUMBER = payload.numero;
     if (payload.instanceName !== undefined) updates.WHATSAPP_INSTANCE_NAME = payload.instanceName;
+    if (payload.metaPhoneNumberId !== undefined) updates.WHATSAPP_META_PHONE_NUMBER_ID = payload.metaPhoneNumberId.trim();
+    if (payload.otpTemplate !== undefined) updates.WHATSAPP_OTP_TEMPLATE = payload.otpTemplate.trim();
+    if (payload.otpTemplateIdioma !== undefined) updates.WHATSAPP_OTP_TEMPLATE_LANG = payload.otpTemplateIdioma.trim();
+    if (payload.otpTemplateBotao !== undefined) updates.WHATSAPP_OTP_TEMPLATE_BUTTON = payload.otpTemplateBotao ? "true" : "false";
     await settingsService.update(updates);
     return whatsappService.get();
   },

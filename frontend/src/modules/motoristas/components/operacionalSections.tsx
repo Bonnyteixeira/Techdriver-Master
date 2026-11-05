@@ -13,12 +13,12 @@ import { useCarregamento } from "../../../hooks/useCarregamento";
 // não inchar o Promise.all já grande de visualizar/index.tsx.
 
 const STATUS_LABEL: Record<CorridaStatus, string> = {
-  SOLICITADA: "Solicitada", BUSCANDO_MOTORISTA: "Buscando Motorista", MOTORISTA_ACEITO: "Aceita",
+  SOLICITADA: "Solicitada", AGUARDANDO_PAGAMENTO: "Aguardando Pagamento", BUSCANDO_MOTORISTA: "Buscando Motorista", MOTORISTA_ACEITO: "Aceita",
   MOTORISTA_A_CAMINHO: "A Caminho", MOTORISTA_CHEGOU: "Chegou", EM_ANDAMENTO: "Em Andamento",
   FINALIZADA: "Finalizada", CANCELADA: "Cancelada",
 };
 const STATUS_CLS: Record<CorridaStatus, string> = {
-  SOLICITADA: "bg-neutral-800 text-neutral-300", BUSCANDO_MOTORISTA: "bg-neutral-800 text-neutral-300",
+  SOLICITADA: "bg-neutral-800 text-neutral-300", AGUARDANDO_PAGAMENTO: "bg-neutral-800 text-neutral-300", BUSCANDO_MOTORISTA: "bg-neutral-800 text-neutral-300",
   MOTORISTA_ACEITO: "bg-blue-500/15 text-blue-400", MOTORISTA_A_CAMINHO: "bg-blue-500/15 text-blue-400",
   MOTORISTA_CHEGOU: "bg-blue-500/15 text-blue-400", EM_ANDAMENTO: "bg-amber-500/15 text-amber-400",
   FINALIZADA: "bg-emerald-500/15 text-emerald-400", CANCELADA: "bg-red-500/15 text-red-400",
