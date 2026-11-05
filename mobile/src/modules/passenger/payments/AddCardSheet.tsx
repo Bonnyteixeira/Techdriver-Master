@@ -1,101 +1,60 @@
 import React, { useEffect, useState } from 'react';
-import { Modal, View, Text, StyleSheet, TouchableOpacity, TextInput, Pressable, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
+import { Modal, View, Text, StyleSheet, TouchableOpacity, Pressable, ActivityIndicator } from 'react-native';
+import { initStripe, initPaymentSheet, presentPaymentSheet } from '@stripe/stripe-react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
-import { maskCPF } from '@shared/utils/masks';
 import { useHideStatusBarOnVisible } from '@shared/hooks/useHideStatusBarOnVisible';
-import { PassengerCardTipo } from './payment.types';
+import { PassengerCardDto, PassengerCardTipo } from './payment.types';
+import { cadastrarCartaoNoAparelho, SdkCartao } from './cadastroCartao';
+import { ridePaymentService } from './ridePayment.service';
 
-function maskCardNumber(raw: string): string {
-  const digits = raw.replace(/\D/g, '').slice(0, 19);
-  return digits.replace(/(\d{4})(?=\d)/g, '$1 ');
-}
-
-function maskExpiry(raw: string): string {
-  const digits = raw.replace(/\D/g, '').slice(0, 6);
-  if (digits.length <= 2) return digits;
-  return `${digits.slice(0, 2)}/${digits.slice(2)}`;
-}
-
-export interface TokenizeCardInput {
-  holderName: string;
-  number: string;
-  expiryMonth: string;
-  expiryYear: string;
-  ccv: string;
-  holderDocument: string;
-  tipo: PassengerCardTipo;
-}
-
-function validate(fields: { holderName: string; numberMasked: string; expiryMasked: string; ccv: string; docMasked: string }): string | null {
-  const digits = fields.numberMasked.replace(/\D/g, '');
-  if (!fields.holderName.trim()) return 'Informe o nome impresso no cartão';
-  if (digits.length < 13 || digits.length > 19) return 'Número do cartão inválido';
-  const expDigits = fields.expiryMasked.replace(/\D/g, '');
-  if (expDigits.length !== 6) return 'Validade inválida (MM/AAAA)';
-  const month = Number(expDigits.slice(0, 2));
-  if (month < 1 || month > 12) return 'Mês de validade inválido';
-  if (fields.ccv.length < 3 || fields.ccv.length > 4) return 'CVV inválido';
-  if (fields.docMasked.replace(/\D/g, '').length !== 11) return 'CPF do titular inválido';
-  return null;
-}
+// P0-01 / TELA-17 — o app não tem mais campo de número/validade/CVV: o
+// cartão é digitado na folha segura do SDK do gateway (Stripe PaymentSheet),
+// com a chave pública que o servidor resolveu para a cidade (CAP-02/CAP-03).
+// O backend só recebe o id do SetupIntent confirmado.
+const sdkStripe: SdkCartao = {
+  initStripe: (p) => initStripe(p),
+  initPaymentSheet: async (p) => {
+    const r = await initPaymentSheet(p);
+    return { error: r.error ? { code: String(r.error.code), message: r.error.message } : undefined };
+  },
+  presentPaymentSheet: async () => {
+    const r = await presentPaymentSheet();
+    return { error: r.error ? { code: String(r.error.code), message: r.error.message } : undefined };
+  },
+};
 
 interface Props {
   visible: boolean;
   onClose: () => void;
-  onSubmit: (input: TokenizeCardInput) => Promise<void>;
+  onSaved: (cartao: PassengerCardDto) => void;
 }
 
-// Bottom sheet de cadastro de cartão — número/validade/CVV nunca são
-// persistidos aqui: viajam só nesta requisição (TLS) direto pro gateway via
-// PassengerPaymentMethodsService.tokenizeCard, que descarta tudo e guarda só
-// o token devolvido (ver TokenizeCardDto no backend). O app também nunca
-// grava esses campos localmente — somem do estado assim que o sheet fecha.
-export default function AddCardSheet({ visible, onClose, onSubmit }: Props) {
+export default function AddCardSheet({ visible, onClose, onSaved }: Props) {
   const { colors } = useTheme();
   const s = createStyles(colors);
   useHideStatusBarOnVisible(visible);
 
   const [tipo, setTipo] = useState<PassengerCardTipo>('CREDITO');
-  const [holderName, setHolderName] = useState('');
-  const [number, setNumber] = useState('');
-  const [expiry, setExpiry] = useState('');
-  const [ccv, setCcv] = useState('');
-  const [doc, setDoc] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const reset = () => { setTipo('CREDITO'); setHolderName(''); setNumber(''); setExpiry(''); setCcv(''); setDoc(''); setError(null); setSaving(false); };
-  const handleClose = () => { if (!saving) { reset(); onClose(); } };
+  useEffect(() => { if (!visible) { setTipo('CREDITO'); setError(null); setSaving(false); } }, [visible]);
+  const handleClose = () => { if (!saving) onClose(); };
 
-  useEffect(() => { if (!visible) reset(); }, [visible]);
-
-  const handleSave = async () => {
+  const handleContinuar = async () => {
     if (saving) return;
-    const err = validate({ holderName, numberMasked: number, expiryMasked: expiry, ccv, docMasked: doc });
-    if (err) { setError(err); return; }
+    setError(null);
     setSaving(true);
-    try {
-      const expDigits = expiry.replace(/\D/g, '');
-      await onSubmit({
-        holderName: holderName.trim(),
-        number: number.replace(/\D/g, ''),
-        expiryMonth: expDigits.slice(0, 2),
-        expiryYear: expDigits.slice(2),
-        ccv,
-        holderDocument: doc.replace(/\D/g, ''),
-        tipo,
-      });
-      reset();
-    } catch (e: any) {
-      setError(e?.response?.data?.message ?? 'Não foi possível salvar o cartão. Tente novamente.');
-      setSaving(false);
-    }
+    const r = await cadastrarCartaoNoAparelho(sdkStripe, ridePaymentService, { tipo });
+    setSaving(false);
+    if (r.ok) { onSaved(r.cartao); return; }
+    if (!r.cancelado) setError(r.erro);
   };
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={handleClose}>
       <Pressable style={s.backdrop} onPress={handleClose} />
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.sheetWrap}>
+      <View style={s.sheetWrap}>
         <View style={s.sheet}>
           <View style={s.handle} />
           <Text style={s.headerTitle}>Adicionar cartão</Text>
@@ -117,82 +76,21 @@ export default function AddCardSheet({ visible, onClose, onSubmit }: Props) {
             </TouchableOpacity>
           </View>
 
-          <Text style={s.sectionLabel}>Nome impresso no cartão</Text>
-          <TextInput
-            style={s.input}
-            value={holderName}
-            onChangeText={(v) => { setHolderName(v); if (error) setError(null); }}
-            placeholder="Como está no cartão"
-            placeholderTextColor={colors.authPlaceholder}
-            autoCapitalize="words"
-            underlineColorAndroid="transparent"
-          />
-
-          <Text style={s.sectionLabel}>Número do cartão</Text>
-          <TextInput
-            style={s.input}
-            value={number}
-            onChangeText={(v) => { setNumber(maskCardNumber(v)); if (error) setError(null); }}
-            placeholder="0000 0000 0000 0000"
-            placeholderTextColor={colors.authPlaceholder}
-            keyboardType="numeric"
-            underlineColorAndroid="transparent"
-          />
-
-          <View style={s.row}>
-            <View style={{ flex: 1, marginRight: 10 }}>
-              <Text style={s.sectionLabel}>Validade</Text>
-              <TextInput
-                style={s.input}
-                value={expiry}
-                onChangeText={(v) => { setExpiry(maskExpiry(v)); if (error) setError(null); }}
-                placeholder="MM/AAAA"
-                placeholderTextColor={colors.authPlaceholder}
-                keyboardType="numeric"
-                underlineColorAndroid="transparent"
-              />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={s.sectionLabel}>CVV</Text>
-              <TextInput
-                style={s.input}
-                value={ccv}
-                onChangeText={(v) => { setCcv(v.replace(/\D/g, '').slice(0, 4)); if (error) setError(null); }}
-                placeholder="123"
-                placeholderTextColor={colors.authPlaceholder}
-                keyboardType="numeric"
-                secureTextEntry
-                underlineColorAndroid="transparent"
-              />
-            </View>
-          </View>
-
-          <Text style={s.sectionLabel}>CPF do titular</Text>
-          <TextInput
-            style={s.input}
-            value={doc}
-            onChangeText={(v) => { setDoc(maskCPF(v)); if (error) setError(null); }}
-            placeholder="000.000.000-00"
-            placeholderTextColor={colors.authPlaceholder}
-            keyboardType="numeric"
-            underlineColorAndroid="transparent"
-          />
-          {error ? <Text style={s.errorText}>{error}</Text> : null}
-
           <Text style={s.infoText}>
-            Seus dados são enviados direto para o gateway de pagamento e nunca ficam salvos no aplicativo ou nos nossos servidores — só um token seguro é guardado.
+            Você vai digitar os dados do cartão na tela segura do nosso parceiro de pagamentos. O número e o CVV não passam pelo aplicativo nem pelos nossos servidores — guardamos só a bandeira e os 4 últimos dígitos.
           </Text>
+          {error ? <Text style={s.errorText}>{error}</Text> : null}
 
           <View style={s.actionsRow}>
             <TouchableOpacity style={s.cancelBtn} onPress={handleClose} activeOpacity={0.8} disabled={saving}>
               <Text style={s.cancelBtnText}>Cancelar</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={[s.saveBtn, saving && { opacity: 0.7 }]} onPress={handleSave} activeOpacity={0.85} disabled={saving}>
-              {saving ? <ActivityIndicator color={colors.black} /> : <Text style={s.saveBtnText}>Salvar cartão</Text>}
+            <TouchableOpacity style={[s.saveBtn, saving && { opacity: 0.7 }]} onPress={handleContinuar} activeOpacity={0.85} disabled={saving}>
+              {saving ? <ActivityIndicator color={colors.black} /> : <Text style={s.saveBtnText}>Continuar</Text>}
             </TouchableOpacity>
           </View>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }
@@ -208,22 +106,11 @@ function createStyles(c: ThemeColors) {
     },
     handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: c.authBorder, alignSelf: 'center', marginBottom: 16 },
     headerTitle: { fontSize: 16, fontWeight: '700', color: c.text, marginBottom: 20 },
-
-    sectionLabel: { fontSize: 11, fontWeight: '700', color: c.authTextSecondary, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 10, marginTop: 14 },
-    row: { flexDirection: 'row' },
-
     typeGrid: { flexDirection: 'row', gap: 8 },
     typeBtn: { flex: 1, alignItems: 'center', paddingVertical: 11, borderRadius: 999, backgroundColor: c.authSurface + 'A8' },
     typeBtnText: { fontSize: 13, color: c.authTextSecondary, fontWeight: '600' },
-
-    input: {
-      height: 50, fontSize: 15, color: c.text, paddingHorizontal: 14, borderRadius: 12,
-      backgroundColor: c.authSurface + 'A8',
-    },
-    errorText: { fontSize: 11, color: c.error, marginTop: 6 },
-
+    errorText: { fontSize: 12, color: c.error, marginTop: 10 },
     infoText: { fontSize: 11.5, color: c.authTextSecondary, lineHeight: 17, marginTop: 18, marginBottom: 6 },
-
     actionsRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
     cancelBtn: { flex: 1, paddingVertical: 14, borderRadius: 14, alignItems: 'center', backgroundColor: c.authSurface + 'A8' },
     cancelBtnText: { fontSize: 14, fontWeight: '600', color: c.authTextSecondary },

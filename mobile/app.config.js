@@ -113,6 +113,12 @@ module.exports = {
           cameraPermission: 'O TechDriver usa a câmera só para mostrar seu rosto na tela ao ativar o reconhecimento facial. A validação em si é sempre feita pelo Face ID do seu aparelho.',
         },
       ],
+      // P0-01 / CAP-10 — cadastro do cartão no SDK do Stripe (PaymentSheet
+      // com SetupIntent); a chave pública vem do servidor em runtime
+      // (initStripe), nunca do build. Sem Google Pay/Apple Pay por ora:
+      // `enableGooglePay: false` não acrescenta nada ao AndroidManifest e,
+      // sem `merchantIdentifier`, o iOS não ganha entitlement de Apple Pay.
+      ['@stripe/stripe-react-native', { enableGooglePay: false }],
     ],
     ios: {
       supportsTablet: true,
