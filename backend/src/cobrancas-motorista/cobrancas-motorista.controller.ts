@@ -1,4 +1,4 @@
-import { Controller, Get, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -7,6 +7,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../roles/roles.enum';
 import { CobrancasMotoristaService } from './cobrancas-motorista.service';
 import { erroDeGatewayParaHttp } from '../payment-providers/cobranca-gateway.service';
+import { TrocarModalidadeDto } from './dto/trocar-modalidade.dto';
 
 // Mensalidade (parcelas) e diária do PRÓPRIO motorista — self-service, sempre
 // resolvido pelo `sub` do JWT dentro do service (nunca por id de motorista
@@ -19,6 +20,20 @@ import { erroDeGatewayParaHttp } from '../payment-providers/cobranca-gateway.ser
 @Controller('motoristas/me')
 export class CobrancasMotoristaController {
   constructor(private readonly svc: CobrancasMotoristaService) {}
+
+  @Get('plano')
+  @ApiOperation({ summary: 'MEN-11 — modalidades da franquia, a atual e a assinatura vigente — GET /motoristas/me/plano' })
+  async plano(@CurrentUser() user: { sub: string }) {
+    const data = await this.svc.meuPlano(user.sub);
+    return { success: true, data };
+  }
+
+  @Patch('plano')
+  @ApiOperation({ summary: 'MEN-11 — trocar a própria modalidade (meio/parcelas validados no plano) — PATCH /motoristas/me/plano' })
+  async trocarPlano(@CurrentUser() user: { sub: string }, @Body() dto: TrocarModalidadeDto) {
+    const data = await this.svc.trocarModalidade(user.sub, dto.planId, dto.meio, dto.parcelas);
+    return { success: true, data };
+  }
 
   @Get('mensalidade/parcelas')
   @ApiOperation({ summary: 'MEN-10 — parcelas da mensalidade com status, vencimento, linha digitável e link — GET /motoristas/me/mensalidade/parcelas' })

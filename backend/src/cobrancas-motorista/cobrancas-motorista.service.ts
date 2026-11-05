@@ -13,6 +13,7 @@ import { BillingPlansService, TOLERANCIA_INADIMPLENCIA_DIAS } from '../billing-p
 import { DriverDailyPayment, DiariaStatus } from '../billing-plans/entities/driver-daily-payment.entity';
 import { DiariaElegibilidadeService } from '../billing-plans/diaria-elegibilidade.service';
 import { EventsGateway } from '../events/events.gateway';
+import { Role } from '../roles/roles.enum';
 
 // Nova tentativa de gerar a cobrança de uma parcela depois de um erro de
 // configuração (ex.: franquia ainda sem regra MENSALIDADE/BOLETO).
@@ -265,6 +266,77 @@ export class CobrancasMotoristaService {
       }
     }
     return n;
+  }
+
+  // ─── MEN-11 — "Meu Plano e Pagamentos": modalidade do motorista ─────────
+  /**
+   * Modalidades que a franquia configurou (as linhas de `driver_billing_plans`
+   * do tenant — o wizard só cria as modalidades ativadas, mesma fonte do
+   * autocadastro) + a atual + a assinatura vigente. Valores, meios e parcelas
+   * vêm do servidor, nunca do build do app.
+   */
+  async meuPlano(userId: string) {
+    const motorista = await this.motoristaDoUsuario(userId);
+    const planos = await this.planRepo.find({ where: { tenantId: motorista.tenantId }, order: { createdAt: 'ASC' } });
+    const atual = await this.planoDaDiaria(motorista);
+    const assinatura = await this.subRepo.findOne({
+      where: { driverId: motorista.id, status: In([SubscriptionStatus.ATIVO, SubscriptionStatus.INADIMPLENTE]) },
+      order: { startedAt: 'DESC' },
+    });
+    return {
+      planoAtualId: atual?.id ?? null,
+      modalidades: planos.map((p) => ({
+        id: p.id, nome: p.name, billingType: p.billingType, valor: Number(p.value),
+        percentual: p.billingType === BillingType.HYBRID && p.secondaryValue != null ? Number(p.secondaryValue)
+          : p.billingType === BillingType.COMMISSION ? Number(p.value) : null,
+        meios: CobrancasMotoristaService.meiosDoPlano(p),
+        liberacaoAutomatica: liberacaoAutomatica(p),
+      })),
+      assinatura: assinatura
+        ? { id: assinatura.id, planId: assinatura.planId, meio: assinatura.meio, parcelas: assinatura.installments, status: assinatura.status, expiresAt: assinatura.expiresAt }
+        : null,
+    };
+  }
+
+  /** Meios × parcelas máximas da mensalidade configurados pela franquia (só MONTHLY/HYBRID). */
+  static meiosDoPlano(p: DriverBillingPlan): { meio: MeioMensalidade; maxParcelas: number }[] {
+    if (!CobrancasMotoristaService.planoTemMensalidade(p)) return [];
+    const cfg = (p.paymentConfig ?? {}) as {
+      meios?: Partial<Record<'boleto' | 'pix' | 'credito' | 'debito', boolean>>;
+      boletoMaxParcelas?: unknown; creditoMaxParcelas?: unknown; maxParcelas?: unknown;
+    };
+    if (!cfg.meios) return [];
+    const n = (v: unknown) => { const x = Number(v); return Number.isInteger(x) && x >= 1 ? x : 1; };
+    const out: { meio: MeioMensalidade; maxParcelas: number }[] = [];
+    if (cfg.meios.boleto) out.push({ meio: MeioMensalidade.BOLETO, maxParcelas: n(cfg.boletoMaxParcelas) });
+    if (cfg.meios.pix) out.push({ meio: MeioMensalidade.PIX, maxParcelas: 1 });
+    if (cfg.meios.credito) out.push({ meio: MeioMensalidade.CREDITO, maxParcelas: n(cfg.creditoMaxParcelas ?? cfg.maxParcelas) });
+    if (cfg.meios.debito) out.push({ meio: MeioMensalidade.DEBITO, maxParcelas: 1 });
+    return out;
+  }
+
+  /**
+   * MEN-11 (a) — o motorista troca a própria modalidade. Plano tem de ser da
+   * franquia dele; com mensalidade, meio e parcelas são validados contra o
+   * plano (MEN-07) e a assinatura anterior em aberto é encerrada.
+   */
+  async trocarModalidade(userId: string, planId: string, meio?: MeioMensalidade, parcelas?: number) {
+    const motorista = await this.motoristaDoUsuario(userId);
+    const plan = await this.planRepo.findOne({ where: { id: planId, tenantId: motorista.tenantId } });
+    if (!plan) throw new NotFoundException('Modalidade não encontrada nesta cidade');
+    const requester = { sub: userId, role: Role.DRIVER, tenantId: motorista.tenantId };
+    if (CobrancasMotoristaService.planoTemMensalidade(plan)) {
+      BillingPlansService.validarMeioEParcelas(plan, meio ?? null, parcelas ?? 1);
+    }
+    await this.motoristaRepo.update({ id: motorista.id, tenantId: motorista.tenantId }, { billingPlanId: plan.id });
+    const abertas = await this.subRepo.find({ where: { driverId: motorista.id, status: In([SubscriptionStatus.ATIVO, SubscriptionStatus.INADIMPLENTE]) } });
+    for (const a of abertas) {
+      if (a.planId !== plan.id || CobrancasMotoristaService.planoTemMensalidade(plan)) await this.billingPlans.cancelarAssinatura(a.id, requester);
+    }
+    if (CobrancasMotoristaService.planoTemMensalidade(plan)) {
+      await this.billingPlans.createSubscription(motorista.id, plan.id, requester, undefined, undefined, parcelas ?? 1, meio ?? null);
+    }
+    return this.meuPlano(userId);
   }
 
   /** MEN-05/MEN-10 — o próprio motorista gera (ou reabre) a cobrança de UMA parcela dele. */

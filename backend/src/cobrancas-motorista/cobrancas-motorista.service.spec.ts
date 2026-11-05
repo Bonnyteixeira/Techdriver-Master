@@ -188,6 +188,57 @@ describe('CobrancasMotoristaService', () => {
     });
   });
 
+  describe('MEN-11 — Meu Plano: modalidades da franquia e troca pelo motorista', () => {
+    const motoristaDoJwt = { id: 'mot-1', userId: 'user-1', tenantId: 'tenant-A', name: 'Ana' };
+    const planoMensal = {
+      id: 'plan-m', tenantId: 'tenant-A', name: 'Assinatura', billingType: BillingType.MONTHLY_SUBSCRIPTION, value: 300,
+      paymentConfig: { meios: { boleto: true, pix: true, credito: false, debito: false }, boletoMaxParcelas: '3' },
+    };
+
+    it('lista só as modalidades da franquia do motorista com meios/parcelas do servidor', async () => {
+      const { service, motoristaRepo } = montar();
+      motoristaRepo.findOne.mockResolvedValue(motoristaDoJwt);
+      (service as any).planRepo.find = jest.fn().mockResolvedValue([planoMensal]);
+      (service as any).subRepo.findOne = jest.fn().mockResolvedValue(null);
+      const r = await service.meuPlano('user-1');
+      expect((service as any).planRepo.find).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: 'tenant-A' } }));
+      expect(r.modalidades[0]).toMatchObject({ id: 'plan-m', valor: 300, meios: [{ meio: 'BOLETO', maxParcelas: 3 }, { meio: 'PIX', maxParcelas: 1 }] });
+    });
+
+    it('troca: plano de outra franquia é recusado (busca sempre com o tenant do JWT)', async () => {
+      const { service, motoristaRepo } = montar();
+      motoristaRepo.findOne.mockResolvedValue(motoristaDoJwt);
+      (service as any).planRepo.findOne = jest.fn().mockResolvedValue(null);
+      await expect(service.trocarModalidade('user-1', 'plan-de-outra')).rejects.toThrow('Modalidade não encontrada');
+      expect((service as any).planRepo.findOne).toHaveBeenCalledWith({ where: { id: 'plan-de-outra', tenantId: 'tenant-A' } });
+    });
+
+    it('troca para mensalidade: parcelas acima do plano recusadas antes de gravar (MEN-07)', async () => {
+      const { service, motoristaRepo } = montar();
+      motoristaRepo.findOne.mockResolvedValue(motoristaDoJwt);
+      motoristaRepo.update = jest.fn();
+      (service as any).planRepo.findOne = jest.fn().mockResolvedValue(planoMensal);
+      await expect(service.trocarModalidade('user-1', 'plan-m', MeioMensalidade.BOLETO, 4)).rejects.toThrow('em até 3x');
+      expect(motoristaRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('troca válida grava billingPlanId, encerra a assinatura anterior e cria a nova', async () => {
+      const { service, motoristaRepo, billingPlans } = montar();
+      motoristaRepo.findOne.mockResolvedValue(motoristaDoJwt);
+      motoristaRepo.update = jest.fn();
+      (service as any).planRepo.findOne = jest.fn().mockResolvedValue(planoMensal);
+      (service as any).planRepo.find = jest.fn().mockResolvedValue([planoMensal]);
+      (service as any).subRepo.find = jest.fn().mockResolvedValue([{ id: 'sub-velha', planId: 'plan-x' }]);
+      (service as any).subRepo.findOne = jest.fn().mockResolvedValue(null);
+      billingPlans.cancelarAssinatura = jest.fn();
+      billingPlans.createSubscription = jest.fn();
+      await service.trocarModalidade('user-1', 'plan-m', MeioMensalidade.BOLETO, 2);
+      expect(motoristaRepo.update).toHaveBeenCalledWith({ id: 'mot-1', tenantId: 'tenant-A' }, { billingPlanId: 'plan-m' });
+      expect(billingPlans.cancelarAssinatura).toHaveBeenCalledWith('sub-velha', expect.objectContaining({ tenantId: 'tenant-A' }));
+      expect(billingPlans.createSubscription).toHaveBeenCalledWith('mot-1', 'plan-m', expect.anything(), undefined, undefined, 2, 'BOLETO');
+    });
+  });
+
   describe('MEN-04 — baixa só pelo webhook assinado / consulta ao gateway', () => {
     const ef = (status: PaymentStatus, extra: object = {}) => ({
       paymentId: 'pay-1', referenciaTipo: ReferenciaPagamento.MENSALIDADE, referenciaId: 'parc-1', rideId: null, tenantId: 'tenant-A',
