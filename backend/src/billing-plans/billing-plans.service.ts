@@ -2,7 +2,7 @@ import { Injectable, BadRequestException, ForbiddenException, NotFoundException 
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { DriverBillingPlan, BillingType } from './entities/driver-billing-plan.entity';
-import { DriverSubscription, SubscriptionStatus, SubscriptionPaymentMethod } from './entities/driver-subscription.entity';
+import { DriverSubscription, SubscriptionStatus, SubscriptionPaymentMethod, MeioMensalidade, paymentMethodLegado } from './entities/driver-subscription.entity';
 import { DriverDailyPayment, DiariaStatus } from './entities/driver-daily-payment.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { ADMIN_ROLES, Role } from '../roles/roles.enum';
@@ -286,6 +286,7 @@ export class BillingPlansService {
     expiresAt?: Date,
     paymentMethod: SubscriptionPaymentMethod = SubscriptionPaymentMethod.A_VISTA,
     installments = 1,
+    meioInformado?: MeioMensalidade | null,
   ): Promise<DriverSubscription> {
     const motorista = await this.motoristaRepo.findOne({ where: { id: driverId } });
     if (!motorista) throw new NotFoundException('Motorista não encontrado');
@@ -304,14 +305,21 @@ export class BillingPlansService {
     if (plan.tenantId !== motorista.tenantId) {
       throw new ForbiddenException('Plano de cobrança não pertence ao mesmo tenant do motorista');
     }
+    // MEN-06 — meio separado do parcelamento. Chamador legado que só manda
+    // `paymentMethod` CREDITO/DEBITO continua tendo o meio registrado.
+    const meio = meioInformado
+      ?? (paymentMethod === SubscriptionPaymentMethod.CREDITO ? MeioMensalidade.CREDITO
+        : paymentMethod === SubscriptionPaymentMethod.DEBITO ? MeioMensalidade.DEBITO : null);
+    const parcelas = meioInformado != null || paymentMethod === SubscriptionPaymentMethod.PARCELADO ? installments : 1;
     const sub = this.subscriptionRepo.create({
       driverId,
       planId,
       startedAt: new Date(),
       expiresAt: expiresAt ?? null,
       status: SubscriptionStatus.ATIVO,
-      paymentMethod,
-      installments: paymentMethod === SubscriptionPaymentMethod.PARCELADO ? installments : 1,
+      meio,
+      installments: parcelas,
+      paymentMethod: paymentMethodLegado(meio, parcelas),
     });
     return this.subscriptionRepo.save(sub);
   }
