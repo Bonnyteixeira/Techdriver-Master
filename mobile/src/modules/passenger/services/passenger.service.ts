@@ -68,18 +68,9 @@ export const passengerService = {
     return data.data;
   },
 
-  async cancelRide(rideId: string): Promise<void> {
-    await api.post(Endpoints.RIDE_CANCEL(rideId));
-  },
-
   async getRideHistory(): Promise<Ride[]> {
     const { data } = await api.get(Endpoints.RIDES);
     return data.data.items;
-  },
-
-  async getCancellationFee(rideId: string): Promise<number | null> {
-    const { data } = await api.get(Endpoints.RIDE_CANCELLATION_FEE(rideId));
-    return data.data.cancellationFeeBrl ?? null;
   },
 
   async rateRide(rideId: string, rating: number, comment?: string): Promise<void> {

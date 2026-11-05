@@ -244,6 +244,8 @@ export const Endpoints = {
   CORRIDA_INICIAR: (id: string) => `/corridas/${id}/iniciar`,
   CORRIDA_FINALIZAR: (id: string) => `/corridas/${id}/finalizar`,
   CORRIDA_CANCELAR: (id: string) => `/corridas/${id}/cancelar`,
+  // RN-055 — taxa que o cancelamento cobraria agora (status, aceite, categoria).
+  CORRIDA_TAXA_CANCELAMENTO: (id: string) => `/corridas/${id}/taxa-cancelamento`,
   // Histórico do Passageiro — "excluir" é soft-hide (some só da PRÓPRIA
   // listagem, nunca apaga o registro real — ver corridas.service.ts).
   CORRIDA_OCULTAR_HISTORICO: (id: string) => `/corridas/${id}/ocultar-historico`,
@@ -295,9 +297,7 @@ export const Endpoints = {
   RIDE_ACCEPT: (id: string) => `/rides/${id}/accept`,
   RIDE_START: (id: string) => `/rides/${id}/start`,
   RIDE_COMPLETE: (id: string) => `/rides/${id}/complete`,
-  RIDE_CANCEL: (id: string) => `/rides/${id}/cancel`,
   RIDE_RATE: (id: string) => `/rides/${id}/rate`,
-  RIDE_CANCELLATION_FEE: (id: string) => `/rides/${id}/cancellation-fee`,
 
   // Payments
   PAYMENT_METHODS: '/payments/methods',

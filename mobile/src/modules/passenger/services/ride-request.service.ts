@@ -163,6 +163,13 @@ export const rideRequestService = {
     await api.patch(Endpoints.CORRIDA_CANCELAR(id), { motivo, descricao });
   },
 
+  // RN-055 — a mesma conta que o cancelar() aplica no servidor (o valor
+  // mostrado antes de confirmar é o cobrado).
+  async consultarTaxaCancelamento(id: string): Promise<TaxaCancelamentoDto> {
+    const { data } = await api.get(Endpoints.CORRIDA_TAXA_CANCELAMENTO(id));
+    return data.data;
+  },
+
   // Missão Enterprise Gold Final (achado M) — Regra Operacional
   // `exigirConfirmacaoPassageiro`: sem chamar isto, `iniciar()` (Estado 04,
   // embarque) fica bloqueado pra sempre pro motorista (ver
@@ -186,6 +193,15 @@ export const rideRequestService = {
 };
 
 // Espelha backend/src/corridas/corrida-ao-vivo.service.ts (PosicaoMotoristaDto).
+// RN-055 — GET /corridas/:id/taxa-cancelamento (cancelamento-politica.ts).
+export interface TaxaCancelamentoDto {
+  cobravel: boolean;
+  valor: number;
+  /** Fim da janela gratuita (ISO) quando ainda há motorista a caminho. */
+  gratisAte: string | null;
+  motivo: string;
+}
+
 export interface PosicaoMotoristaDto {
   lat: number;
   lng: number;
