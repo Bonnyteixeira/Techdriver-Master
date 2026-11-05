@@ -673,6 +673,73 @@ describe('SupportService — auditoria (Fase 2 item 6)', () => {
     });
   });
 
+  describe('COMP-F8-01 — chat com o suporte (central de ajuda)', () => {
+    const passageiro = { id: 'pass-1', tenantId: 'tenant-A', name: 'Maria Passageira' };
+    let chatQb: any;
+
+    beforeEach(() => {
+      mockPassageiroRepo.findOne.mockResolvedValue(passageiro);
+      chatQb = {};
+      ['where', 'andWhere', 'orderBy'].forEach((m) => { chatQb[m] = jest.fn().mockReturnValue(chatQb); });
+      chatQb.getOne = jest.fn().mockResolvedValue(null);
+      (mockTicketRepo as any).createQueryBuilder = jest.fn().mockReturnValue(chatQb);
+      mockMsgRepo.create.mockImplementation((v: any) => v);
+      mockMsgRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'msg-1', ...v }));
+    });
+
+    it('sem conversa aberta: devolve ticket null e nenhuma mensagem; busca só o chat do próprio usuário, não encerrado', async () => {
+      const r = await service.getChatSuporte('user-1', 'PASSAGEIRO');
+      expect(r).toEqual({ ticket: null, messages: [] });
+      expect(chatQb.where).toHaveBeenCalledWith('t.opened_by = :userId', { userId: 'user-1' });
+      expect(chatQb.andWhere).toHaveBeenCalledWith('t.subcategoria = :sub', { sub: 'Chat do app' });
+      expect(chatQb.andWhere).toHaveBeenCalledWith('t.status NOT IN (:...encerrados)', { encerrados: [TicketStatus.RESOLVIDO, TicketStatus.FECHADO] });
+    });
+
+    it('primeira mensagem abre a conversa (SOLICITACAO no tenant do JWT, ligada ao passageiro) e grava a mensagem', async () => {
+      const ticket = { id: 't-chat', tenantId: 'tenant-A', openedBy: 'user-1', status: TicketStatus.ABERTO, subcategoria: 'Chat do app' };
+      mockTicketRepo.create.mockReturnValue(ticket);
+      mockTicketRepo.save.mockResolvedValue(ticket);
+      mockTicketRepo.findOne.mockResolvedValue(ticket);
+
+      const r = await service.enviarMensagemChat('user-1', 'PASSAGEIRO', { content: '  Olá, preciso de ajuda  ' });
+
+      expect(mockTicketRepo.create).toHaveBeenCalledWith(expect.objectContaining({
+        tenantId: 'tenant-A', openedBy: 'user-1', tipo: TicketTipo.SOLICITACAO, subcategoria: 'Chat do app',
+        relacionadoTipo: 'PASSAGEIRO', relacionadoId: 'pass-1',
+      }));
+      expect(mockMsgRepo.create).toHaveBeenCalledWith(expect.objectContaining({ ticketId: 't-chat', authorId: 'user-1', authorName: 'Maria Passageira', content: 'Olá, preciso de ajuda', isInternal: false }));
+      expect(r.message.id).toBe('msg-1');
+    });
+
+    it('com conversa aberta, a mensagem entra nela (não abre outra)', async () => {
+      const aberto = { id: 't-chat', tenantId: 'tenant-A', openedBy: 'user-1', status: TicketStatus.EM_ATENDIMENTO, subcategoria: 'Chat do app' };
+      chatQb.getOne.mockResolvedValue(aberto);
+      mockTicketRepo.findOne.mockResolvedValue(aberto);
+
+      await service.enviarMensagemChat('user-1', 'PASSAGEIRO', { content: 'mais um detalhe' });
+
+      expect(mockTicketRepo.create).not.toHaveBeenCalled();
+      expect(mockMsgRepo.create).toHaveBeenCalledWith(expect.objectContaining({ ticketId: 't-chat' }));
+    });
+
+    it('mensagem vazia → 400; usuário que não é do papel → 404', async () => {
+      await expect(service.enviarMensagemChat('user-1', 'PASSAGEIRO', { content: '   ' })).rejects.toThrow('Escreva a mensagem.');
+      mockMotoristaRepo.findOne.mockResolvedValue(null);
+      await expect(service.getChatSuporte('user-1', 'MOTORISTA')).rejects.toThrow('Motorista não encontrado');
+    });
+
+    it('resposta da equipe no chat avisa o usuário com o texto da resposta (não como "reclamação")', async () => {
+      const aberto = { id: 't-chat', tenantId: 'tenant-A', openedBy: 'user-1', status: TicketStatus.EM_ATENDIMENTO, subcategoria: 'Chat do app', protocolo: 'SO-1' };
+      mockTicketRepo.findOne.mockResolvedValue(aberto);
+
+      await service.addMessage('t-chat', { content: 'Já verificamos sua corrida.', isInternal: false } as any, 'agente-1', 'Ana (Suporte)');
+
+      expect(mockNotificationsService.create).toHaveBeenCalledWith(
+        'user-1', 'tenant-A', 'O suporte respondeu', 'Ana (Suporte): Já verificamos sua corrida.', undefined, 't-chat', 'support_ticket',
+      );
+    });
+  });
+
   describe('Objetos Perdidos — App Motorista (self-service)', () => {
     const motorista = { id: 'mot-1', userId: 'driver-user-1', tenantId: 'tenant-A', name: 'João Motorista' };
 

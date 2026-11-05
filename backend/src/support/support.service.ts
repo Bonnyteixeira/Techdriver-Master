@@ -52,6 +52,14 @@ export function taxaDevolucaoDaConfiguracao(raw: string | undefined | null): num
   return cents <= TAXA_DEVOLUCAO_MAX_CENTS ? cents : 0;
 }
 
+// COMP-F8-01 — chat com o suporte na central de ajuda do app. Não é um módulo
+// paralelo: a conversa é um ticket SOLICITACAO marcado com esta subcategoria,
+// atendido na Central de Suporte como qualquer outro (mesmas mensagens, SLA,
+// RBAC e auditoria). Uma conversa aberta por usuário; encerrada pelo suporte
+// (RESOLVIDO/FECHADO), a próxima mensagem abre outra.
+export const CHAT_SUBCATEGORIA = 'Chat do app';
+const CHAT_STATUS_ENCERRADOS = [TicketStatus.RESOLVIDO, TicketStatus.FECHADO];
+
 export interface PaginaLostItems {
   items: SupportTicket[];
   total: number;
@@ -244,7 +252,11 @@ export class SupportService {
     // virar uma notificação pra ele mesmo. Mensagem interna (nota da equipe
     // pra equipe) também nunca notifica o motorista.
     if (!dto.isInternal && authorId !== ticket.openedBy) {
-      await this.notifyTicketOpener(ticket, 'Sua reclamação recebeu uma resposta', `Protocolo ${ticket.protocolo}: ${authorName} respondeu à sua reclamação.`);
+      if (ticket.subcategoria === CHAT_SUBCATEGORIA) {
+        await this.notifyTicketOpener(ticket, 'O suporte respondeu', `${authorName}: ${String(dto.content ?? '').slice(0, 120)}`);
+      } else {
+        await this.notifyTicketOpener(ticket, 'Sua reclamação recebeu uma resposta', `Protocolo ${ticket.protocolo}: ${authorName} respondeu à sua reclamação.`);
+      }
     }
     return saved;
   }
@@ -552,6 +564,57 @@ export class SupportService {
     }
     const passageiro = await this.resolvePassageiro(userId);
     return this.addMessage(id, { content: dto.content, attachmentUrl: dto.attachmentUrl, isInternal: false }, userId, passageiro.name);
+  }
+
+  /* ═══════════════════ Chat com o suporte — App (passageiro e motorista) ════ */
+  // COMP-F8-01. Usuário e tenant sempre do JWT (motorista/passageiro do `sub`);
+  // nunca do corpo. Mensagens internas da equipe nunca aparecem no app.
+
+  private async autorChat(userId: string, papel: 'PASSAGEIRO' | 'MOTORISTA'): Promise<{ id: string; tenantId: string; name: string }> {
+    return papel === 'MOTORISTA' ? this.resolveMotorista(userId) : this.resolvePassageiro(userId);
+  }
+
+  private chatAberto(userId: string): Promise<SupportTicket | null> {
+    return this.ticketRepo.createQueryBuilder('t')
+      .where('t.opened_by = :userId', { userId })
+      .andWhere('t.tipo = :tipo', { tipo: TicketTipo.SOLICITACAO })
+      .andWhere('t.subcategoria = :sub', { sub: CHAT_SUBCATEGORIA })
+      .andWhere('t.status NOT IN (:...encerrados)', { encerrados: CHAT_STATUS_ENCERRADOS })
+      .orderBy('t.created_at', 'DESC')
+      .getOne();
+  }
+
+  async getChatSuporte(userId: string, papel: 'PASSAGEIRO' | 'MOTORISTA'): Promise<{ ticket: SupportTicket | null; messages: TicketMessage[] }> {
+    await this.autorChat(userId, papel);
+    const ticket = await this.chatAberto(userId);
+    return { ticket, messages: ticket ? await this.getMessages(ticket.id, false) : [] };
+  }
+
+  async enviarMensagemChat(
+    userId: string,
+    papel: 'PASSAGEIRO' | 'MOTORISTA',
+    dto: { content: string; attachmentUrl?: string },
+  ): Promise<{ ticket: SupportTicket; message: TicketMessage }> {
+    const autor = await this.autorChat(userId, papel);
+    const content = String(dto.content ?? '').trim();
+    if (!content) throw new BadRequestException('Escreva a mensagem.');
+
+    let ticket = await this.chatAberto(userId);
+    if (!ticket) {
+      ticket = await this.create({
+        subject: 'Chat com o suporte',
+        description: content.slice(0, 500),
+        category: TicketCategory.OPERACIONAL,
+        subcategoria: CHAT_SUBCATEGORIA,
+        priority: TicketPriority.MEDIA,
+        tipo: TicketTipo.SOLICITACAO,
+        relacionadoTipo: papel === 'MOTORISTA' ? RelacionadoTipo.MOTORISTA : RelacionadoTipo.PASSAGEIRO,
+        relacionadoId: autor.id,
+        anexos: [],
+      }, userId, autor.tenantId);
+    }
+    const message = await this.addMessage(ticket.id, { content, attachmentUrl: dto.attachmentUrl, isInternal: false }, userId, autor.name);
+    return { ticket, message };
   }
 
   /* ═══════════════════ Objetos Perdidos — App Passageiro (self-service) ════ */

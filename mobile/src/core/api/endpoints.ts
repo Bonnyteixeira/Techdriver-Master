@@ -296,6 +296,9 @@ export const Endpoints = {
   // (mobile/src/modules/shared/faq) — backend tem um controller espelhado
   // por perfil (help-articles-driver.controller.ts /
   // help-articles-passenger.controller.ts), por isso o `base` aqui.
+  // COMP-F8-01 — chat com o suporte (Central de Ajuda).
+  SUPPORT_CHAT: (base: ActorBase) => `/${base}/me/support-chat`,
+  SUPPORT_CHAT_MESSAGES: (base: ActorBase) => `/${base}/me/support-chat/messages`,
   HELP_CATEGORIES: (base: ActorBase) => `/${base}/me/help/categories`,
   HELP_ARTICLES: (base: ActorBase) => `/${base}/me/help/articles`,
   HELP_ARTICLES_POPULAR: (base: ActorBase) => `/${base}/me/help/articles/popular`,
