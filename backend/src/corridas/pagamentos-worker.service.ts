@@ -1,7 +1,8 @@
 import { executarComoRede } from '../common/rls/rls-context';
-import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, OnModuleDestroy, Optional } from '@nestjs/common';
 import { PaymentsService } from '../payments/payments.service';
 import { CorridasService } from './corridas.service';
+import { CobrancasMotoristaService } from '../cobrancas-motorista/cobrancas-motorista.service';
 
 // Etapa 2 — rede de segurança dos pagamentos da corrida, mesmo padrão do
 // SettlementOutboxWorkerService (setInterval + claim atômico no banco):
@@ -23,6 +24,8 @@ export class PagamentosWorkerService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly paymentsService: PaymentsService,
     private readonly corridasService: CorridasService,
+    // MEN-04 / DIA-01 — Pix/boleto do motorista vencido ou conciliado.
+    @Optional() private readonly cobrancasMotorista?: CobrancasMotoristaService,
   ) {}
 
   onModuleInit(): void {
@@ -42,6 +45,7 @@ export class PagamentosWorkerService implements OnModuleInit, OnModuleDestroy {
       const efeitos = await this.paymentsService.processarPendencias();
       if (efeitos.length > 0) {
         await this.corridasService.aplicarEfeitosPagamento(efeitos);
+        await this.cobrancasMotorista?.aplicarEfeitos(efeitos);
         this.logger.log(`Pendências de pagamento: ${efeitos.length} efeito(s) aplicado(s)`);
       }
       const canceladas = await this.corridasService.cancelarRecusasExpiradas();

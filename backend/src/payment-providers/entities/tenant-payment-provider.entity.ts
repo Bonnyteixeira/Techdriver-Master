@@ -59,6 +59,12 @@ export class TenantPaymentProvider {
   @Column({ name: 'pix_expiracao_minutos', type: 'int', nullable: true })
   pixExpiracaoMinutos: number | null;
 
+  // MEN-08 — tarifa do boleto neste gateway (R$), cadastrada no painel. Somada
+  // à parcela da mensalidade quando o plano repassa o custo
+  // (`paymentConfig.boletoRepasseCustos`). Null = sem custo cadastrado.
+  @Column({ name: 'custo_boleto', type: 'decimal', precision: 10, scale: 2, nullable: true })
+  custoBoleto: number | null;
+
   @Column({ name: 'url_callback', nullable: true })
   urlCallback: string | null;
 

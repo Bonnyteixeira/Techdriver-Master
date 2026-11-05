@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Optional, UnauthorizedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { Payment, PaymentStatus } from '../payments/entities/payment.entity';
@@ -9,6 +9,7 @@ import { SituacaoGateway } from '../payment-providers/interfaces/payment-provide
 import { EfeitoPagamento, PaymentsService } from '../payments/payments.service';
 import { WalletsService } from '../wallets/wallets.service';
 import { CorridasService } from '../corridas/corridas.service';
+import { CobrancasMotoristaService } from '../cobrancas-motorista/cobrancas-motorista.service';
 import { SaqueAutomaticoService } from '../withdrawals/saque-automatico.service';
 import { AsaasAdapter } from '../payment-providers/adapters/asaas.adapter';
 import { WebhookEvent } from './entities/webhook-event.entity';
@@ -51,6 +52,9 @@ export class WebhooksService {
     private readonly corridasService: CorridasService,
     private readonly saqueAutomatico: SaqueAutomaticoService,
     private readonly asaasAdapter: AsaasAdapter,
+    // MEN-04 / DIA-01 — efeitos de mensalidade/diária; opcional só para os
+    // testes antigos que montam o service sem ele.
+    @Optional() private readonly cobrancasMotorista?: CobrancasMotoristaService,
   ) {}
 
   // Escrita interna do sistema (disparada pelo próprio Asaas, não por um
@@ -256,9 +260,10 @@ export class WebhooksService {
     await this.registrarEvento(provider.fornecedor, result.eventId, provider.id, efeito?.status ?? 'SEM_MUDANCA');
   }
 
-  /** Efeitos no domínio dono da referência (corrida: despacho, status, push). */
+  /** Efeitos no domínio dono da referência (corrida: despacho, status, push; mensalidade/diária: baixa). */
   private async aplicarEfeitos(efeitos: EfeitoPagamento[]): Promise<void> {
     await this.corridasService.aplicarEfeitosPagamento(efeitos);
+    await this.cobrancasMotorista?.aplicarEfeitos(efeitos);
   }
 
   private async eventoJaProcessado(provider: string, eventId: string | undefined): Promise<boolean> {

@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsIn, IsArray, IsInt, Min, Max } from 'class-validator';
+import { IsString, IsOptional, IsIn, IsArray, IsInt, IsNumber, Min, Max } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateTenantPaymentProviderDto {
@@ -53,6 +53,15 @@ export class CreateTenantPaymentProviderDto {
   @Min(5)
   @Max(1440)
   pixExpiracaoMinutos?: number | null;
+
+  // MEN-08 — tarifa do boleto neste gateway (R$), repassada à parcela da
+  // mensalidade quando o plano tem `boletoRepasseCustos`. Ausente = sem custo.
+  @ApiPropertyOptional({ description: 'Custo do boleto no gateway (R$, 0 a 100). Vazio = sem custo.' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(100)
+  custoBoleto?: number | null;
 
   @ApiPropertyOptional()
   @IsOptional()

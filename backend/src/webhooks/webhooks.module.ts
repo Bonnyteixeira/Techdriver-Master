@@ -10,9 +10,10 @@ import { PaymentsModule } from '../payments/payments.module';
 import { WalletsModule } from '../wallets/wallets.module';
 import { CorridasModule } from '../corridas/corridas.module';
 import { WithdrawalsModule } from '../withdrawals/withdrawals.module';
+import { CobrancasMotoristaModule } from '../cobrancas-motorista/cobrancas-motorista.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Payment, Setting, WebhookEvent]), PaymentProvidersModule, PaymentsModule, WalletsModule, CorridasModule, WithdrawalsModule],
+  imports: [TypeOrmModule.forFeature([Payment, Setting, WebhookEvent]), PaymentProvidersModule, PaymentsModule, WalletsModule, CorridasModule, WithdrawalsModule, CobrancasMotoristaModule],
   controllers: [WebhooksController],
   providers: [WebhooksService],
 })

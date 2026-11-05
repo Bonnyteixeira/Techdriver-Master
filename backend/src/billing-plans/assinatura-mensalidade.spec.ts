@@ -6,6 +6,7 @@ import {
   DriverSubscription, MeioMensalidade, SubscriptionPaymentMethod, paymentMethodLegado,
 } from './entities/driver-subscription.entity';
 import { DriverDailyPayment } from './entities/driver-daily-payment.entity';
+import { DriverSubscriptionInstallment } from './entities/driver-subscription-installment.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Role } from '../roles/roles.enum';
 
@@ -17,6 +18,7 @@ const tenantAdmin = { role: Role.TENANT_ADMIN, tenantId: 'tenant-A' };
 const planRepo: any = { findOne: jest.fn() };
 const subRepo: any = { create: jest.fn((x) => x), save: jest.fn(async (x) => ({ id: 'sub-1', ...x })) };
 const motoristaRepo: any = { findOne: jest.fn() };
+const parcelaRepo: any = { find: jest.fn().mockResolvedValue([]), create: jest.fn((x) => x), save: jest.fn(async (x) => x) };
 
 const plano = (billingType: BillingType, paymentConfig: Record<string, unknown> | null = null) => ({
   id: 'plan-1', tenantId: 'tenant-A', billingType, value: 300, paymentConfig,
@@ -34,10 +36,45 @@ describe('Mensalidade do motorista — assinatura', () => {
         { provide: getRepositoryToken(DriverSubscription), useValue: subRepo },
         { provide: getRepositoryToken(DriverDailyPayment), useValue: {} },
         { provide: getRepositoryToken(Motorista), useValue: motoristaRepo },
+        { provide: getRepositoryToken(DriverSubscriptionInstallment), useValue: parcelaRepo },
       ],
     }).compile();
     service = mod.get(BillingPlansService);
     motoristaRepo.findOne.mockResolvedValue({ id: 'd1', tenantId: 'tenant-A' });
+    parcelaRepo.find.mockResolvedValue([]);
+  });
+
+  describe('MEN-08 — parcelas calculadas no servidor', () => {
+    it('soma das parcelas bate exatamente com o plano (resto em centavos na 1ª)', () => {
+      const p = BillingPlansService.calcularParcelas(100, 3, new Date('2026-11-01T12:00:00Z'));
+      expect(p.map((x) => x.valor)).toEqual([33.34, 33.33, 33.33]);
+      expect(p.reduce((s, x) => s + Math.round(x.valor * 100), 0)).toBe(10000);
+    });
+
+    it('vencimentos escalonados dentro do ciclo de 30 dias (1º em 3 dias, depois a cada 30/n)', () => {
+      const p = BillingPlansService.calcularParcelas(300, 3, new Date('2026-11-01T12:00:00Z'));
+      expect(p.map((x) => x.vencimento)).toEqual(['2026-11-04', '2026-11-14', '2026-11-24']);
+    });
+
+    it('à vista = uma parcela com o valor cheio', () => {
+      expect(BillingPlansService.calcularParcelas(250, 1, new Date('2026-11-01T12:00:00Z')))
+        .toEqual([{ numero: 1, valor: 250, vencimento: '2026-11-04' }]);
+    });
+
+    it('não cria parcelas para COMMISSION/DAILY_FEE nem sem meio', async () => {
+      const r1 = await service.criarParcelasDoCiclo({ id: 's', driverId: 'd1', installments: 1, meio: MeioMensalidade.PIX } as any, plano(BillingType.DAILY_FEE) as any, 'tenant-A', 1, new Date());
+      const r2 = await service.criarParcelasDoCiclo({ id: 's', driverId: 'd1', installments: 1, meio: null } as any, plano(BillingType.MONTHLY_SUBSCRIPTION) as any, 'tenant-A', 1, new Date());
+      expect(r1).toEqual([]);
+      expect(r2).toEqual([]);
+      expect(parcelaRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('idempotente: ciclo já gerado não duplica', async () => {
+      parcelaRepo.find.mockResolvedValue([{ id: 'p1' }]);
+      const r = await service.criarParcelasDoCiclo({ id: 's', driverId: 'd1', installments: 2, meio: MeioMensalidade.BOLETO } as any, plano(BillingType.MONTHLY_SUBSCRIPTION) as any, 'tenant-A', 1, new Date());
+      expect(r).toEqual([{ id: 'p1' }]);
+      expect(parcelaRepo.save).not.toHaveBeenCalled();
+    });
   });
 
   describe('MEN-06 — meio separado do número de parcelas', () => {
@@ -97,6 +134,16 @@ describe('Mensalidade do motorista — assinatura', () => {
       planRepo.findOne.mockResolvedValue(plano(tipo, {}));
       await expect(service.createSubscription('d1', 'plan-1', tenantAdmin, undefined, SubscriptionPaymentMethod.PARCELADO, 2))
         .rejects.toThrow('não têm mensalidade parcelável');
+    });
+
+    it('MEN-08 — boleto em 3x cria as 3 parcelas do 1º ciclo no servidor', async () => {
+      planRepo.findOne.mockResolvedValue(plano(BillingType.MONTHLY_SUBSCRIPTION, cfg));
+      await service.createSubscription('d1', 'plan-1', tenantAdmin, undefined, undefined, 3, MeioMensalidade.BOLETO);
+      expect(parcelaRepo.save).toHaveBeenCalledWith([
+        expect.objectContaining({ tenantId: 'tenant-A', subscriptionId: 'sub-1', driverId: 'd1', ciclo: 1, numero: 1, totalParcelas: 3, meio: 'BOLETO', valor: 100 }),
+        expect.objectContaining({ numero: 2, valor: 100 }),
+        expect.objectContaining({ numero: 3, valor: 100 }),
+      ]);
     });
 
     it('plano legado sem meios configurados não parcela', async () => {

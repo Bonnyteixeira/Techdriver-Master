@@ -39,6 +39,8 @@ export interface Gateway {
   chavePix?: string | null;
   // P0-07 / CAP-14 — validade (min) do Pix gerado por este gateway; null = padrão do servidor (15).
   pixExpiracaoMinutos?: number | null;
+  // MEN-08 — tarifa do boleto (R$) repassada à parcela da mensalidade; null = sem custo.
+  custoBoleto?: number | null;
 }
 
 function mapGateway(raw: any): Gateway {
@@ -49,6 +51,7 @@ function mapGateway(raw: any): Gateway {
     ultimoTeste: raw.ultimoTeste, criadoEm: raw.createdAt,
     certificado: raw.certificado ?? null, chavePix: raw.chavePix ?? null,
     pixExpiracaoMinutos: raw.pixExpiracaoMinutos ?? null,
+    custoBoleto: raw.custoBoleto != null ? Number(raw.custoBoleto) : null,
   };
 }
 
