@@ -47,3 +47,33 @@ describe('MapsService.computeRoute (Routes API)', () => {
     expect(await maps.computeRoute(pontos)).toBeNull();
   });
 });
+
+// COMP-F1-03 — busca de endereço restrita à área da franquia.
+describe('MapsService.placesAutocomplete — COMP-F1-03', () => {
+  const config = { get: jest.fn().mockReturnValue('') };
+  const settings = { findAll: jest.fn() };
+  const fetchMock = jest.fn();
+  let maps: MapsService;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (global as any).fetch = fetchMock;
+    settings.findAll.mockResolvedValue({ GOOGLE_MAPS_API_KEY: 'chave-teste' });
+    fetchMock.mockResolvedValue({ json: async () => ({ status: 'OK', predictions: [] }) });
+    maps = new MapsService(config as any, settings as any);
+  });
+
+  it('com a área da franquia: locationrestriction retangular (sugestão fora da área não vem)', async () => {
+    await maps.placesAutocomplete('rua', 's1', -21.1, -47.8, { sul: -21.3, oeste: -48, norte: -21, leste: -47.6 });
+    const url = new URL(fetchMock.mock.calls[0][0]);
+    expect(url.searchParams.get('locationrestriction')).toBe('rectangle:-21.3,-48|-21,-47.6');
+    expect(url.searchParams.get('location')).toBeNull();
+  });
+
+  it('sem área configurada: só o viés pela posição do passageiro (como antes)', async () => {
+    await maps.placesAutocomplete('rua', 's1', -21.1, -47.8, null);
+    const url = new URL(fetchMock.mock.calls[0][0]);
+    expect(url.searchParams.get('locationrestriction')).toBeNull();
+    expect(url.searchParams.get('location')).toBe('-21.1,-47.8');
+  });
+});

@@ -4,8 +4,12 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import Redis from 'ioredis';
 import { Geofence, GeofenceStatus } from './entities/geofence.entity';
-import { pontoEmCerca, Ponto } from '../common/geo/geo.util';
+import { pontoEmCerca, Ponto, Retangulo, retanguloDasCercas } from '../common/geo/geo.util';
 import { MetricsService } from '../observability/metrics.service';
+
+// COMP-F1-03 — folga além da área de atendimento na busca de endereços (destino
+// logo depois do limite da cerca, bairro vizinho).
+export const MARGEM_BUSCA_ENDERECO_KM = 10;
 
 // ───────────────────────────────────────────────────────────────────────────────
 // Gate Cercas Geográficas — Critério 6 (BUG CRÍTICO DE NEGÓCIO).
@@ -243,6 +247,18 @@ export class GeofenceRulesService implements OnModuleInit, OnModuleDestroy {
     if (cercas.length === 0) return 'NAO_CONFIGURADA';
     if (!ponto || !Number.isFinite(ponto.lat) || !Number.isFinite(ponto.lng)) return 'FORA';
     return cercas.some((c) => pontoEmCerca(ponto, c)) ? 'DENTRO' : 'FORA';
+  }
+
+  /**
+   * COMP-F1-03 — retângulo da área de atendimento (mesmas cercas de
+   * cobertura()) com margem, para restringir a busca de endereços do app.
+   * null = área não configurada (ou CIDADE_INTEIRA): a busca segue só com
+   * viés pela posição do passageiro.
+   */
+  async retanguloDaCobertura(tenantId: string, margemKm = MARGEM_BUSCA_ENDERECO_KM): Promise<Retangulo | null> {
+    const cercas = (await this.carregarCercas(tenantId)).filter((c) =>
+      c.tenantId === tenantId && !c.categoriaUrbana && c.regras?.permitirEmbarque !== false);
+    return retanguloDasCercas(cercas, margemKm);
   }
 
   /** RN-043 — 422 `FORA_DA_AREA_DE_COBERTURA` quando a origem está fora da área da franquia. */

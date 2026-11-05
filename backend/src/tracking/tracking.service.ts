@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Location } from './entities/location.entity';
@@ -10,6 +10,7 @@ import { Corrida, CorridaStatus } from '../corridas/entities/corrida.entity';
 import { Motorista } from '../motoristas/entities/motorista.entity';
 import { haversineKm } from '../common/utils/haversine.util';
 import { RideEventsService } from '../ride-events/ride-events.service';
+import { GeofenceRulesService } from '../geofences/geofence-rules.service';
 
 // Card 02 — Corrida Aceita / Estado 08 — Chegada ao Destino. Mesma técnica de
 // estimativa em linha reta (haversine) já usada em CorridasService, agora
@@ -42,6 +43,8 @@ export class TrackingService {
     private readonly motoristasRepository: Repository<Motorista>,
     private readonly mapsService: MapsService,
     private readonly rideEventsService: RideEventsService,
+    // COMP-F1-03 — opcional: testes unitários antigos montam o serviço sem ele.
+    @Optional() private readonly geofenceRules?: GeofenceRulesService,
   ) {}
 
   // Hardening M-08 (CRÍTICO): driverId/tenantId do corpo NUNCA são autoritativos.
@@ -296,8 +299,13 @@ export class TrackingService {
     return this.mapsService.getNearbyGasStations(lat, lng, radiusMeters);
   }
 
-  async placesAutocomplete(input: string, sessionToken: string, lat?: number, lng?: number) {
-    return this.mapsService.placesAutocomplete(input, sessionToken, lat, lng);
+  // COMP-F1-03 — busca restrita à área de atendimento do tenant do usuário
+  // (JWT). Falha ao ler as cercas nunca derruba a busca: cai no viés antigo.
+  async placesAutocomplete(input: string, sessionToken: string, lat?: number, lng?: number, tenantId?: string | null) {
+    const restricao = tenantId && this.geofenceRules
+      ? await this.geofenceRules.retanguloDaCobertura(tenantId).catch(() => null)
+      : null;
+    return this.mapsService.placesAutocomplete(input, sessionToken, lat, lng, restricao);
   }
 
   async placeDetails(placeId: string, sessionToken: string) {

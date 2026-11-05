@@ -262,14 +262,22 @@ export class MapsService {
   // location+radius (prioriza resultados perto do passageiro, sem
   // restringir a busca só a essa área). Sem fallback — sem chave/sem cota,
   // volta lista vazia (mesmo espírito de getNearbyGasStations acima).
-  async placesAutocomplete(input: string, sessionToken: string, lat?: number, lng?: number): Promise<PlaceSuggestion[]> {
+  // COMP-F1-03 — `restricao` (retângulo da área da franquia) vira
+  // `locationrestriction`: sugestão fora da área nem aparece. Sem ela, só o
+  // viés pela posição do passageiro (como antes).
+  async placesAutocomplete(
+    input: string, sessionToken: string, lat?: number, lng?: number,
+    restricao?: { sul: number; oeste: number; norte: number; leste: number } | null,
+  ): Promise<PlaceSuggestion[]> {
     const apiKey = await this.resolveApiKey();
     if (!apiKey || !input.trim()) return [];
     try {
       const params = new URLSearchParams({
         input, key: apiKey, language: 'pt-BR', components: 'country:br', sessiontoken: sessionToken,
       });
-      if (lat != null && lng != null) {
+      if (restricao) {
+        params.set('locationrestriction', `rectangle:${restricao.sul},${restricao.oeste}|${restricao.norte},${restricao.leste}`);
+      } else if (lat != null && lng != null) {
         params.set('location', `${lat},${lng}`);
         params.set('radius', '30000');
       }
