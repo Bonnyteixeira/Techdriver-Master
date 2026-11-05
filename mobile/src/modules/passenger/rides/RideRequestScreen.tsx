@@ -198,6 +198,15 @@ export default function RideRequestScreen() {
     return () => { cancelled = true; };
   }, []);
 
+  // COMP-F1-02 — atalho Casa/Trabalho da Home: destino já escolhido, origem
+  // pelo GPS (diferente do "Solicitar novamente", que repete a origem).
+  const atalhoDestino: LocalPoint | undefined = route.params?.atalhoDestino;
+  useEffect(() => {
+    if (!atalhoDestino) return;
+    setDestinationLocal(atalhoDestino);
+    setPhase('confirm');
+  }, [atalhoDestino]);
+
   // TELA-12 — ponto de embarque ajustado no mapa (PickupAdjustScreen devolve
   // por params). Trocar a origem dispara a recotação normal da tela.
   const pickupAjustado: LocalPoint | undefined = route.params?.pickupAjustado;
