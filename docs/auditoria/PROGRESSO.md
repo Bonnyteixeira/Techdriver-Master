@@ -497,11 +497,11 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | COMP-F0-01 | C | Detecção de cidade por GPS no onboarding (PRD) | P2 | 1 | ✅ | P2-07, DOC-14 | ff2e236 | mobile/src/modules/onboarding/location/cityByGps.test.ts (6) |
 | COMP-F0-02 | C | Passageiro nasce ATIVO sem verificação (resolver junto com OTP) | P1 | 1 | ✅ | RN-038 | 17a40fc | backend/src/passenger-registration/passenger-registration.service.spec.ts › RN-038 (2) |
 | COMP-F0-03 | D | Tela explicativa antes do pedido de notificações | P1 | 1 | ✅ (↪ TELA-06) | ↪ TELA-06 | 7d9ede8 | ↪ |
-| COMP-F1-01 | C | `showsUserLocation={false}` (`HomeMap.tsx:300`) | P2 | 3 | ⬜ | — | | |
-| COMP-F1-02 | C | Atalhos Casa/Trabalho na Home | P2 | 3 | ⬜ | — | | |
-| COMP-F1-03 | C | Places Autocomplete restrito à área da franquia | P2 | 3 | ⬜ | P0-13 | | |
+| COMP-F1-01 | C | `showsUserLocation={false}` (`HomeMap.tsx:300`) | P2 | 3 | ✅ | — | 76bb5df | mobile/src/modules/passenger/home/userLocation.test.ts › COMP-F1-01 (2) |
+| COMP-F1-02 | C | Atalhos Casa/Trabalho na Home | P2 | 3 | ✅ | — | 688fe35 | mobile/src/modules/passenger/home/homeShortcuts.test.ts › COMP-F1-02 (2) |
+| COMP-F1-03 | C | Places Autocomplete restrito à área da franquia | P2 | 3 | ✅ | P0-13 | 4911e24 | backend/src/tracking/maps.service.spec.ts › placesAutocomplete — COMP-F1-03 (2); common/geo/geo.util.spec.ts › retanguloDasCercas (COMP-F1-03) (3) |
 | COMP-F2-01 | C | Distância exibida e polyline de fontes diferentes | P1 | 3 | ✅ | P0-12 | 86f7fdc | mobile/src/modules/passenger/rides/rideRoute.test.ts › COMP-F2-01 — linha do mapa e distância da mesma fonte (2) |
-| COMP-F2-02 | C | `requiresManualApproval`/`allowsIntercity` não aplicados na validação da categoria | P2 | 3 | ⬜ | — | | |
+| COMP-F2-02 | C | `requiresManualApproval`/`allowsIntercity` não aplicados na validação da categoria | P2 | 3 | ✅ | — | f0a17c7 | backend/src/corridas/corridas.service.spec.ts › COMP-F2-02 (4) |
 | COMP-F3-01 | D | Pix em dry-run gera QR quebrado | P0 | 2 | ⬜ | ↪ P0-02 | | |
 | COMP-F3-02 | D | Dinheiro não valida `aceitaDinheiro` | P1 | 2 | ⬜ | ↪ RN-045 | | |
 | COMP-F3-03 | C | Carteira inexistente gera erro engolido na reserva | P1 | 2 | ⬜ | — | | |
