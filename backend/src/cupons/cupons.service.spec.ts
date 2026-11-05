@@ -399,5 +399,36 @@ describe('CuponsService', () => {
       expect(result.aplicado).toBe(false);
       expect(mockRepo.findOne).not.toHaveBeenCalled();
     });
+
+    // P0-09 / RN-063 — o consumo roda na transação do fechamento da corrida
+    // (sem abrir outra): commita ou desfaz junto com a trava FINALIZADA.
+    describe('P0-09 — dentro da transação do fechamento', () => {
+      const txFechamento = () => ({
+        query: jest.fn().mockResolvedValue(undefined),
+        getRepository: (entity: any) => (entity === CupomUso ? mockUsosRepo : mockRepo),
+      });
+
+      it('usa o EntityManager recebido (não abre transação própria) e isola por SAVEPOINT', async () => {
+        mockRepo.findOne.mockResolvedValue(makeCupom('tenant-A'));
+        const tx = txFechamento();
+        const r = await service.registrarUsoAtomico({
+          cupomId: 'cupom-tenant-A', passageiroId: 'pass-1', corridaId: 'corrida-1', tenantId: 'tenant-A', valorDesconto: 15,
+        }, tx as any);
+        expect(r.aplicado).toBe(true);
+        expect(mockRepo.manager.transaction).not.toHaveBeenCalled();
+        expect(tx.query.mock.calls.map((c: any[]) => c[0])).toEqual(['SAVEPOINT cupom_uso', 'RELEASE SAVEPOINT cupom_uso']);
+      });
+
+      it('23505 (uso da corrida gravado em paralelo) volta ao SAVEPOINT e devolve aplicado:false sem abortar o fechamento', async () => {
+        mockRepo.findOne.mockResolvedValue(makeCupom('tenant-A'));
+        mockUsosRepo.save.mockRejectedValueOnce(Object.assign(new Error('duplicate key'), { code: '23505' }));
+        const tx = txFechamento();
+        const r = await service.registrarUsoAtomico({
+          cupomId: 'cupom-tenant-A', passageiroId: 'pass-1', corridaId: 'corrida-1', tenantId: 'tenant-A', valorDesconto: 15,
+        }, tx as any);
+        expect(r).toEqual({ aplicado: false, motivo: 'Cupom já consumido por esta corrida' });
+        expect(tx.query).toHaveBeenCalledWith('ROLLBACK TO SAVEPOINT cupom_uso');
+      });
+    });
   });
 });

@@ -2,7 +2,7 @@ import {
   Injectable, NotFoundException, ConflictException, ForbiddenException, Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { Cupom, CupomStatus, TipoDesconto } from './entities/cupom.entity';
 import { CupomUso } from './entities/cupom-uso.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
@@ -346,10 +346,38 @@ export class CuponsService {
     corridaId: string;
     tenantId: string;
     valorDesconto: number;
-  }): Promise<{ aplicado: boolean; motivo?: string }> {
+  }, transacao?: EntityManager): Promise<{ aplicado: boolean; motivo?: string }> {
     if (!(params.valorDesconto > 0)) return { aplicado: false, motivo: 'Desconto zerado' };
 
-    return this.repo.manager.transaction(async (manager) => {
+    // P0-09 / RN-063 — dentro da transação do fechamento da corrida: o uso do
+    // cupom commita (ou desfaz) junto com a trava FINALIZADA e os valores. O
+    // SAVEPOINT isola um 23505 de uq_cupom_usos_corrida (desfaz só o
+    // increment + insert e devolve aplicado:false) sem abortar o fechamento.
+    if (transacao) {
+      await transacao.query('SAVEPOINT cupom_uso');
+      try {
+        const r = await this.consumirSobLock(transacao, params);
+        await transacao.query('RELEASE SAVEPOINT cupom_uso');
+        return r;
+      } catch (err: any) {
+        await transacao.query('ROLLBACK TO SAVEPOINT cupom_uso');
+        if (err?.code === '23505') return { aplicado: false, motivo: 'Cupom já consumido por esta corrida' };
+        throw err;
+      }
+    }
+
+    return this.repo.manager.transaction((manager) => this.consumirSobLock(manager, params)).catch((err: any) => {
+      if (err?.code === '23505') return { aplicado: false, motivo: 'Cupom já consumido por esta corrida' };
+      throw err;
+    });
+  }
+
+  private async consumirSobLock(manager: EntityManager, params: {
+    cupomId: string; passageiroId: string; corridaId: string; tenantId: string; valorDesconto: number;
+  }): Promise<{ aplicado: boolean; motivo?: string }> {
+    // Mesmo corpo de antes (lock → reconfere → escreve), agora reaproveitado
+    // pela transação própria e pela transação do fechamento da corrida.
+    {
       const cupomRepo = manager.getRepository(Cupom);
       const usosRepo = manager.getRepository(CupomUso);
 
@@ -383,9 +411,6 @@ export class CuponsService {
         tenantId: params.tenantId, valorDesconto: params.valorDesconto,
       }));
       return { aplicado: true };
-    }).catch((err: any) => {
-      if (err?.code === '23505') return { aplicado: false, motivo: 'Cupom já consumido por esta corrida' };
-      throw err;
-    });
+    }
   }
 }

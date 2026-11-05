@@ -2542,21 +2542,12 @@ export class CorridasService {
       geoPonto(corrida.destinoLat, corrida.destinoLng), 'permitirFinalizacaoCorrida',
     );
 
-    // C-05 (hardening): trava atômica de fechamento — o banco arbitra qual
-    // requisição fecha a corrida. Antes, N chamadas concorrentes de finalizar()
-    // passavam todas pela checagem de status e rodavam os efeitos colaterais
-    // não idempotentes (increment de total_rides do passageiro e do motorista,
-    // evento RIDE_COMPLETED, notificação) N vezes. O repasse financeiro já era
-    // protegido por índice único no banco (idx_wallet_tx_settlement_idempotency),
-    // mas os contadores e a linha do tempo não. A partir daqui, só quem venceu
-    // o UPDATE condicional prossegue; os demais recebem 409.
-    const claim = await this.corridasRepository.update(
-      { id, status: CorridaStatus.EM_ANDAMENTO },
-      { status: CorridaStatus.FINALIZADA },
-    );
-    if (!claim.affected) {
-      throw new ConflictException('Corrida não pode ser finalizada no status atual — outra requisição já a finalizou');
-    }
+    // P0-09 / RN-063 — daqui até a transação do fechamento (abaixo) é só
+    // CÁLCULO (leituras): nada é gravado antes da trava FINALIZADA, que agora
+    // nasce na MESMA transação dos valores, do uso do cupom, do outbox de
+    // liquidação e dos contadores. Antes a trava (C-05) era um UPDATE solto
+    // antes do cálculo: um erro no meio (motor de tarifa, cupom, banco)
+    // deixava a corrida FINALIZADA sem valor, sem repasse e sem outbox.
 
     // TD-A09 (Remediação Go-Live): `distanciaKm`/`duracaoMinutos` vêm do app do
     // motorista e alimentam linearmente o PricingEngine (km * pricePerKm) e,
@@ -2717,71 +2708,78 @@ export class CorridasService {
     // capado na própria comissão: nunca deixa o repasse ao motorista
     // negativo nem "cria dinheiro" — o que o passageiro paga (valorFinal
     // abaixo) é SEMPRE = valorMotorista + comissaoPlataforma (já líquida).
-    let comissaoPlataforma = comissaoBruta;
-    let descontoAplicado = 0;
-    if (corrida.cupomId) {
-      const revalidacao = await this.cuponsService.validarParaCorrida({
+    // P0-09: a revalidação (leitura) acontece aqui; o CONSUMO do cupom vai
+    // para dentro da transação do fechamento.
+    const revalidacaoCupom = corrida.cupomId
+      ? await this.cuponsService.validarParaCorrida({
         codigo: corrida.cupomCodigo ?? '', tenantId: corrida.tenantId, categoriaId: corrida.categoriaId ?? null,
         passageiroId: corrida.passageiroId, valorCorrida: valorSubtotal,
-      });
-      if (revalidacao.valido && revalidacao.cupom && revalidacao.desconto > 0) {
+      })
+      : null;
+    if (revalidacaoCupom && !(revalidacaoCupom.valido && revalidacaoCupom.cupom && revalidacaoCupom.desconto > 0)) {
+      this.logger.warn(`Corrida ${id}: cupom ${corrida.cupomCodigo} não é mais válido no fechamento (${revalidacaoCupom.mensagem}) — finalizada sem desconto.`);
+    }
+
+    const finalizadoAt = finalizadoAtBase;
+    // P0-09 / RN-063 — fechamento atômico. Uma transação só: (1) trava
+    // FINALIZADA com UPDATE condicional (status = EM_ANDAMENTO) — a linha fica
+    // presa até o commit, então um finalizar() concorrente espera e, depois,
+    // não acha mais EM_ANDAMENTO (409, C-05); (2) consumo do cupom; (3) valores
+    // finais; (4) evento de liquidação no outbox (achado L — se o processo
+    // cair logo depois do commit, a reconciliação do SettlementOutboxWorker
+    // liquida); (5) contadores de corridas do passageiro/motorista. Qualquer
+    // erro desfaz tudo e a corrida continua EM_ANDAMENTO, pronta para o
+    // motorista tentar de novo — nunca mais FINALIZADA sem valor nem repasse.
+    let outboxId: string | null = null;
+    let comissaoPlataforma = comissaoBruta;
+    let descontoAplicado = 0;
+    let cupomNaoAplicado: string | null = null;
+    await this.corridasRepository.manager.transaction(async (manager) => {
+      const corridasTx = manager.getRepository(Corrida);
+      const claim = await corridasTx.update(
+        { id, status: CorridaStatus.EM_ANDAMENTO },
+        { status: CorridaStatus.FINALIZADA, finalizadoAt: finalizadoAtBase },
+      );
+      if (!claim.affected) {
+        throw new ConflictException('Corrida não pode ser finalizada no status atual — outra requisição já a finalizou');
+      }
+
+      if (revalidacaoCupom?.valido && revalidacaoCupom.cupom && revalidacaoCupom.desconto > 0) {
         const consumo = await this.cuponsService.registrarUsoAtomico({
-          cupomId: revalidacao.cupom.id, passageiroId: corrida.passageiroId, corridaId: corrida.id,
-          tenantId: corrida.tenantId, valorDesconto: revalidacao.desconto,
-        });
+          cupomId: revalidacaoCupom.cupom.id, passageiroId: corrida.passageiroId, corridaId: corrida.id,
+          tenantId: corrida.tenantId, valorDesconto: revalidacaoCupom.desconto,
+        }, manager);
         if (consumo.aplicado) {
-          descontoAplicado = Math.min(revalidacao.desconto, comissaoBruta);
+          descontoAplicado = Math.min(revalidacaoCupom.desconto, comissaoBruta);
           comissaoPlataforma = +(comissaoBruta - descontoAplicado).toFixed(2);
         } else {
           // Perdeu a corrida por limite (total ou por usuário) esgotado por
           // outra corrida concorrente entre create() e finalizar() — a
           // corrida finaliza normalmente, só sem o desconto. Nunca bloqueia
           // o fechamento por causa de um cupom.
-          this.logger.warn(`Corrida ${id}: cupom ${corrida.cupomCodigo} não pôde ser consumido no fechamento (${consumo.motivo}) — finalizada sem desconto.`);
-          void this.rideEventsService.registrar({
-            rideId: id, tenantId: corrida.tenantId, event: 'SECURITY_EVENT',
-            metadata: { tipo: 'CUPOM_NAO_APLICADO_NO_FECHAMENTO', cupomId: corrida.cupomId, cupomCodigo: corrida.cupomCodigo, motivo: consumo.motivo },
-          }).catch(() => {});
+          cupomNaoAplicado = consumo.motivo ?? 'não aplicado';
         }
-      } else {
-        this.logger.warn(`Corrida ${id}: cupom ${corrida.cupomCodigo} não é mais válido no fechamento (${revalidacao.mensagem}) — finalizada sem desconto.`);
       }
-    }
-    const valorFinal = +(valorFinalBruto - descontoAplicado).toFixed(2);
+      const valorFinalTx = +(valorFinalBruto - descontoAplicado).toFixed(2);
+      // Gate de Correção (Achado 3) — `comissaoPlataforma` é só a comissão da
+      // CORRIDA-BASE (sem serviços); a coluna persistida e a reconciliação de
+      // pagamento precisam da comissão TOTAL real, senão a conservação
+      // (valorFinal = valorMotorista + comissaoPlataforma) quebra por
+      // exatamente `valorFranquiaServicos`.
+      const comissaoTotalTx = +(comissaoPlataforma + valorFranquiaServicos).toFixed(2);
 
-    // Gate de Correção (Achado 3) — `comissaoPlataforma` (var. acima) é só a
-    // comissão da CORRIDA-BASE (sem serviços), usada por `liquidarRepasses`
-    // pra alimentar o split OperationalRule Franquia×Matriz — o que credita
-    // ali NUNCA pode incluir a fatia dos serviços personalizados (essa vai
-    // 100% pra franquia, nunca pra Matriz). Mas a coluna persistida e a
-    // reconciliação de pagamento precisam da comissão TOTAL real, senão a
-    // conservação financeira (valorFinal = valorMotorista + comissaoPlataforma)
-    // quebra por exatamente `valorFranquiaServicos`.
-    const comissaoPlataformaTotal = +(comissaoPlataforma + valorFranquiaServicos).toFixed(2);
-
-    const finalizadoAt = finalizadoAtBase;
-    // Missão Enterprise Gold (achado L — Outbox pattern) — o evento de
-    // liquidação nasce na MESMA transação que marca a corrida FINALIZADA:
-    // se o processo cair um milissegundo depois deste commit, o evento já
-    // está persistido e será processado pela reconciliação
-    // (SettlementOutboxWorkerService), mesmo que o caminho rápido
-    // (liquidarRepasses logo abaixo) nunca chegue a rodar.
-    let outboxId: string | null = null;
-    await this.corridasRepository.manager.transaction(async (manager) => {
-      await manager.getRepository(Corrida).update(id, {
-        status: CorridaStatus.FINALIZADA,
+      await corridasTx.update(id, {
         distanciaKm,
         duracaoMinutos,
         tarifaBase: valorBase,
         tarifaDinamicaMultiplicador: multiplicador,
         tarifaDinamicaValorFixo: acrescimoFixo,
-        valorTotal: valorFinal,
-        comissaoPlataforma: comissaoPlataformaTotal,
+        valorTotal: valorFinalTx,
+        comissaoPlataforma: comissaoTotalTx,
         valorMotorista,
         descontoCupom: descontoAplicado || null,
         pedagios: pedagiosSeguro || null,
         taxaEspera: taxaEsperaSegura || null,
-        finalizadoAt: finalizadoAtBase,
       });
       if (corrida.motoristaId) {
         const outbox = await manager.getRepository(SettlementOutbox).save(manager.getRepository(SettlementOutbox).create({
@@ -2793,20 +2791,33 @@ export class CorridasService {
         }));
         outboxId = outbox.id;
       }
-    });
-    const corridaFinalizada = await this.findOne(id);
 
-    // RN: contadores de "corridas realizadas" e "última corrida" exibidos nos
-    // módulos Motoristas/Passageiros vêm daqui — única transição que fecha
-    // uma corrida de verdade (increment em SQL pra evitar race condition).
-    await this.passageirosRepository.increment({ id: corrida.passageiroId }, 'totalRides', 1);
-    await this.passageirosRepository.update(corrida.passageiroId, { lastRideAt: finalizadoAt });
+      // RN: contadores de "corridas realizadas" e "última corrida" exibidos
+      // nos módulos Motoristas/Passageiros — única transição que fecha uma
+      // corrida de verdade (increment em SQL pra evitar race condition).
+      const passageirosTx = manager.getRepository(Passageiro);
+      await passageirosTx.increment({ id: corrida.passageiroId }, 'totalRides', 1);
+      await passageirosTx.update(corrida.passageiroId, { lastRideAt: finalizadoAt });
+      if (corrida.motoristaId) {
+        const motoristasTx = manager.getRepository(Motorista);
+        await motoristasTx.increment({ id: corrida.motoristaId }, 'totalRides', 1);
+        await motoristasTx.update(corrida.motoristaId, { lastRideAt: finalizadoAt });
+      }
+    });
+    if (cupomNaoAplicado) {
+      this.logger.warn(`Corrida ${id}: cupom ${corrida.cupomCodigo} não pôde ser consumido no fechamento (${cupomNaoAplicado}) — finalizada sem desconto.`);
+      void this.rideEventsService.registrar({
+        rideId: id, tenantId: corrida.tenantId, event: 'SECURITY_EVENT',
+        metadata: { tipo: 'CUPOM_NAO_APLICADO_NO_FECHAMENTO', cupomId: corrida.cupomId, cupomCodigo: corrida.cupomCodigo, motivo: cupomNaoAplicado },
+      }).catch(() => {});
+    }
+    const valorFinal = +(valorFinalBruto - descontoAplicado).toFixed(2);
+    const comissaoPlataformaTotal = +(comissaoPlataforma + valorFranquiaServicos).toFixed(2);
+    const corridaFinalizada = await this.findOne(id);
 
     if (corrida.motoristaId) {
       const motorista = await this.motoristasRepository.findOne({ where: { id: corrida.motoristaId } });
       if (motorista) {
-        await this.motoristasRepository.increment({ id: corrida.motoristaId }, 'totalRides', 1);
-        await this.motoristasRepository.update(corrida.motoristaId, { lastRideAt: finalizadoAt });
         void this.emailService.corridaFinalizada(
           motorista.email,
           motorista.name,
