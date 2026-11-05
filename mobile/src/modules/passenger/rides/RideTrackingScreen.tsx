@@ -11,6 +11,7 @@ import { rideRequestService, RideStatusDto } from '../services/ride-request.serv
 import { passengerService } from '../services/passenger.service';
 import { destinoAposCancelamento } from './rideCancelOutcome';
 import { MOTIVOS_CANCELAMENTO_BUSCA, interpretarErroCancelamento } from './cancelamentoBusca';
+import { ridePaymentService, PagamentoCorridaDto, etapaPagamento } from '../payments/ridePayment.service';
 
 const POLL_INTERVAL_MS = 4000;
 
@@ -42,6 +43,8 @@ export default function RideTrackingScreen() {
 
   const [corrida, setCorrida] = useState<RideStatusDto | null>(null);
   const [nearbyCount, setNearbyCount] = useState<number | null>(null);
+  // F3-16 — status REAL do pagamento (antes a etapa era fixa em "validado").
+  const [pagamento, setPagamento] = useState<PagamentoCorridaDto | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [cancelling, setCancelling] = useState(false);
   // F4-01 — confirmação com motivo antes de cancelar.
@@ -112,8 +115,20 @@ export default function RideTrackingScreen() {
         setCorrida(data);
         if (data.status === 'MOTORISTA_ACEITO' || data.status === 'MOTORISTA_A_CAMINHO') {
           irParaCorridaAceita(corridaId);
+          return;
         } else if (data.status === 'CANCELADA') {
           sairPorCancelamento(data.cancelamentoMotivo);
+          return;
+        }
+        const p = await ridePaymentService.getPagamento(corridaId).catch(() => null);
+        if (cancelled || !p) return;
+        setPagamento(p);
+        // P0-04 — recusa confirmada depois (conciliação/webhook): tela de falha
+        // com nova tentativa na mesma corrida (TELA-20).
+        if (p.podeTentarNovamente && !navigatedRef.current) {
+          navigatedRef.current = true;
+          if (pollRef.current) clearInterval(pollRef.current);
+          navigation.replace(Routes.PASSENGER_PAYMENT_FAILED, { corridaId, metodo: p.metodo, motivo: p.motivoRecusa });
         }
       } catch {
         // rede instável — próximo tick tenta de novo, nunca derruba a tela
@@ -170,6 +185,7 @@ export default function RideTrackingScreen() {
   };
 
   const convocados = corrida?.motoristasConvocados?.length ?? 0;
+  const etapa = etapaPagamento(pagamento?.metodo ?? (corrida?.pagamentoMetodo as any) ?? null, pagamento?.status ?? null);
   // EST-07 — cartão em pré-autorização: o passo do pagamento ainda está ativo.
   const aguardandoPagamento = corrida?.status === 'AGUARDANDO_PAGAMENTO';
   const buscando = !corrida || corrida.status === 'SOLICITADA' || aguardandoPagamento || corrida.status === 'BUSCANDO_MOTORISTA';
@@ -215,7 +231,7 @@ export default function RideTrackingScreen() {
 
         <View style={s.stepsCard}>
           <Step label="Corrida criada" state="done" styles={s} />
-          <Step label={aguardandoPagamento ? 'Validando pagamento' : 'Pagamento validado'} state={aguardandoPagamento ? 'active' : 'done'} styles={s} />
+          <Step label={etapa.label} state={etapa.concluida ? 'done' : 'active'} styles={s} />
           <Step
             label={aguardandoAprovacaoOperacional ? 'Aprovação operacional' : 'Procurando motorista'}
             state={aguardandoPagamento ? 'pending' : aguardandoAprovacaoOperacional ? 'active' : buscando ? 'active' : 'done'}
