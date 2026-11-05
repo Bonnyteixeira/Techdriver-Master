@@ -146,7 +146,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | RN-041 | D | Cotação travada `quote_id` (2–5 min), consumida no create, rejeita expirada ou de outro passageiro | 2 | P0 | 3 | ✅ | ↪ P0-12 | ↪ | ↪ |
 | RN-042 | A | Distância e tempo por rota real na estimativa e no fechamento, com fallback documentado | 2/6 | P0 | 3/6 | 🔄 estimativa ✅ (P0-12); fechamento ⬜ (P0-10, Etapa 6) | P0-12 (estimativa), P0-10 (fechamento) | | |
 | RN-043 | D | Cobertura obrigatória validada já na estimativa | 2 | P0 | 3 | ✅ | ↪ P0-13 | ↪ | ↪ |
-| RN-044 | C | Precedência de tarifa categoria × PricingRule (`category-pricing.engine.ts:100,108-110`); franquia de km/min incluída; multiplicador da cerca (`Geofence.multiplicadorTarifa`) | 2 | P1 | 3 | ✅ | F2-03, F2-04, F2-05 | (este commit) | backend/src/pricing-engine/category-pricing.engine.spec.ts › RN-044 (6); backend/src/geofences/geofence-multiplicador.spec.ts › RN-044 (5); corridas.service.spec.ts (mock do motor alinhado à nova precedência) |
+| RN-044 | C | Precedência de tarifa categoria × PricingRule (`category-pricing.engine.ts:100,108-110`); franquia de km/min incluída; multiplicador da cerca (`Geofence.multiplicadorTarifa`) | 2 | P1 | 3 | ✅ | F2-03, F2-04, F2-05 | 74eec3e | backend/src/pricing-engine/category-pricing.engine.spec.ts › RN-044 (6); backend/src/geofences/geofence-multiplicador.spec.ts › RN-044 (5); corridas.service.spec.ts (mock do motor alinhado à nova precedência) |
 | RN-045 | C | Métodos de pagamento por franquia (`enabledPaymentMethods`) e `aceitaDinheiro` validados no create | 3 | P1 | 2 | ⬜ | P1-10, F3-03, COMP-F3-02 | | |
 | RN-046 | D | Pix com expiração no servidor, job e devolução automática | 3 | P0 | 2 | ⬜ | ↪ P0-07 | | |
 | RN-047 | C | Classificação de erro do gateway: recusa definitiva → RECUSADO (P0-04); erro incerto → conciliação, **sem failover** | 3 | P1 | 2 | ⬜ (e2e ⏸ B-01) | P0-04, P1-11 | | |
@@ -180,7 +180,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | RN-075 | C | Alternância de perfil: mesma conta com dois papéis (D8) + troca de contexto | 0 | P2 | 1 | ✅ | D8, P2-06, F0-03, TELA-11 | 0999ebd | backend/src/auth/perfis.service.spec.ts (6); backend/src/driver-registration/driver-registration.service.spec.ts › RN-075 (3); mobile/src/modules/shared/profiles/profiles.service.test.ts; backend/test/e2e/etapa1-acesso.e2e-spec.ts › RN-075 troca de perfil |
 | RN-076 | C | Avaliação pendente: pulável com lembrete na próxima abertura (D7); motorista pode avaliar depois | 7 | P1 | 7 | ✅ | D7, F7-06, TELA-37 | 343e566 | backend/src/ratings/ratings.service.spec.ts › RN-076 / D7 — avaliações pendentes (3); mobile/src/modules/shared/ratings/pendingRatings.test.ts (3) |
 | RN-077 | C | Atributos da categoria (capacidade, pet, bagagem) + filtro `serviceType` no fluxo de corrida | 2 | P2 | 3 | ⬜ | P2-05, F2-06, F2-12, TELA-15 | | |
-| RN-078 | C | Agendamento: antecedência mín./máx., `allowsScheduling`, preço travado, PASSENGER liberado em `corridas-agendadas.controller.ts` | 1 | P1 | 3 | ⬜ | P1-15, F1-03, F1-04, TELA-13, TELA-14 | | |
+| RN-078 | C | Agendamento: antecedência mín./máx., `allowsScheduling`, preço travado, PASSENGER liberado em `corridas-agendadas.controller.ts` | 1 | P1 | 3 | ✅ | P1-15, F1-03, F1-04, TELA-13, TELA-14 | 4803a46, 66c6e44 | backend/src/corridas/agendamento-regras.spec.ts › RN-078 (4); corridas.service.spec.ts › estimarCorrida — agendamento (RN-078); corridas-agendadas.service.spec.ts › RN-078; corridas-agendadas.controller.spec.ts › RN-078; mobile/src/modules/passenger/scheduling/agendamento.test.ts › RN-078 (6) |
 
 ## Telas faltantes (40 rotas)
 
@@ -198,8 +198,8 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | TELA-10 | C | `CHANGE_CITY` | Passageiro | P1 | 1 | ✅ | P1-13, F0-08 | c849a02 | mobile/src/modules/shared/service-unavailable/serviceAvailability.test.ts; mobile/src/modules/onboarding/location/cityByGps.test.ts |
 | TELA-11 | D | `SWITCH_PROFILE` | Ambos | P2 | 1 | ✅ (↪ RN-075) | ↪ RN-075 | 0999ebd | ↪ |
 | TELA-12 | C | `PASSENGER_PICKUP_ADJUST` (pin arrastável + reverse geocode) | Passageiro | P1 | 3 | ⬜ | P1-15, F1-02 | | |
-| TELA-13 | D | `PASSENGER_SCHEDULE_RIDE` | Passageiro | P1 | 3 | ⬜ | ↪ RN-078 | | |
-| TELA-14 | D | `PASSENGER_SCHEDULED_RIDES` | Passageiro | P1 | 3 | ⬜ | ↪ RN-078 | | |
+| TELA-13 | D | `PASSENGER_SCHEDULE_RIDE` | Passageiro | P1 | 3 | ✅ | ↪ RN-078 | ↪ | ↪ |
+| TELA-14 | D | `PASSENGER_SCHEDULED_RIDES` | Passageiro | P1 | 3 | ✅ | ↪ RN-078 | ↪ | ↪ |
 | TELA-15 | D | `PASSENGER_CATEGORY_DETAIL` | Passageiro | P2 | 3 | ⬜ | ↪ RN-077 | | |
 | TELA-16 | C | `PASSENGER_SELECT_CARD` (escolher qual cartão) | Passageiro | P1 | 2 | ⬜ | P1-10, F3-02 | | |
 | TELA-17 | D | `PASSENGER_ADD_CARD_SECURE` | Passageiro | P0 | 2 | ⬜ | ↪ P0-01 | | |
@@ -353,8 +353,8 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 |---|---|---|---|---|---|---|---|---|
 | F1-01 | D | Paradas intermediárias (🟡 quebrado) | P0 | 3 | ✅ | ↪ P0-14 | ↪ | ↪ |
 | F1-02 | D | Ajuste do embarque, pin arrastável (❌) | P1 | 3 | ⬜ | ↪ TELA-12 | | |
-| F1-03 | D | Agendamento, app (❌) | P1 | 3 | ⬜ | ↪ RN-078 | | |
-| F1-04 | D | Agendamento, backend (🟡): liberar PASSENGER, `allowsScheduling`, antecedência | P1 | 3 | ⬜ | ↪ RN-078 | | |
+| F1-03 | D | Agendamento, app (❌) | P1 | 3 | ✅ | ↪ RN-078 | ↪ | ↪ |
+| F1-04 | D | Agendamento, backend (🟡): liberar PASSENGER, `allowsScheduling`, antecedência | P1 | 3 | ✅ | ↪ RN-078 | ↪ | ↪ |
 
 ### Fase 2 — Cálculo e cotação (8 🟡 + 3 ❌)
 
