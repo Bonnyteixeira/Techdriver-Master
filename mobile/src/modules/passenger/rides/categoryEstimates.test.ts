@@ -1,4 +1,4 @@
-import { estimativasPorCategoria, indisponiveisPorCategoria } from './categoryEstimates';
+import { estimativasPorCategoria, indisponiveisPorCategoria, etaPorCategoria, rotuloEta } from './categoryEstimates';
 import { RideEstimateDto } from '../types/rideRequest.types';
 
 const est = (total: number): RideEstimateDto => ({
@@ -32,5 +32,20 @@ describe('F2-08 — erro de estimativa por categoria visível', () => {
       { categoriaId: 'c3', estimativa: null, erro: { status: 400, code: null, mensagem: '' } },
     ]);
     expect(mapa).toEqual({ c2: 'Embarque não permitido nesta região', c3: 'Indisponível para este trajeto' });
+  });
+});
+
+describe('F2-07 — ETA de chegada do motorista por categoria', () => {
+  it('o card mostra a chegada do motorista, não a duração da viagem; sem ninguém por perto diz isso', () => {
+    const etas = etaPorCategoria([
+      { categoriaId: 'c1', estimativa: est(10), erro: null, etaMotorista: { minutos: 4, distanciaKm: 1.6, fonte: 'ESTIMATIVA_LINHA_RETA' } },
+      { categoriaId: 'c2', estimativa: est(12), erro: null, etaMotorista: null },
+      { categoriaId: 'c3', estimativa: est(14), erro: null },
+    ]);
+    expect(rotuloEta('c1', etas)).toBe('Chega em ~4 min');
+    expect(rotuloEta('c2', etas)).toBe('Sem motoristas por perto');
+    expect(rotuloEta('c3', etas)).toBe('Sem motoristas por perto');
+    // Categoria fora do lote (ainda carregando): sem rótulo, a tela usa o fallback.
+    expect(rotuloEta('c9', etas)).toBeNull();
   });
 });

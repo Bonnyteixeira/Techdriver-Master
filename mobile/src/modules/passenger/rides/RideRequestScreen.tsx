@@ -21,11 +21,11 @@ import { resolveDefaultPaymentMethod } from '../services/defaultPaymentMethod';
 import { favoritesService } from '../favorites/favorites.service';
 import {
   RideServiceCategoryDto, CustomServiceOptionDto, PlaceSuggestionDto,
-  FavoritePlaceDto, RecentDestinationDto, RideEstimateDto, RidePaymentMethod, CouponValidationDto,
+  FavoritePlaceDto, RecentDestinationDto, RideEstimateDto, RidePaymentMethod, CouponValidationDto, RideDriverEtaDto,
 } from '../types/rideRequest.types';
 import { MAX_PARADAS, pontosDaPolyline, rotaDaEstimativa } from './rideRoute';
 import { ErroEstimativa, classificarErroEstimativa, bloqueiaSolicitacao } from './estimateError';
-import { estimativasPorCategoria, indisponiveisPorCategoria, MENSAGEM_FALHA_CATEGORIAS } from './categoryEstimates';
+import { estimativasPorCategoria, indisponiveisPorCategoria, etaPorCategoria, rotuloEta, MENSAGEM_FALHA_CATEGORIAS } from './categoryEstimates';
 
 // Defaults sensíveis — ainda não configuráveis via Painel Master (auditoria
 // confirmou que nenhum dos dois existe hoje em nenhuma tabela/regra).
@@ -137,6 +137,8 @@ export default function RideRequestScreen() {
   const [categoryEstimates, setCategoryEstimates] = useState<Record<string, RideEstimateDto>>({});
   // F2-08 — motivo de cada categoria indisponível no trajeto + falha ao carregar a lista.
   const [categoryUnavailable, setCategoryUnavailable] = useState<Record<string, string>>({});
+  // F2-07 — chegada do motorista mais próximo por categoria (lote).
+  const [categoryEtas, setCategoryEtas] = useState<Record<string, RideDriverEtaDto | null>>({});
   const [categoriesError, setCategoriesError] = useState<string | null>(null);
   const [categoriesReload, setCategoriesReload] = useState(0);
   const [estimating, setEstimating] = useState(false);
@@ -345,10 +347,10 @@ export default function RideRequestScreen() {
         paradas: stops.map((p) => ({ lat: p.lat, lng: p.lng })),
         categoriaIds: categories.map((c) => c.id),
       })
-        .then((itens) => { setCategoryEstimates(estimativasPorCategoria(itens)); setCategoryUnavailable(indisponiveisPorCategoria(itens)); })
+        .then((itens) => { setCategoryEstimates(estimativasPorCategoria(itens)); setCategoryUnavailable(indisponiveisPorCategoria(itens)); setCategoryEtas(etaPorCategoria(itens)); })
         // Falha do lote inteiro (fora da área, rede): o motivo já aparece no
         // aviso da estimativa principal logo acima — aqui só limpa os preços.
-        .catch(() => { setCategoryEstimates({}); setCategoryUnavailable({}); });
+        .catch(() => { setCategoryEstimates({}); setCategoryUnavailable({}); setCategoryEtas({}); });
     }, ESTIMATE_DEBOUNCE_MS);
     return () => clearTimeout(id);
   }, [phase, origin, destination, stops, tenantId, categories]);
@@ -778,7 +780,7 @@ export default function RideRequestScreen() {
                     <Text style={[s.categoryName, sel && s.categoryNameSel]} numberOfLines={1}>{cat.name}</Text>
                     {preview ? (
                       <>
-                        <Text style={s.categoryEta}>{fmtDuration(preview.tempoMin)}</Text>
+                        <Text style={s.categoryEta}>{rotuloEta(cat.id, categoryEtas) ?? `Viagem ${fmtDuration(preview.tempoMin)}`}</Text>
                         <Text style={[s.categoryPrice, sel && s.categoryPriceSel]}>{fmtBRL(preview.total)}</Text>
                       </>
                     ) : indisponivel ? (

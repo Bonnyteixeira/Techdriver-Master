@@ -105,6 +105,14 @@ export interface RideBatchEstimateItemDto {
   categoriaId: string;
   estimativa: RideEstimateDto | null;
   erro: { status: number; code: string | null; mensagem: string } | null;
+  // F2-07 — chegada do motorista mais próximo da categoria (null = ninguém por perto).
+  etaMotorista?: RideDriverEtaDto | null;
+}
+
+export interface RideDriverEtaDto {
+  minutos: number;
+  distanciaKm: number;
+  fonte: 'ESTIMATIVA_LINHA_RETA';
 }
 
 // P0-14 — mesmo nome do ParadaDto do backend (`endereco`, não `address`).

@@ -67,6 +67,30 @@ export class RotaEstimativaService {
   }
 }
 
+/**
+ * F2-07 — tempo de CHEGADA do motorista mais próximo da categoria (não a
+ * duração da viagem). A distância vem da busca de proximidade do despacho
+ * (linha reta até a última posição do motorista); o tempo usa o mesmo
+ * fallback declarado (× FATOR_ROTA_LINHA_RETA a VELOCIDADE_MEDIA_URBANA_KMH) —
+ * uma rota paga por motorista a cada lista de categorias não compensa para
+ * uma prévia. Sem motorista no raio → null.
+ */
+export interface EtaMotorista {
+  minutos: number;
+  distanciaKm: number;
+  fonte: 'ESTIMATIVA_LINHA_RETA';
+}
+
+export function etaChegadaMotorista(distanciaLinhaRetaKm: number | null | undefined): EtaMotorista | null {
+  if (distanciaLinhaRetaKm == null || !Number.isFinite(distanciaLinhaRetaKm) || distanciaLinhaRetaKm < 0) return null;
+  const distanciaKm = +(distanciaLinhaRetaKm * FATOR_ROTA_LINHA_RETA).toFixed(1);
+  return {
+    minutos: Math.max(1, Math.round((distanciaKm / VELOCIDADE_MEDIA_URBANA_KMH) * 60)),
+    distanciaKm,
+    fonte: 'ESTIMATIVA_LINHA_RETA',
+  };
+}
+
 /** Fallback documentado (RN-042): haversine × fator de rota, a velocidade média urbana. */
 export function estimativaLinhaReta(pontos: Ponto[]): RotaEstimada {
   let linhaReta = 0;

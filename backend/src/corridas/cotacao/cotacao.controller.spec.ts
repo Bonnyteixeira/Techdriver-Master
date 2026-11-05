@@ -45,7 +45,7 @@ describe('CotacaoController — POST /corridas/estimar', () => {
 
 // P2-08 — estimativa em lote: uma chamada para a lista de categorias.
 describe('CotacaoController — POST /corridas/estimar/lote', () => {
-  const corridas = { estimarCorrida: jest.fn() };
+  const corridas = { estimarCorrida: jest.fn(), etaMotoristaPorCategoria: jest.fn() };
   const cotacoes = { passageiroDoUsuario: jest.fn(), emitir: jest.fn() };
   const controller = new CotacaoController(corridas as any, cotacoes as any);
   const passageiro = { role: Role.PASSENGER, tenantId: 'tenant-A', sub: 'u-1' } as any;
@@ -57,6 +57,7 @@ describe('CotacaoController — POST /corridas/estimar/lote', () => {
     let n = 0;
     cotacoes.emitir.mockImplementation(async () => ({ quoteId: `q-${++n}`, expiraEm: new Date() }));
     corridas.estimarCorrida.mockImplementation(async (p: any) => ({ distanciaKm: 3, tempoMin: 8, total: p.categoriaId === 'cat-1' ? 10 : 15 }));
+    corridas.etaMotoristaPorCategoria.mockResolvedValue(new Map());
   });
 
   it('cada categoria sai com o próprio total e a própria cotação, no tenant do passageiro', async () => {
@@ -76,13 +77,30 @@ describe('CotacaoController — POST /corridas/estimar/lote', () => {
     });
     const res = await controller.estimarLote(corpo(['cat-1', 'cat-2']), passageiro);
     expect(res.data[0].erro).toBeNull();
-    expect(res.data[1]).toEqual({ categoriaId: 'cat-2', estimativa: null, erro: { status: 409, code: 'GEOFENCE_BLOQUEADA', mensagem: 'Embarque não permitido nesta região' } });
+    expect(res.data[1]).toEqual({ categoriaId: 'cat-2', estimativa: null, erro: { status: 409, code: 'GEOFENCE_BLOQUEADA', mensagem: 'Embarque não permitido nesta região' }, etaMotorista: null });
   });
 
   it('fora da área (422) derruba o lote inteiro — vale para todas as categorias', async () => {
     corridas.estimarCorrida.mockRejectedValue(new UnprocessableEntityException({ message: 'Fora da área', code: 'FORA_DA_AREA' }));
     await expect(controller.estimarLote(corpo(['cat-1', 'cat-2']), passageiro)).rejects.toBeInstanceOf(UnprocessableEntityException);
     expect(cotacoes.emitir).not.toHaveBeenCalled();
+  });
+
+  it('F2-07 — cada linha leva o ETA de CHEGADA do motorista da categoria (null = sem motorista por perto)', async () => {
+    const eta = { minutos: 4, distanciaKm: 1.6, fonte: 'ESTIMATIVA_LINHA_RETA' };
+    corridas.etaMotoristaPorCategoria.mockResolvedValue(new Map([['cat-1', eta], ['cat-2', null]]));
+    const res = await controller.estimarLote(corpo(['cat-1', 'cat-2']), passageiro);
+    expect(corridas.etaMotoristaPorCategoria).toHaveBeenCalledWith('tenant-A', { lat: -21.1, lng: -48.9 }, ['cat-1', 'cat-2']);
+    expect(res.data[0].etaMotorista).toEqual(eta);
+    expect(res.data[1].etaMotorista).toBeNull();
+    // A duração da viagem continua na estimativa, separada do ETA de chegada.
+    expect(res.data[0].estimativa?.tempoMin).toBe(8);
+  });
+
+  it('F2-07 — agendamento não calcula ETA de chegada (o motorista é buscado no horário marcado)', async () => {
+    const res = await controller.estimarLote({ ...corpo(['cat-1']), agendadoPara: '2026-12-01T13:30:00.000Z' }, passageiro);
+    expect(corridas.etaMotoristaPorCategoria).not.toHaveBeenCalled();
+    expect(res.data[0].etaMotorista).toBeNull();
   });
 
   it('erro inesperado (não-HTTP) não é mascarado como indisponibilidade da categoria', async () => {

@@ -1,4 +1,4 @@
-import { RideBatchEstimateItemDto, RideEstimateDto } from '../types/rideRequest.types';
+import { RideBatchEstimateItemDto, RideDriverEtaDto, RideEstimateDto } from '../types/rideRequest.types';
 
 // P2-08 — resultado de POST /corridas/estimar/lote indexado por categoria,
 // para a lista de categorias da tela de corrida (uma chamada só, em vez de um
@@ -19,3 +19,20 @@ export function indisponiveisPorCategoria(itens: RideBatchEstimateItemDto[]): Re
 }
 
 export const MENSAGEM_FALHA_CATEGORIAS = 'Não foi possível carregar as categorias. Verifique a conexão e tente novamente.';
+
+// F2-07 — a lista mostrava a DURAÇÃO DA VIAGEM (`tempoMin`) como se fosse o
+// tempo até o motorista chegar. Agora o servidor manda, por categoria, a
+// chegada do motorista online mais próximo (`etaMotorista`); sem motorista
+// por perto vem null e o card diz isso, em vez de um tempo inventado.
+export function etaPorCategoria(itens: RideBatchEstimateItemDto[]): Record<string, RideDriverEtaDto | null> {
+  const mapa: Record<string, RideDriverEtaDto | null> = {};
+  for (const it of itens) mapa[it.categoriaId] = it.etaMotorista ?? null;
+  return mapa;
+}
+
+/** Texto do card: "Chega em ~4 min" | "Sem motoristas por perto" | null (ainda sem lote). */
+export function rotuloEta(categoriaId: string, etas: Record<string, RideDriverEtaDto | null>): string | null {
+  if (!(categoriaId in etas)) return null;
+  const eta = etas[categoriaId];
+  return eta ? `Chega em ~${eta.minutos} min` : 'Sem motoristas por perto';
+}

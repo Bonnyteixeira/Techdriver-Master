@@ -1,4 +1,4 @@
-import { RotaEstimativaService, estimativaLinhaReta, FATOR_ROTA_LINHA_RETA } from './rota-estimativa.service';
+import { RotaEstimativaService, estimativaLinhaReta, etaChegadaMotorista, FATOR_ROTA_LINHA_RETA } from './rota-estimativa.service';
 import { haversineKm } from '../../common/utils/haversine.util';
 
 // RN-042 (parte estimativa) — rota real com paradas, ou fallback DECLARADO.
@@ -42,5 +42,19 @@ describe('RotaEstimativaService (RN-042)', () => {
   it('tempo do fallback a 30 km/h sobre a distância ajustada', () => {
     const r = estimativaLinhaReta([A, B]);
     expect(r.tempoMin).toBe(Math.round((r.distanciaKm / 30) * 60));
+  });
+});
+
+// F2-07 — ETA de chegada do motorista (não a duração da viagem).
+describe('etaChegadaMotorista (F2-07)', () => {
+  it('distância em linha reta × fator, a 30 km/h, no mínimo 1 min, declarando a fonte', () => {
+    expect(etaChegadaMotorista(2)).toEqual({ minutos: 5, distanciaKm: 2.6, fonte: 'ESTIMATIVA_LINHA_RETA' });
+    expect(etaChegadaMotorista(0)).toEqual({ minutos: 1, distanciaKm: 0, fonte: 'ESTIMATIVA_LINHA_RETA' });
+  });
+
+  it('sem motorista no raio (null/undefined/inválido) → null, nunca um tempo inventado', () => {
+    expect(etaChegadaMotorista(null)).toBeNull();
+    expect(etaChegadaMotorista(undefined)).toBeNull();
+    expect(etaChegadaMotorista(Number.POSITIVE_INFINITY)).toBeNull();
   });
 });

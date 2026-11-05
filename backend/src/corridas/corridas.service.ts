@@ -11,7 +11,7 @@ import { CorridaMensagem, CorridaMensagemTexto, CORRIDA_MENSAGEM_LABEL } from '.
 import { CreateCorridaDto } from './dto/create-corrida.dto';
 import { assertParadasDentroDoLimite } from './paradas.util';
 import { CotacaoService } from './cotacao/cotacao.service';
-import { RotaEstimativaService, estimativaLinhaReta } from './cotacao/rota-estimativa.service';
+import { RotaEstimativaService, estimativaLinhaReta, etaChegadaMotorista, EtaMotorista } from './cotacao/rota-estimativa.service';
 import { assertAntecedencia, lerConfigAgendamento } from './agendamento-regras';
 import { UpdateCorridaDto } from './dto/update-corrida.dto';
 import { RideOfferDto } from './dto/ride-offer.dto';
@@ -3308,6 +3308,24 @@ export class CorridasService {
       // RN-043 — 'DENTRO' ou 'NAO_CONFIGURADA' (fora = 422 acima).
       cobertura,
     };
+  }
+
+  /**
+   * F2-07 — tempo de chegada do motorista mais próximo de cada categoria
+   * (lista de categorias do app). Prévia: falha na consulta nunca derruba a
+   * estimativa, só deixa o ETA vazio.
+   */
+  async etaMotoristaPorCategoria(tenantId: string, origem: { lat: number; lng: number }, categoriaIds: string[]): Promise<Map<string, EtaMotorista | null>> {
+    try {
+      const ocupados = await this.motoristasOcupados(tenantId);
+      const distancias = await this.dispatchService.motoristaMaisProximoPorCategoria({
+        tenantId, origemLat: origem.lat, origemLng: origem.lng, categoriaIds, ocupados,
+      });
+      return new Map(categoriaIds.map((id) => [id, etaChegadaMotorista(distancias.get(id))]));
+    } catch (err) {
+      this.logger.warn(`ETA por categoria indisponível (tenant ${tenantId}): ${(err as Error).message}`);
+      return new Map(categoriaIds.map((id) => [id, null]));
+    }
   }
 
   /**

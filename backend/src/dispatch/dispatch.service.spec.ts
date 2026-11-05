@@ -1031,6 +1031,49 @@ describe('DispatchService.resolve — D9 filtro de proximidade no Postgres', () 
     expect(mockBusca.distanciasNoRaio).not.toHaveBeenCalled();
     expect(result.convocados).toEqual(['d1']);
   });
+
+  // F2-07 — prévia do motorista mais próximo de cada categoria (ETA de chegada).
+  describe('motoristaMaisProximoPorCategoria (F2-07)', () => {
+    const base = { tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6, categoriaIds: ['cat-go', 'cat-black'] };
+
+    it('menor distância por categoria; ocupado, OFFLINE e fora do raio não contam; categoria sem ninguém = null', async () => {
+      mockVeiculoRepo.find.mockResolvedValue([
+        { motoristaId: 'd1', status: VeiculoStatus.ATIVO, serviceCategoryId: 'cat-go' },
+        { motoristaId: 'd2', status: VeiculoStatus.ATIVO, serviceCategoryId: 'cat-go' },
+        { motoristaId: 'd3', status: VeiculoStatus.ATIVO, serviceCategoryId: 'cat-go' },
+        { motoristaId: 'd4', status: VeiculoStatus.ATIVO, serviceCategoryId: 'cat-black' },
+        { motoristaId: 'd5', status: VeiculoStatus.ATIVO, serviceCategoryId: 'cat-black' },
+      ]);
+      mockMotoristaRepo.find.mockResolvedValue([
+        motorista('d1'), motorista('d2'), motorista('d4', { onlineStatus: MotoristaOnlineStatus.OFFLINE }), motorista('d5'),
+      ]);
+      // d5 está a 50 km — além do raio máximo efetivo padrão (10 km).
+      mockBusca.distanciasNoRaio.mockResolvedValue(new Map([['d1', 3.2], ['d2', 1.4], ['d5', 50]]));
+
+      const r = await service.motoristaMaisProximoPorCategoria({ ...base, ocupados: new Set(['d3']) });
+
+      expect(r.get('cat-go')).toBe(1.4);
+      expect(r.get('cat-black')).toBeNull();
+      const [p] = mockBusca.distanciasNoRaio.mock.calls[0];
+      expect(p.motoristaIds.sort()).toEqual(['d1', 'd2', 'd5']); // d3 ocupado, d4 OFFLINE
+      expect(mockVeiculoRepo.find).toHaveBeenCalledWith({ where: expect.objectContaining({ tenantId: 'tenant-A', status: VeiculoStatus.ATIVO }) });
+    });
+
+    it('sem veículo ativo na categoria não consulta o banco', async () => {
+      mockVeiculoRepo.find.mockResolvedValue([]);
+      const r = await service.motoristaMaisProximoPorCategoria({ ...base, ocupados: new Set() });
+      expect([...r.values()]).toEqual([null, null]);
+      expect(mockBusca.distanciasNoRaio).not.toHaveBeenCalled();
+    });
+
+    it('falha da consulta de proximidade vira "sem motorista", nunca erro', async () => {
+      mockVeiculoRepo.find.mockResolvedValue([{ motoristaId: 'd1', status: VeiculoStatus.ATIVO, serviceCategoryId: 'cat-go' }]);
+      mockMotoristaRepo.find.mockResolvedValue([motorista('d1')]);
+      mockBusca.distanciasNoRaio.mockRejectedValue(new Error('function ll_to_earth does not exist'));
+      const r = await service.motoristaMaisProximoPorCategoria({ ...base, ocupados: new Set() });
+      expect(r.get('cat-go')).toBeNull();
+    });
+  });
 });
 
 describe('DispatchService.resolve — DIA-02 diária paga como requisito de elegibilidade', () => {

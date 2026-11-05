@@ -81,6 +81,12 @@ export class CotacaoController {
     const { tenantId, passageiroId } = await this.contexto(user, dto.tenantId);
     const { categoriaIds, ...pontos } = dto;
     const ids = [...new Set(categoriaIds)];
+    // F2-07 — chegada do motorista mais próximo de cada categoria (a lista
+    // mostrava a duração da VIAGEM como se fosse o tempo de espera). Agendamento
+    // não tem ETA de chegada: o motorista é buscado no horário marcado.
+    const etas = pontos.agendadoPara
+      ? new Map<string, null>()
+      : this.corridas.etaMotoristaPorCategoria(tenantId, { lat: pontos.origemLat, lng: pontos.origemLng }, ids);
     const itens = await Promise.all(ids.map(async (categoriaId) => {
       try {
         const entrada = { ...pontos, categoriaId };
@@ -98,6 +104,7 @@ export class CotacaoController {
         return { categoriaId, estimativa: null, erro: { status: err.getStatus(), code: typeof corpo === 'string' ? null : corpo.code ?? null, mensagem } };
       }
     }));
-    return { success: true, data: itens };
+    const etaPorCategoria = await etas;
+    return { success: true, data: itens.map((i) => ({ ...i, etaMotorista: etaPorCategoria.get(i.categoriaId) ?? null })) };
   }
 }
