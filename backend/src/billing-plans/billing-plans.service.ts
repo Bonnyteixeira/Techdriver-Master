@@ -279,6 +279,46 @@ export class BillingPlansService {
     });
   }
 
+  /**
+   * MEN-07 — o parcelamento da mensalidade é o que a franquia configurou no
+   * plano (`paymentConfig`, gravado pelo wizard), validado no servidor:
+   *  • COMMISSION/DAILY_FEE não têm mensalidade → nunca parcelam;
+   *  • o meio tem de estar ligado em `paymentConfig.meios` (plano legado sem
+   *    `meios` não valida o meio, mas também não parcela);
+   *  • BOLETO até `boletoMaxParcelas`, CREDITO até `creditoMaxParcelas`
+   *    (fallback `maxParcelas`); PIX e DEBITO só à vista.
+   */
+  static validarMeioEParcelas(plan: DriverBillingPlan, meio: MeioMensalidade | null, parcelas: number): void {
+    if (!Number.isInteger(parcelas) || parcelas < 1) throw new BadRequestException('Número de parcelas inválido.');
+    const temMensalidade = plan.billingType === BillingType.MONTHLY_SUBSCRIPTION || plan.billingType === BillingType.HYBRID;
+    if (!temMensalidade) {
+      if (parcelas > 1) throw new BadRequestException('Planos de comissão e de diária não têm mensalidade parcelável.');
+      return;
+    }
+    const cfg = (plan.paymentConfig ?? {}) as {
+      meios?: Partial<Record<'boleto' | 'pix' | 'credito' | 'debito', boolean>>;
+      boletoMaxParcelas?: string | number; creditoMaxParcelas?: string | number; maxParcelas?: string | number;
+    };
+    const limite = (v: unknown): number => {
+      const n = Number(v);
+      return Number.isInteger(n) && n >= 1 ? n : 1;
+    };
+    if (!cfg.meios) {
+      if (parcelas > 1) throw new BadRequestException('Este plano não tem parcelamento configurado pela franquia.');
+      return;
+    }
+    if (!meio) throw new BadRequestException('Informe o meio de pagamento da mensalidade.');
+    const chave = { BOLETO: 'boleto', PIX: 'pix', CREDITO: 'credito', DEBITO: 'debito' }[meio] as 'boleto' | 'pix' | 'credito' | 'debito';
+    if (!cfg.meios[chave]) throw new BadRequestException(`O plano não aceita mensalidade por ${meio}.`);
+    const max = meio === MeioMensalidade.BOLETO ? limite(cfg.boletoMaxParcelas)
+      : meio === MeioMensalidade.CREDITO ? limite(cfg.creditoMaxParcelas ?? cfg.maxParcelas) : 1;
+    if (parcelas > max) {
+      throw new BadRequestException(max === 1
+        ? `Mensalidade por ${meio} é só à vista neste plano.`
+        : `Mensalidade por ${meio} em até ${max}x neste plano.`);
+    }
+  }
+
   async createSubscription(
     driverId: string,
     planId: string,
@@ -311,6 +351,7 @@ export class BillingPlansService {
       ?? (paymentMethod === SubscriptionPaymentMethod.CREDITO ? MeioMensalidade.CREDITO
         : paymentMethod === SubscriptionPaymentMethod.DEBITO ? MeioMensalidade.DEBITO : null);
     const parcelas = meioInformado != null || paymentMethod === SubscriptionPaymentMethod.PARCELADO ? installments : 1;
+    BillingPlansService.validarMeioEParcelas(plan, meio, parcelas);
     const sub = this.subscriptionRepo.create({
       driverId,
       planId,

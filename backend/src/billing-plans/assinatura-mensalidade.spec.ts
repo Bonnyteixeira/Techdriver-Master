@@ -62,4 +62,47 @@ describe('Mensalidade do motorista — assinatura', () => {
       expect(paymentMethodLegado(null, 1)).toBe(SubscriptionPaymentMethod.A_VISTA);
     });
   });
+
+  describe('MEN-07 — parcelamento validado no servidor contra o paymentConfig do plano', () => {
+    const cfg = { meios: { boleto: true, pix: true, credito: true, debito: false }, boletoMaxParcelas: '3', creditoMaxParcelas: '2' };
+
+    it('boleto acima de boletoMaxParcelas é recusado (antes aceitava 1–4 sem olhar o plano)', async () => {
+      planRepo.findOne.mockResolvedValue(plano(BillingType.MONTHLY_SUBSCRIPTION, cfg));
+      await expect(service.createSubscription('d1', 'plan-1', tenantAdmin, undefined, undefined, 4, MeioMensalidade.BOLETO))
+        .rejects.toThrow('em até 3x');
+      expect(subRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('crédito respeita creditoMaxParcelas', async () => {
+      planRepo.findOne.mockResolvedValue(plano(BillingType.HYBRID, cfg));
+      await expect(service.createSubscription('d1', 'plan-1', tenantAdmin, undefined, undefined, 3, MeioMensalidade.CREDITO))
+        .rejects.toThrow('em até 2x');
+      await expect(service.createSubscription('d1', 'plan-1', tenantAdmin, undefined, undefined, 2, MeioMensalidade.CREDITO))
+        .resolves.toMatchObject({ meio: MeioMensalidade.CREDITO, installments: 2 });
+    });
+
+    it('meio desligado no plano é recusado', async () => {
+      planRepo.findOne.mockResolvedValue(plano(BillingType.MONTHLY_SUBSCRIPTION, cfg));
+      await expect(service.createSubscription('d1', 'plan-1', tenantAdmin, undefined, undefined, 1, MeioMensalidade.DEBITO))
+        .rejects.toThrow('não aceita mensalidade por DEBITO');
+    });
+
+    it('Pix é só à vista', async () => {
+      planRepo.findOne.mockResolvedValue(plano(BillingType.MONTHLY_SUBSCRIPTION, cfg));
+      await expect(service.createSubscription('d1', 'plan-1', tenantAdmin, undefined, undefined, 2, MeioMensalidade.PIX))
+        .rejects.toThrow('só à vista');
+    });
+
+    it.each([BillingType.COMMISSION, BillingType.DAILY_FEE])('%s não parcela', async (tipo) => {
+      planRepo.findOne.mockResolvedValue(plano(tipo, {}));
+      await expect(service.createSubscription('d1', 'plan-1', tenantAdmin, undefined, SubscriptionPaymentMethod.PARCELADO, 2))
+        .rejects.toThrow('não têm mensalidade parcelável');
+    });
+
+    it('plano legado sem meios configurados não parcela', async () => {
+      planRepo.findOne.mockResolvedValue(plano(BillingType.MONTHLY_SUBSCRIPTION, null));
+      await expect(service.createSubscription('d1', 'plan-1', tenantAdmin, undefined, SubscriptionPaymentMethod.PARCELADO, 2))
+        .rejects.toThrow('não tem parcelamento configurado');
+    });
+  });
 });
