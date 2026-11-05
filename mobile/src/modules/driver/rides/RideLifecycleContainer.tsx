@@ -24,6 +24,7 @@ import { disconnectSocketIfIdle } from '@core/api/socket';
 import { useRideQuickActions } from './useRideQuickActions';
 import { useDriverStore } from '../store/driver.store';
 import { EntradaEmbarque, corpoIniciar } from './embarque';
+import CancelarCorridaModal from '@modules/shared/ride-cancel/CancelarCorridaModal';
 
 const ARRIVED_CONFIRMATION_MS = 3000;
 
@@ -69,6 +70,7 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
   // botão só "resetava" sem explicar nada ao motorista.
   const [iniciarError, setIniciarError] = useState<string | null>(null);
   const [cancelando, setCancelando] = useState(false);
+  const [folhaCancelar, setFolhaCancelar] = useState(false);
   const [finalizando, setFinalizando] = useState(false);
   const [finalizarError, setFinalizarError] = useState<string | null>(null);
   const [avaliando, setAvaliando] = useState(false);
@@ -185,6 +187,14 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
     }
   };
 
+  // TELA-24 — antes o motorista não tinha como desistir da corrida pelo app
+  // (só o no-show na espera). Confirmação com motivo; a corrida volta à busca.
+  const confirmarCancelamento = async (motivo: string) => {
+    await rideLifecycleService.cancelarComoMotorista(ride.corridaId, motivo);
+    setFolhaCancelar(false);
+    finish();
+  };
+
   const handleFinalizar = async (pedagios: number, taxaEspera: number) => {
     setFinalizando(true);
     setFinalizarError(null);
@@ -275,6 +285,11 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
       </SafeAreaView>
 
       <View style={s.cardWrap} pointerEvents="box-none">
+        {(phase === 'en_route' || phase === 'arrived' || phase === 'waiting') && (
+          <TouchableOpacity style={s.cancelarLink} onPress={() => setFolhaCancelar(true)} activeOpacity={0.8} accessibilityRole="button">
+            <Text style={s.cancelarLinkText}>Cancelar corrida</Text>
+          </TouchableOpacity>
+        )}
         {phase === 'en_route' && (
           <EnRouteCard ride={ride} confirmando={confirmandoChegada} pertoDoEmbarque={nearPickup} onChegar={handleChegar} />
         )}
@@ -302,6 +317,12 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
       </View>
 
       <RideQuickActionsSheets qa={qa} />
+      <CancelarCorridaModal
+        visible={folhaCancelar}
+        papel="MOTORISTA"
+        onClose={() => setFolhaCancelar(false)}
+        confirmar={confirmarCancelamento}
+      />
     </View>
   );
 }
@@ -328,5 +349,10 @@ function createStyles(c: ThemeColors) {
     cardWrap: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: spacing.md, paddingBottom: spacing.lg },
     floatingSafe: { position: 'absolute', top: 0, right: 0, bottom: 0, alignItems: 'flex-end' },
     floatingCol: { gap: spacing.sm, marginTop: spacing.xl, marginRight: spacing.md },
+    cancelarLink: {
+      alignSelf: 'flex-end', marginBottom: spacing.sm, paddingVertical: 8, paddingHorizontal: 14,
+      borderRadius: 18, borderWidth: 1, borderColor: c.cardBorder, backgroundColor: c.card,
+    },
+    cancelarLinkText: { fontSize: 13, fontWeight: '600', color: c.error },
   });
 }

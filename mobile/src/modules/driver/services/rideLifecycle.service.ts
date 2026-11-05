@@ -75,6 +75,12 @@ export const rideLifecycleService = {
     return data.data;
   },
 
+  // TELA-24 / RN-056 — desistência do motorista antes do embarque: o servidor
+  // devolve a corrida à busca (sem ele) e o motivo escolhido vai em descricao.
+  async cancelarComoMotorista(corridaId: string, descricao: string): Promise<void> {
+    await api.patch(Endpoints.CORRIDA_CANCELAR(corridaId), { motivo: 'MOTORISTA_CANCELOU', descricao });
+  },
+
   // Estado 05 — Cancelar por ausência (passageiro não apareceu no embarque).
   async cancelarPorAusencia(corridaId: string): Promise<void> {
     await api.patch(Endpoints.CORRIDA_CANCELAR(corridaId), { motivo: 'PASSAGEIRO_AUSENTE' });
