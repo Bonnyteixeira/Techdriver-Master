@@ -24,6 +24,10 @@ export interface CategoriaPublica {
   maxWeightKg: number | null;
   allowsScheduling: boolean;
   allowsIntercity: boolean;
+  // RN-077 — capacidade, bagagem e pet (null = não informado).
+  maxPassengers: number | null;
+  maxLuggage: number | null;
+  allowsPets: boolean;
 }
 
 export function categoriaPublica(c: ServiceCategory): CategoriaPublica {
@@ -42,6 +46,9 @@ export function categoriaPublica(c: ServiceCategory): CategoriaPublica {
     maxWeightKg: c.maxWeightKg != null ? Number(c.maxWeightKg) : null,
     allowsScheduling: !!c.allowsScheduling,
     allowsIntercity: !!c.allowsIntercity,
+    maxPassengers: c.maxPassengers ?? null,
+    maxLuggage: c.maxLuggage ?? null,
+    allowsPets: !!c.allowsPets,
   };
 }
 

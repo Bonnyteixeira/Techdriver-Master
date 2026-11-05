@@ -57,6 +57,7 @@ const CAMPOS_AUDITAVEIS: (keyof ServiceCategory)[] = [
   'cancellationFee', 'freeCancellationMinutes',
   'allowsIntercity', 'allowsInterstate', 'requiresManualApproval',
   'active', 'allowsScheduling', 'maxWeightKg',
+  'maxPassengers', 'maxLuggage', 'allowsPets',
 ];
 
 @Injectable()

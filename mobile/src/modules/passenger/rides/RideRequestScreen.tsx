@@ -25,6 +25,7 @@ import {
 } from '../types/rideRequest.types';
 import { MAX_PARADAS, pontosDaPolyline, rotaDaEstimativa } from './rideRoute';
 import { ErroEstimativa, classificarErroEstimativa, bloqueiaSolicitacao } from './estimateError';
+import { resumoAtributos } from './categoryAttributes';
 import { estimativasPorCategoria, indisponiveisPorCategoria, etaPorCategoria, rotuloEta, MENSAGEM_FALHA_CATEGORIAS } from './categoryEstimates';
 
 // Defaults sensíveis — ainda não configuráveis via Painel Master (auditoria
@@ -205,6 +206,17 @@ export default function RideRequestScreen() {
     setOrigin(pickupAjustado);
     setOriginLoading(false);
   }, [pickupAjustado]);
+  // TELA-15 — "Escolher" no detalhe da categoria devolve o id por params.
+  const categoriaEscolhida: string | undefined = route.params?.categoriaEscolhida;
+  useEffect(() => {
+    if (categoriaEscolhida) setSelectedCategoryId(categoriaEscolhida);
+  }, [categoriaEscolhida]);
+  const abrirDetalheCategoria = (cat: RideServiceCategoryDto, total: number | null) => {
+    navigation.navigate(Routes.PASSENGER_CATEGORY_DETAIL, {
+      categoria: cat, total, ...(cat.id in categoryEtas ? { eta: categoryEtas[cat.id] } : {}),
+    });
+  };
+
   const ajustarEmbarque = () => {
     if (origin) navigation.navigate(Routes.PASSENGER_PICKUP_ADJUST, { ponto: origin });
   };
@@ -775,9 +787,12 @@ export default function RideRequestScreen() {
                     key={cat.id}
                     style={[s.categoryCard, sel && s.categoryCardSel, !!indisponivel && s.categoryCardOff]}
                     onPress={() => setSelectedCategoryId(cat.id)}
+                    onLongPress={() => abrirDetalheCategoria(cat, preview?.total ?? null)}
                     activeOpacity={0.8}
                   >
                     <Text style={[s.categoryName, sel && s.categoryNameSel]} numberOfLines={1}>{cat.name}</Text>
+                    {/* RN-077 — capacidade/pet informados pela franquia. */}
+                    {!!resumoAtributos(cat) && <Text style={s.categoryAttr} numberOfLines={1}>{resumoAtributos(cat)}</Text>}
                     {preview ? (
                       <>
                         <Text style={s.categoryEta}>{rotuloEta(cat.id, categoryEtas) ?? `Viagem ${fmtDuration(preview.tempoMin)}`}</Text>
@@ -788,6 +803,9 @@ export default function RideRequestScreen() {
                     ) : (
                       <Text style={s.categoryDesc} numberOfLines={2}>{cat.description ?? ''}</Text>
                     )}
+                    <TouchableOpacity onPress={() => abrirDetalheCategoria(cat, preview?.total ?? null)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }} activeOpacity={0.7}>
+                      <Text style={s.categoryInfoLink}>Detalhes</Text>
+                    </TouchableOpacity>
                   </TouchableOpacity>
                 );
               })}
@@ -1014,6 +1032,8 @@ function createStyles(c: ThemeColors) {
     categoryCardSel: { borderColor: c.turquoise, backgroundColor: c.turquoise + '12' },
     categoryName: { fontSize: 13, fontWeight: '700', color: c.text },
     categoryNameSel: { color: c.turquoiseText },
+    categoryAttr: { fontSize: 10.5, color: c.authTextSecondary, marginTop: 2 },
+    categoryInfoLink: { fontSize: 11, fontWeight: '700', color: c.turquoiseText, marginTop: 6 },
     categoryDesc: { fontSize: 11, color: c.authTextSecondary, marginTop: 4 },
     categoryCardOff: { opacity: 0.6 },
     categoryOff: { fontSize: 11, color: c.error, marginTop: 4 },

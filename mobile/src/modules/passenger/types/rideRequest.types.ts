@@ -21,6 +21,10 @@ export interface RideServiceCategoryDto {
   maxWeightKg: number | null;
   allowsScheduling: boolean;
   allowsIntercity: boolean;
+  // RN-077 — definidos pela franquia; null = não informado.
+  maxPassengers?: number | null;
+  maxLuggage?: number | null;
+  allowsPets?: boolean;
 }
 
 // Missão Enterprise Gold Final (achado M) — `config.regras` já era enviado

@@ -57,6 +57,9 @@ const EditarCategoria: React.FC = () => {
     allowsIntercity: item.allowsIntercity ?? false,
     allowsInterstate: item.allowsInterstate ?? false,
     requiresManualApproval: item.requiresManualApproval ?? false,
+    maxPassengers: item.maxPassengers ?? null,
+    maxLuggage: item.maxLuggage ?? null,
+    allowsPets: item.allowsPets ?? false,
   });
 
   const handleSubmit = async (form: CategoryFormValues) => {

@@ -89,6 +89,16 @@ describe('ServiceCategoriesController', () => {
       expect(res.data[0]).toHaveProperty('baseFare', 5);
     });
 
+    it('RN-077 — o app recebe capacidade, bagagem e pet (null quando a franquia não informou)', async () => {
+      mockService.findAll.mockResolvedValue([
+        { ...cats[0], maxPassengers: 4, maxLuggage: 2, allowsPets: true },
+        cats[2],
+      ]);
+      const res: any = await controller.findAll(passageiro as any, undefined, 'true', undefined);
+      expect(res.data[0]).toEqual(expect.objectContaining({ maxPassengers: 4, maxLuggage: 2, allowsPets: true }));
+      expect(res.data[1]).toEqual(expect.objectContaining({ maxPassengers: null, maxLuggage: null, allowsPets: false }));
+    });
+
     it('by-type também esconde preço para o app', async () => {
       mockService.findByType.mockResolvedValue([cats[0]]);
       const res: any = await controller.byType(ServiceType.PASSENGER, passageiro as any);

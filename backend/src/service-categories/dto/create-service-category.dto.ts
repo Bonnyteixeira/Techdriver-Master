@@ -1,4 +1,4 @@
-import { IsString, IsEnum, IsOptional, IsBoolean, IsNumber, Min, IsArray, MaxLength, Matches } from 'class-validator';
+import { IsString, IsEnum, IsOptional, IsBoolean, IsNumber, IsInt, Min, Max, IsArray, MaxLength, Matches } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { ServiceType, VehicleType } from '../entities/service-category.entity';
 import { Type } from 'class-transformer';
@@ -165,6 +165,28 @@ export class CreateServiceCategoryDto {
   @Min(0)
   @Type(() => Number)
   maxWeightKg?: number;
+
+  // RN-077 — capacidade, bagagem e pet (null = não informado).
+  @ApiProperty({ required: false, nullable: true, example: 4 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(60)
+  @Type(() => Number)
+  maxPassengers?: number | null;
+
+  @ApiProperty({ required: false, nullable: true, example: 2 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(60)
+  @Type(() => Number)
+  maxLuggage?: number | null;
+
+  @ApiProperty({ required: false, default: false })
+  @IsOptional()
+  @IsBoolean()
+  allowsPets?: boolean;
 
   @ApiProperty({ required: false })
   @IsOptional()
