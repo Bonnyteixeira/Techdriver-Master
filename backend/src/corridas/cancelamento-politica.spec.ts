@@ -9,7 +9,7 @@ import { EventsGateway } from '../events/events.gateway';
 import { RideEventsService } from '../ride-events/ride-events.service';
 import { DispatchService } from '../dispatch/dispatch.service';
 import { Role } from '../roles/roles.enum';
-import { calcularTaxaCancelamento, deveRedespachar, motivosPermitidos } from './cancelamento-politica';
+import { calcularTaxaCancelamento, calcularTaxaEspera, deveRedespachar, motivosPermitidos } from './cancelamento-politica';
 import { ServiceCategory } from '../service-categories/entities/service-category.entity';
 import { WalletsService } from '../wallets/wallets.service';
 import { SettingsService } from '../settings/settings.service';
@@ -175,5 +175,25 @@ describe('RN-057 — tolerância exibida ao motorista', () => {
     jest.spyOn(servico as any, 'calcularCorridaFinanceiro').mockResolvedValue({ categoria: null, servicosSolicitados: [] });
     const aceita = await servico.getCorridaAceita('u-mot');
     expect(aceita!.tempoEsperaGratuitoMinutos).toBe(7);
+  });
+});
+
+describe('RN-058 — taxa de espera no servidor', () => {
+  const base = { waitingStartedAt: new Date('2026-11-05T10:00:00Z'), toleranciaMin: 5, valorPorMinuto: 0.5, maxMinutos: 0 };
+
+  it('cobra só os minutos inteiros além da tolerância, com teto da categoria', () => {
+    expect(calcularTaxaEspera({ ...base, embarqueAt: new Date('2026-11-05T10:04:59Z') })).toEqual({ minutosCobrados: 0, valor: 0 });
+    expect(calcularTaxaEspera({ ...base, embarqueAt: new Date('2026-11-05T10:12:30Z') })).toEqual({ minutosCobrados: 7, valor: 3.5 });
+    expect(calcularTaxaEspera({ ...base, maxMinutos: 4, embarqueAt: new Date('2026-11-05T10:12:30Z') })).toEqual({ minutosCobrados: 4, valor: 2 });
+    expect(calcularTaxaEspera({ ...base, valorPorMinuto: 0, embarqueAt: new Date('2026-11-05T10:30:00Z') }).valor).toBe(0);
+  });
+
+  it('iniciar() grava a taxa de espera calculada com a regra da categoria (antes: digitada pelo motorista no fim)', async () => {
+    const { servico, repo, mock } = await montar();
+    repo.findOne.mockResolvedValue(corrida({ status: CorridaStatus.MOTORISTA_CHEGOU, waitingStartedAt: new Date(Date.now() - 9.5 * 60_000), categoriaId: 'cat1' }));
+    mock(getRepositoryToken(ServiceCategory)).findOne.mockResolvedValue({ id: 'cat1', toleranceMinutes: 5, waitFeePerMinute: 1.2, maxWaitMinutes: 0 });
+    await servico.iniciar('c1', motorista);
+    const [, patch] = repo.update.mock.calls.find(([w]: any[]) => w.status === CorridaStatus.MOTORISTA_CHEGOU)!;
+    expect(patch).toMatchObject({ status: CorridaStatus.EM_ANDAMENTO, taxaEspera: 4.8 });
   });
 });

@@ -1,3 +1,5 @@
+import { EsperaEmbarqueDto } from './ride-accepted.dto';
+
 // RideActiveScreen (app passageiro) — GET /corridas/:id/motorista. Espelha
 // exatamente ride-accepted.dto.ts (Card 02 do motorista), na direção
 // contrária: só os campos seguros de mostrar pro passageiro (nunca CNH,
@@ -52,6 +54,8 @@ export interface RidePassengerViewFinancialsDto {
 }
 
 export interface RidePassengerViewDto {
+  // RN-058 — contador e taxa de espera visíveis ao passageiro.
+  espera: EsperaEmbarqueDto;
   corridaId: string;
   tenantId: string;
   status: string;

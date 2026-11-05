@@ -11,6 +11,7 @@ import { embarqueParaMostrar } from './embarquePassageiro';
 import PassengerLiveMap from './PassengerLiveMap';
 import { EventoPosicaoMotorista, aplicarEventoPosicao, posicaoVelha } from './posicaoAoVivo';
 import { rotaDaCorridaPassageiro } from './rotaDaCorrida';
+import { situacaoEspera, textoEsperaPassageiro } from '@modules/shared/ride-wait/esperaCorrida';
 import CancelarCorridaModal from '@modules/shared/ride-cancel/CancelarCorridaModal';
 
 const POLL_INTERVAL_MS = 4000;
@@ -192,11 +193,19 @@ export default function RideActiveScreen() {
     };
   }, [corridaId, carregarView]);
 
-  // Reavalia "sem sinal" mesmo sem evento novo chegando.
+  // Reavalia "sem sinal" mesmo sem evento novo chegando; com o motorista no
+  // local, a cada segundo (contador de espera, RN-058).
+  const statusTick = status?.status ?? view?.status;
   useEffect(() => {
-    const t = setInterval(() => setAgora(Date.now()), 15000);
+    const t = setInterval(() => setAgora(Date.now()), statusTick === 'MOTORISTA_CHEGOU' ? 1000 : 15000);
     return () => clearInterval(t);
-  }, []);
+  }, [statusTick]);
+
+  // RN-058 — o poll viu a chegada: recarrega a visão para ter o início da
+  // espera aberto pelo servidor.
+  useEffect(() => {
+    if (statusTick === 'MOTORISTA_CHEGOU' && view && !view.waitingStartedAt) void carregarView();
+  }, [statusTick, view, carregarView]);
 
   // TELA-23 / RN-055 — antes cancelava no primeiro toque, sem motivo nem
   // taxa, e ia para a Home mesmo com a chamada falhando (corrida viva no
@@ -234,6 +243,7 @@ export default function RideActiveScreen() {
   };
 
   const statusAtual = status?.status ?? view?.status ?? 'MOTORISTA_ACEITO';
+  const motoristaNoLocal = statusAtual === 'MOTORISTA_CHEGOU';
   const podeCancel = CANCELABLE_STATUSES.has(statusAtual);
   const statusLabel = STATUS_LABEL[statusAtual] ?? 'Em corrida';
 
@@ -255,6 +265,9 @@ export default function RideActiveScreen() {
   const destino = ponto(view?.destinoLat, view?.destinoLng);
   const paradas = (view?.paradas ?? []).map((p) => ponto(p.lat, p.lng)).filter((p): p is { lat: number; lng: number } => !!p);
   const semSinal = !!posicao && posicaoVelha(posicao, agora);
+  const textoEspera = motoristaNoLocal && view?.waitingStartedAt
+    ? textoEsperaPassageiro(situacaoEspera(view.waitingStartedAt, agora, view.espera), view.espera)
+    : null;
 
   return (
     <View style={{ flex: 1 }}>
@@ -271,6 +284,7 @@ export default function RideActiveScreen() {
           <Text style={s.pillText}>{statusLabel}</Text>
         </View>
         {semSinal && <Text style={s.semSinal}>Sem sinal do motorista no momento — a posição pode estar desatualizada.</Text>}
+        {textoEspera && <Text style={s.semSinal}>{textoEspera}</Text>}
       </SafeAreaView>
 
       <View style={s.sheet} onLayout={(e) => setSheetHeight(e.nativeEvent.layout.height)}>

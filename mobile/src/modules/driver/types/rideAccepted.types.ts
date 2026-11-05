@@ -1,3 +1,5 @@
+import type { EsperaEmbarque } from '@modules/shared/ride-wait/esperaCorrida';
+
 // Espelha backend/src/corridas/dto/ride-accepted.dto.ts — corpo único de
 // GET /corridas/aceita-atual, tudo que o Card 02 (RideAcceptedCard.tsx)
 // precisa renderizar.
@@ -74,6 +76,9 @@ export interface RideAcceptedDto {
   // Estado 05 — tempo de espera gratuito (min) configurado pela franquia,
   // não mais fixo em 5min (ver WaitingPassengerCard.tsx).
   tempoEsperaGratuitoMinutos: number;
+  // RN-057/058 — regra da espera do servidor (tolerância, R$/min, teto) e a
+  // taxa fechada no embarque.
+  espera?: EsperaEmbarque;
   // Estado 02 — tempo (seg) que o Card de Corrida Aceita fica visível antes
   // de recolher sozinho, configurado pela franquia (ver RideAcceptedContainer.tsx).
   tempoCardAceitoSegundos: number;

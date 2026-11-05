@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
-import { Flag, Ticket, Clock, CheckCheck } from 'lucide-react-native';
+import { Flag, Ticket, CheckCheck } from 'lucide-react-native';
 import { spacing, radius, typography, rideFlowColors, ThemeColors } from '@shared/theme';
 import Input from '@shared/components/Input';
 import { ServiceIcon } from '@shared/components';
@@ -12,9 +12,9 @@ function formatBRL(value: number | null | undefined): string {
 
 // Estado 08/09 — Chegada ao Destino / Finalização. Resumo com os mesmos
 // valores já calculados pelo backend na aceitação (tarifaBase/serviços/
-// taxas/total) — pedágio e taxa de espera são informados pelo motorista
-// (nenhum dos dois tem fonte automática real hoje) e somados ao valor final
-// pelo próprio backend em CorridasService.finalizar().
+// taxas/total) — o pedágio é informado pelo motorista; a taxa de espera
+// (RN-058) é a fechada pelo servidor no embarque, só exibida aqui. Ambos
+// somados ao valor final pelo próprio backend em CorridasService.finalizar().
 export default function RideFinishCard({
   ride, finalizando, finalizarError, onFinalizar,
 }: {
@@ -25,15 +25,14 @@ export default function RideFinishCard({
   // RideLifecycleContainer.handleFinalizar) era engolido em silêncio e o
   // botão "FINALIZAR CORRIDA" simplesmente parecia não responder.
   finalizarError?: string | null;
-  onFinalizar: (pedagios: number, taxaEspera: number) => void;
+  onFinalizar: (pedagios: number) => void;
 }) {
   const colors = rideFlowColors;
   const s = createStyles(colors);
   const [pedagios, setPedagios] = useState('');
-  const [taxaEspera, setTaxaEspera] = useState('');
 
   const pedagiosNum = pedagios ? Number(pedagios.replace(',', '.')) || 0 : 0;
-  const taxaEsperaNum = taxaEspera ? Number(taxaEspera.replace(',', '.')) || 0 : 0;
+  const taxaEsperaNum = Number(ride.espera?.taxaEspera) || 0;
   const totalEstimado = (ride.financeiro.total ?? 0) + pedagiosNum + taxaEsperaNum;
 
   return (
@@ -94,20 +93,13 @@ export default function RideFinishCard({
           </View>
           <Input value={pedagios} onChangeText={setPedagios} keyboardType="decimal-pad" placeholder="0,00 (opcional)" editable={!finalizando} />
         </View>
-        <View style={s.inputCol}>
-          <View style={s.inputLabelRow}>
-            <Clock size={13} color={colors.textSecondary} />
-            <Text style={s.inputLabel} numberOfLines={1}>Taxa de espera</Text>
-          </View>
-          <Input value={taxaEspera} onChangeText={setTaxaEspera} keyboardType="decimal-pad" placeholder="0,00 (opcional)" editable={!finalizando} />
-        </View>
       </View>
 
       {!!finalizarError && <Text style={s.finalizarErrorText}>{finalizarError}</Text>}
 
       <TouchableOpacity
         style={s.primaryBtn}
-        onPress={() => onFinalizar(pedagiosNum, taxaEsperaNum)}
+        onPress={() => onFinalizar(pedagiosNum)}
         disabled={finalizando}
         activeOpacity={0.85}
       >

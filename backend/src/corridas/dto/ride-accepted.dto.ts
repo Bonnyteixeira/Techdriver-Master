@@ -57,6 +57,17 @@ export interface RideAcceptedParadaDto {
   concluidaAt: string | null;
 }
 
+// RN-057 / RN-058 — regra da espera no embarque, a mesma que o servidor
+// aplica: tolerância (categoria → tenant), valor por minuto e teto da
+// categoria; `taxaEspera` é o valor fechado no embarque (iniciar()), null
+// enquanto o passageiro não embarcou.
+export interface EsperaEmbarqueDto {
+  toleranciaMin: number;
+  valorPorMinuto: number;
+  maxMinutos: number;
+  taxaEspera: number | null;
+}
+
 export interface RideAcceptedDto {
   corridaId: string;
   tenantId: string;
@@ -77,6 +88,7 @@ export interface RideAcceptedDto {
   // via SettingsService) — nunca fixo em 5min, cada franquia pode ter um
   // valor diferente (ver getConfiguracoesCorridas em CorridasService).
   tempoEsperaGratuitoMinutos: number;
+  espera: EsperaEmbarqueDto;
   // Estado 02 — tempo (seg) que o Card de Corrida Aceita fica visível antes
   // de recolher sozinho (RideAcceptedContainer.tsx) — mesma configuração por
   // tenant, chave CORRIDAS_CONFIG.tempoCardAceitoSegundos. Antes fixo em

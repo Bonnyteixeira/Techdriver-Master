@@ -2359,15 +2359,17 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       expect(mockWalletsService.registrarRoyalty).not.toHaveBeenCalled();
     });
 
-    it('soma pedágios e taxa de espera ao valor final cobrado', async () => {
-      const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO);
+    // RN-058: a taxa de espera é a fechada pelo servidor no embarque
+    // (corrida.taxaEspera); o valor que o app mandar (999) é ignorado.
+    it('soma pedágios e a taxa de espera do servidor ao valor final cobrado', async () => {
+      const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, { taxaEspera: 3 });
       mockCorridasRepo.findOne
         .mockResolvedValueOnce(corrida)
         .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.FINALIZADA });
       mockPricingService.calculateFare.mockResolvedValue(100);
       mockBillingService.calculateCommission.mockResolvedValue({ comissaoPlataforma: 24, valorMotorista: 96 });
 
-      await service.finalizar('corrida-1', 10, 20, 100, 5, 3);
+      await service.finalizar('corrida-1', 10, 20, 100, 5, 999);
 
       expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', expect.objectContaining({
         valorTotal: 108, pedagios: 5, taxaEspera: 3,
@@ -2376,7 +2378,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     });
 
     it('reconcilia o pagamento com o valor FINAL (Sprint de Hardening do Dashboard — Etapa 3)', async () => {
-      const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO);
+      const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, { taxaEspera: 3 }); // RN-058: espera fechada no embarque
       mockCorridasRepo.findOne
         .mockResolvedValueOnce(corrida)
         .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.FINALIZADA });

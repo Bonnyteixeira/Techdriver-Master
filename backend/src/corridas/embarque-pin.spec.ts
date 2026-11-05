@@ -13,6 +13,7 @@ import { PricingRulesService } from '../pricing-rules/pricing-rules.service';
 import { DynamicFaresService } from '../dynamic-fares/dynamic-fares.service';
 import { Role } from '../roles/roles.enum';
 import { RideEventsService } from '../ride-events/ride-events.service';
+import { SettingsService } from '../settings/settings.service';
 import {
   PIN_MAX_TENTATIVAS, conferirEmbarque, embarqueParaPassageiro, gerarCodigoEmbarque, gerarPinEmbarque, semSegredosDeEmbarque,
 } from './embarque-pin';
@@ -108,6 +109,7 @@ describe('P0-20 — PIN de embarque', () => {
       mock(CategoryPricingEngine).computeFare.mockResolvedValue({
         tarifaBase: 10, acrescimoPercentual: 0, acrescimoFixo: 0, taxasAdicionais: 0, totalServicos: 0, total: 10, servicosSolicitados: [],
       });
+      mock(SettingsService).findAll.mockResolvedValue({}); // RN-058: regra da espera na visão
       const dto = await servico.getCorridaComoPassageiro('c1', 'u-pas');
       expect(dto.embarque).toEqual({ exigePin: true, pin: '4821', exigeCodigo: false, codigo: null });
     });

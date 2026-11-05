@@ -10,7 +10,7 @@ export interface FinalizarCorridaPayload {
   distanciaKm: number;
   duracaoMinutos: number;
   pedagios?: number;
-  taxaEspera?: number;
+  // RN-058 — a taxa de espera não é mais enviada: o servidor a fecha no embarque.
 }
 
 // Formato devolvido por iniciar/finalizar/status/cancelar — é a entidade

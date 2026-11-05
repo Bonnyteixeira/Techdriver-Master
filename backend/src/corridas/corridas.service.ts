@@ -2407,12 +2407,20 @@ export class CorridasService {
       }
     }
     const iniciadoAt = new Date();
+    // RN-058 — a taxa de espera fecha no embarque, calculada aqui com o
+    // relógio do servidor (waiting_started_at → agora) e a regra da categoria.
+    // Antes o motorista a digitava no card de finalização.
+    const regra = await this.regraEspera(corrida);
+    const espera = calcularTaxaEspera({
+      waitingStartedAt: corrida.waitingStartedAt ?? null, embarqueAt: iniciadoAt,
+      toleranciaMin: regra.toleranciaMin, valorPorMinuto: regra.valorPorMinuto, maxMinutos: regra.maxMinutos,
+    });
     // C-05 (hardening): transição atômica — o banco arbitra, não o código.
     // Antes era read-check-write sem lock: N requisições concorrentes passavam
     // todas pela checagem de status e disparavam os efeitos colaterais N vezes.
     const claim = await this.corridasRepository.update(
       { id, status: CorridaStatus.MOTORISTA_CHEGOU },
-      { status: CorridaStatus.EM_ANDAMENTO, iniciadoAt },
+      { status: CorridaStatus.EM_ANDAMENTO, iniciadoAt, taxaEspera: espera.valor > 0 ? espera.valor : null },
     );
     if (!claim.affected) {
       throw new ConflictException('Corrida não pode ser iniciada no status atual — outra requisição já a iniciou');
@@ -2422,7 +2430,10 @@ export class CorridasService {
     // atualizações de posição durante o trajeto continuam vindo do canal já
     // existente 'driver.location' (WebSocket, ver EventsGateway), não é
     // reemitido a cada ping pra não duplicar o mesmo dado em dois eventos.
-    void this.rideEventsService.registrar({ rideId: id, tenantId: corrida.tenantId, event: 'RIDE_STARTED' });
+    void this.rideEventsService.registrar({
+      rideId: id, tenantId: corrida.tenantId, event: 'RIDE_STARTED',
+      metadata: { esperaMinutosCobrados: espera.minutosCobrados, taxaEspera: espera.valor },
+    });
     void this.rideEventsService.registrar({ rideId: id, tenantId: corrida.tenantId, event: 'RIDE_IN_PROGRESS' });
     void this.notificarPassageiroInicio(corrida).catch((err) =>
       this.logger.warn(`Notificação de início falhou (corrida ${id}): ${(err as Error).message}`),
@@ -2666,12 +2677,18 @@ export class CorridasService {
     // motorista/calculados pelo tempo real de espera, não uma tarifa por km/min.
     // M-04: mesmo esses campos "informados pelo motorista" são limitados a um
     // teto sensato — não podem virar um canal alternativo de inflar o repasse.
+    // RN-058 — a taxa de espera NÃO vem mais do app: é a fechada pelo
+    // servidor no embarque (iniciar()). O valor que um app antigo ainda
+    // mande é só registrado em log quando diverge.
     const PEDAGIO_MAX = 300;
     const TAXA_ESPERA_MAX = 200;
     const pedagiosSeguro = Math.min(Math.max(0, Number(pedagios) || 0), PEDAGIO_MAX);
-    const taxaEsperaSegura = Math.min(Math.max(0, Number(taxaEspera) || 0), TAXA_ESPERA_MAX);
-    if (pedagiosSeguro !== Number(pedagios) || taxaEsperaSegura !== Number(taxaEspera)) {
-      this.logger.warn(`Corrida ${id}: pedágios/taxa de espera fora do teto foram limitados (pedagios=${pedagios}→${pedagiosSeguro}, taxaEspera=${taxaEspera}→${taxaEsperaSegura}).`);
+    const taxaEsperaSegura = Math.min(Math.max(0, Number(corrida.taxaEspera) || 0), TAXA_ESPERA_MAX);
+    if (pedagiosSeguro !== Number(pedagios)) {
+      this.logger.warn(`Corrida ${id}: pedágios fora do teto foram limitados (pedagios=${pedagios}→${pedagiosSeguro}).`);
+    }
+    if (Number(taxaEspera) > 0 && Number(taxaEspera) !== taxaEsperaSegura) {
+      this.logger.warn(`Corrida ${id}: taxa de espera informada pelo app (${taxaEspera}) ignorada — vale a do servidor (${taxaEsperaSegura}).`);
     }
     // Base sobre a qual o cupom incide (tarifa + dinâmica% + dinâmica-FIXO +
     // serviços) — pedágio/taxa de espera são repasses, ficam de fora do
@@ -4004,7 +4021,8 @@ export class CorridasService {
     const { tempoCardAceitoSegundos } = cfgCorridas;
     // RN-057 — a tolerância que o servidor aplica ao no-show (categoria →
     // tenant), para o contador do app liberar o botão no mesmo instante.
-    const { toleranciaMin: tempoEsperaGratuitoMinutos } = await this.regraEspera(corrida, cfgCorridas);
+    const regraEspera = await this.regraEspera(corrida, cfgCorridas);
+    const tempoEsperaGratuitoMinutos = regraEspera.toleranciaMin;
 
     return {
       corridaId: corrida.id,
@@ -4016,6 +4034,7 @@ export class CorridasService {
       waitingStartedAt: corrida.waitingStartedAt ? corrida.waitingStartedAt.toISOString() : null,
       destinoReadyAt: corrida.destinoReadyAt ? corrida.destinoReadyAt.toISOString() : null,
       tempoEsperaGratuitoMinutos,
+      espera: { ...regraEspera, taxaEspera: corrida.taxaEspera != null ? Number(corrida.taxaEspera) : null },
       tempoCardAceitoSegundos,
       passageiro: {
         id: passageiro.id,
@@ -4083,8 +4102,10 @@ export class CorridasService {
 
     const { categoria, servicosSolicitados, distanciaCorridaKm, tempoCorridaMin, tarifaBase, totalServicos, taxasAdicionais, total } =
       await this.calcularCorridaFinanceiro(corrida, motorista.id);
+    const regraEspera = await this.regraEspera(corrida);
 
     return {
+      espera: { ...regraEspera, taxaEspera: corrida.taxaEspera != null ? Number(corrida.taxaEspera) : null },
       corridaId: corrida.id,
       tenantId: corrida.tenantId,
       status: corrida.status,

@@ -133,8 +133,12 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
     setIniciando(true);
     setIniciarError(null);
     try {
-      await rideLifecycleService.iniciar(ride.corridaId, corpoIniciar(ride.embarque, entrada));
-      setRide((r) => ({ ...r, status: 'EM_ANDAMENTO' }));
+      const corrida = await rideLifecycleService.iniciar(ride.corridaId, corpoIniciar(ride.embarque, entrada));
+      // RN-058 — a taxa de espera fechada pelo servidor no embarque.
+      setRide((r) => ({
+        ...r, status: 'EM_ANDAMENTO',
+        espera: r.espera ? { ...r.espera, taxaEspera: corrida?.taxaEspera ?? null } : r.espera,
+      }));
     } catch (err) {
       // Missão Enterprise Gold Final (achado M) — mensagem real do backend
       // (ex.: "...exige confirmação do passageiro...") em vez de engolir o
@@ -200,14 +204,14 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
     finish();
   };
 
-  const handleFinalizar = async (pedagios: number, taxaEspera: number) => {
+  const handleFinalizar = async (pedagios: number) => {
     setFinalizando(true);
     setFinalizarError(null);
     try {
       const corrida = await rideLifecycleService.finalizar(ride.corridaId, {
         distanciaKm: ride.metricas.distanciaCorridaKm ?? 0,
         duracaoMinutos: ride.metricas.tempoCorridaMin ?? 0,
-        pedagios, taxaEspera,
+        pedagios,
       });
       setFinalizedCorrida(corrida);
     } catch (err) {

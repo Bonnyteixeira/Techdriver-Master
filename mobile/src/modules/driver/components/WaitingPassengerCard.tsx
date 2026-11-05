@@ -4,25 +4,16 @@ import { spacing, radius, typography, rideFlowColors, ThemeColors } from '@share
 import { ServiceIcon } from '@shared/components';
 import { RideAcceptedDto } from '../types/rideAccepted.types';
 import { EntradaEmbarque, normalizarCodigo, normalizarPin, validarEntradaEmbarque } from '../rides/embarque';
+import { formatMMSS, situacaoEspera } from '@modules/shared/ride-wait/esperaCorrida';
 
 function formatBRL(value: number): string {
   return `R$ ${value.toFixed(2).replace('.', ',')}`;
 }
 
-// Estado 05 — Aguardando Passageiro. `ride.tempoEsperaGratuitoMinutos` vem
-// real de Painel Master > Corridas > Configurações (CORRIDAS_CONFIG por
-// tenant, ver CorridasService.getTempoEsperaGratuitoMinutos) — cada franquia
-// pode configurar um valor diferente, não é mais fixo em 5 minutos. Não
-// fabricamos uma "taxa de espera acumulada" em R$ aqui — não existe tarifa
-// por minuto de espera configurada em lugar nenhum do backend; o motorista
-// informa esse valor manualmente (se aplicável) no Card de Finalização,
-// igual ao pedágio.
-function formatMMSS(ms: number): string {
-  const totalSec = Math.max(0, Math.floor(ms / 1000));
-  const mm = Math.floor(totalSec / 60).toString().padStart(2, '0');
-  const ss = (totalSec % 60).toString().padStart(2, '0');
-  return `${mm}:${ss}`;
-}
+// Estado 05 — Aguardando Passageiro. `ride.tempoEsperaGratuitoMinutos` é a
+// tolerância que o servidor aplica ao no-show (categoria → tenant, RN-057).
+// RN-058 — a taxa de espera acumulada aparece aqui com a mesma conta do
+// servidor (situacaoEspera); o valor cobrado é o fechado no embarque.
 
 export default function WaitingPassengerCard({
   ride, iniciando, cancelando, iniciarError, onIniciar, onCancelarAusencia,
@@ -60,6 +51,7 @@ export default function WaitingPassengerCard({
 
   const tempoMinimoParaCancelarMs = ride.tempoEsperaGratuitoMinutos * 60 * 1000;
   const podeCancelarPorAusencia = elapsedMs >= tempoMinimoParaCancelarMs;
+  const espera = situacaoEspera(ride.waitingStartedAt, startedAt + elapsedMs, ride.espera);
 
   return (
     <View style={s.card}>
@@ -68,6 +60,13 @@ export default function WaitingPassengerCard({
       <View style={s.timerBlock}>
         <Text style={s.timerLabel}>Tempo de espera</Text>
         <Text style={s.timerValue}>{formatMMSS(elapsedMs)}</Text>
+        {(ride.espera?.valorPorMinuto ?? 0) > 0 && (
+          <Text style={s.timerLabel}>
+            {espera.restanteGratisMs > 0
+              ? `Taxa de espera começa em ${formatMMSS(espera.restanteGratisMs)}`
+              : `Taxa de espera: ${formatBRL(espera.valor)}`}
+          </Text>
+        )}
       </View>
 
       <View style={s.passengerRow}>

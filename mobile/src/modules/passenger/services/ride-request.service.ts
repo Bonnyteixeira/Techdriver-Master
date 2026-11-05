@@ -1,3 +1,4 @@
+import type { EsperaEmbarque } from '@modules/shared/ride-wait/esperaCorrida';
 import { api } from '@core/api/axios';
 import { Endpoints } from '@core/api/endpoints';
 import {
@@ -242,6 +243,8 @@ export interface RideStatusDto {
 
 // Espelha backend/src/corridas/dto/ride-passenger-view.dto.ts.
 export interface RidePassengerViewDto {
+  // RN-058 — contador e taxa de espera do motorista no local.
+  espera?: EsperaEmbarque;
   corridaId: string;
   tenantId: string;
   status: string;
