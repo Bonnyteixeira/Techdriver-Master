@@ -62,6 +62,10 @@ export interface EfeitoPagamento {
 export const ESTORNO_MAX_TENTATIVAS = 8;
 // RN-047 — resultado incerto: primeira consulta ao gateway depois de 1 min.
 const CONCILIAR_APOS_MS = 60_000;
+// P0-11 / RN-048 — menor cobrança que os gateways aceitam (Stripe BRL: R$ 0,50).
+// Complemento abaixo disso é a tolerância: não é cobrado (DISPENSADO, auditado).
+export const VALOR_MINIMO_COMPLEMENTO = 0.5;
+export const AJUSTE_MAX_TENTATIVAS = 6;
 
 const TERMINAIS = new Set<PaymentStatus>([
   PaymentStatus.ESTORNADO, PaymentStatus.CANCELADO, PaymentStatus.RECUSADO, PaymentStatus.EXPIRADO,
@@ -370,9 +374,9 @@ export class PaymentsService {
   // dinheiro/carteira são confirmados pelo próprio fechamento; cartão é
   // CAPTURADO (CAP-04) e Pix pós-pago é GERADO agora pelo valor final
   // validado no servidor (P0-07 / D3). Idempotente. Estado terminal de
-  // reversão não é sobrescrito. A política para valor final > autorizado
-  // (complemento/estorno parcial) é da Etapa 6 (P0-11): aqui a captura fica
-  // limitada ao autorizado e a diferença é registrada em `ultimo_erro`.
+  // reversão não é sobrescrito. P0-11 (Etapa 6): a diferença entre o final e
+  // o autorizado/capturado é ajustada no gateway (complemento ou estorno
+  // parcial — registrarAjuste/executarAjuste).
   private static readonly METODO_MAP: Record<string, PaymentMethod> = {
     PIX: PaymentMethod.PIX,
     CARTAO_CREDITO: PaymentMethod.CARTAO_CREDITO,
@@ -408,7 +412,25 @@ export class PaymentsService {
     }
     payment = await this.findOne(payment.id);
 
-    if (payment.status === PaymentStatus.AUTORIZADO) await this.capturar(payment, amount);
+    // P0-11 / RN-048 — o valor final é ajustado NO GATEWAY (antes só a linha
+    // `amount` mudava e o passageiro pagava a estimativa). Captura até o
+    // autorizado; a diferença vira complemento (final > autorizado) ou
+    // estorno parcial (gateway sem captura parcial, ou cartão já capturado
+    // por valor maior que o final).
+    const cartao = method === PaymentMethod.CARTAO_CREDITO || method === PaymentMethod.CARTAO_DEBITO;
+    if (cartao && payment.ajusteTipo == null) {
+      if (payment.status === PaymentStatus.AUTORIZADO) {
+        // final ≤ autorizado: a captura parcial resolve (ou capturar() registra o
+        // estorno parcial, se o gateway não captura parcial); final maior: complemento.
+        const excedente = +(amount - Number(payment.valorAutorizado ?? payment.amount)).toFixed(2);
+        if (excedente > 0) await this.registrarAjuste(payment, excedente);
+        await this.capturar(await this.findOne(payment.id), amount);
+      } else if (payment.status === PaymentStatus.APROVADO && payment.valorCapturado != null) {
+        await this.registrarAjuste(payment, +(amount - Number(payment.valorCapturado)).toFixed(2));
+      }
+      const atual = await this.findOne(payment.id);
+      if (atual.ajusteStatus === 'PENDENTE') await this.executarAjuste(atual);
+    }
     if (method === PaymentMethod.PIX && payment.status === PaymentStatus.PENDENTE && !payment.externalId) {
       await this.gerarPixPosPago(payment).catch((err) => {
         this.logger.error(`Pix pós-pago da corrida ${args.rideId} não foi gerado: ${(err as Error).message}`);
@@ -454,18 +476,26 @@ export class PaymentsService {
   }
 
   // CAP-04 — captura no fechamento (valor ≤ autorizado). Incerto → fica em
-  // `captura_pendente_valor` e o worker repete com a MESMA chave.
+  // `captura_pendente_valor` e o worker repete com a MESMA chave. P0-11:
+  // gateway sem captura parcial captura o autorizado inteiro e o excedente
+  // vira ESTORNO_PARCIAL (registrado aqui, executado por executarAjuste).
   private async capturar(payment: Payment, valorFinal: number): Promise<void> {
     const autorizado = Number(payment.valorAutorizado ?? payment.amount);
-    const valor = Math.min(valorFinal, autorizado);
-    const diferenca = Number((valorFinal - autorizado).toFixed(2));
+    let valor = Math.min(valorFinal, autorizado);
     try {
       const { adapter, credentials } = await this.cobranca.gatewayDoPagamento(payment.tenantPaymentProviderId);
       if (!adapter.capturar) throw new GatewayConfiguracaoError(`Gateway ${adapter.code} sem captura.`);
+      const semCapturaParcial = adapter.capacidades?.().capturaParcial === false && valor < autorizado;
+      if (semCapturaParcial && payment.ajusteTipo == null) {
+        await this.repo.update(payment.id, {
+          ajusteTipo: 'ESTORNO_PARCIAL', ajusteValor: +(autorizado - valor).toFixed(2), ajusteStatus: 'PENDENTE',
+          ajusteProximaTentativaEm: new Date(),
+        });
+        valor = autorizado;
+      }
       const r = await adapter.capturar(credentials, payment.externalId, valor, PaymentsService.chaveIdempotencia(payment, 'capturar'));
       await this.repo.update(payment.id, {
-        status: PaymentStatus.APROVADO, valorCapturado: r.valorCapturado || valor, capturaPendenteValor: null,
-        ultimoErro: diferenca > 0 ? `Valor final excede o autorizado em R$ ${diferenca.toFixed(2)} — complemento pela política P0-11 (Etapa 6).` : null,
+        status: PaymentStatus.APROVADO, valorCapturado: r.valorCapturado || valor, capturaPendenteValor: null, ultimoErro: null,
       });
     } catch (err) {
       this.logger.warn(`Captura do pagamento ${payment.id} não concluída: ${(err as Error).message}`);
@@ -473,6 +503,96 @@ export class PaymentsService {
         capturaPendenteValor: valor, conciliarApos: new Date(Date.now() + CONCILIAR_APOS_MS),
         ultimoErro: String((err as Error).message).slice(0, 500),
       });
+    }
+  }
+
+  // ─── P0-11 / RN-048 — ajuste estimativa → final no gateway ──────────────
+  /**
+   * Registra o ajuste da diferença (final − autorizado/capturado):
+   *  • > 0 e ≥ VALOR_MINIMO_COMPLEMENTO → COMPLEMENTO (cobrança nova da
+   *    diferença no MESMO cartão, pelo roteador — CAP-04);
+   *  • > 0 e abaixo do mínimo cobrável pelo gateway → DISPENSADO (tolerância:
+   *    a diferença não é cobrada; fica registrada e auditada);
+   *  • < 0 → ESTORNO_PARCIAL do excedente (CAP-05) — o passageiro nunca paga
+   *    mais que o valor final, sem tolerância.
+   */
+  private async registrarAjuste(payment: Payment, diferenca: number): Promise<void> {
+    if (Math.abs(diferenca) < 0.01) return;
+    if (diferenca > 0 && diferenca < VALOR_MINIMO_COMPLEMENTO) {
+      await this.repo.update(payment.id, { ajusteTipo: 'COMPLEMENTO', ajusteValor: diferenca, ajusteStatus: 'DISPENSADO' });
+      void this.auditLogsService.log({
+        tenantId: payment.tenantId, action: 'PAYMENT_AJUSTE_DISPENSADO', resource: 'payments', resourceId: payment.id,
+        metadata: { rideId: payment.rideId, diferenca, minimo: VALOR_MINIMO_COMPLEMENTO },
+      });
+      return;
+    }
+    await this.repo.update(payment.id, {
+      ajusteTipo: diferenca > 0 ? 'COMPLEMENTO' : 'ESTORNO_PARCIAL', ajusteValor: Math.abs(diferenca),
+      ajusteStatus: 'PENDENTE', ajusteTentativas: 0, ajusteProximaTentativaEm: new Date(),
+    });
+  }
+
+  /** Executa (ou repete, pelo worker) o ajuste PENDENTE. Idempotente pela chave `<id>:ajuste:<tentativa-do-pagamento>`. */
+  async executarAjuste(payment: Payment): Promise<void> {
+    if (payment.ajusteStatus !== 'PENDENTE' || !payment.ajusteTipo || !(Number(payment.ajusteValor) > 0)) return;
+    const valor = Number(payment.ajusteValor);
+    const chave = `${payment.id}:ajuste:${payment.tentativas ?? 0}`;
+    // O excedente só pode ser devolvido depois de a captura existir.
+    if (payment.ajusteTipo === 'ESTORNO_PARCIAL' && payment.status !== PaymentStatus.APROVADO) {
+      await this.repo.update(payment.id, { ajusteProximaTentativaEm: new Date(Date.now() + CONCILIAR_APOS_MS) });
+      return;
+    }
+    const tentativa = (payment.ajusteTentativas ?? 0) + 1;
+    try {
+      if (payment.ajusteTipo === 'ESTORNO_PARCIAL') {
+        const { adapter, credentials } = await this.cobranca.gatewayDoPagamento(payment.tenantPaymentProviderId);
+        await adapter.refund(credentials, payment.externalId, { valor, idempotencyKey: chave });
+        await this.repo.update(payment.id, {
+          ajusteStatus: 'CONCLUIDO', ajusteTentativas: tentativa, ajusteProximaTentativaEm: null,
+          valorEstornado: +(Number(payment.valorEstornado ?? 0) + valor).toFixed(2),
+        });
+        return;
+      }
+      // COMPLEMENTO — mesmo cartão, mesmo gateway (o token só vale nele).
+      let externo = payment.ajusteExternalId;
+      let situacao: string;
+      const { adapter, credentials } = await this.cobranca.gatewayDoPagamento(payment.tenantPaymentProviderId);
+      if (!externo) {
+        const cartao = payment.cartaoId ? await this.cardTokenRepo.findOne({ where: { id: payment.cartaoId, passengerId: payment.passengerId } }) : null;
+        if (!cartao) throw new PagamentoRecusadoError('Cartão da corrida não está mais cadastrado — complemento não pôde ser cobrado.');
+        const metodo = payment.method === PaymentMethod.CARTAO_DEBITO ? MetodoPagamento.CARTAO_DEBITO : MetodoPagamento.CARTAO_CREDITO;
+        const { autorizacao } = await this.cobranca.autorizarCartao(payment.tenantId, metodo, cartao, {
+          value: valor, externalReference: payment.id, description: `Complemento da corrida #${payment.rideId}`, idempotencyKey: `${chave}:autorizar`,
+        });
+        externo = autorizacao.externalId;
+        situacao = autorizacao.situacao;
+        await this.repo.update(payment.id, { ajusteExternalId: externo });
+      } else {
+        situacao = (await adapter.getStatus(credentials, externo)).situacao ?? 'PENDENTE';
+      }
+      if (situacao === 'AUTORIZADO') {
+        if (!adapter.capturar) throw new GatewayConfiguracaoError(`Gateway ${adapter.code} sem captura.`);
+        await adapter.capturar(credentials, externo, valor, `${chave}:capturar`);
+        situacao = 'APROVADO';
+      }
+      if (situacao !== 'APROVADO') throw new PagamentoIncertoError(`Complemento ainda ${situacao} no gateway`);
+      await this.repo.update(payment.id, { ajusteStatus: 'CONCLUIDO', ajusteTentativas: tentativa, ajusteProximaTentativaEm: null });
+    } catch (err) {
+      const recusado = err instanceof PagamentoRecusadoError;
+      const esgotou = tentativa >= AJUSTE_MAX_TENTATIVAS;
+      const final = recusado ? 'RECUSADO' : esgotou ? 'FALHOU' : 'PENDENTE';
+      await this.repo.update(payment.id, {
+        ajusteStatus: final, ajusteTentativas: tentativa,
+        ajusteProximaTentativaEm: final === 'PENDENTE' ? new Date(Date.now() + Math.min(60, 2 ** (tentativa - 1)) * 60_000) : null,
+        ultimoErro: String((err as Error).message).slice(0, 500),
+      });
+      this.logger.warn(`Ajuste ${payment.ajusteTipo} do pagamento ${payment.id} (corrida ${payment.rideId}) → ${final}: ${(err as Error).message}`);
+      if (final !== 'PENDENTE') {
+        void this.auditLogsService.log({
+          tenantId: payment.tenantId, action: 'PAYMENT_AJUSTE_PENDENCIA', resource: 'payments', resourceId: payment.id,
+          metadata: { rideId: payment.rideId, tipo: payment.ajusteTipo, valor, status: final, erro: (err as Error).message },
+        });
+      }
     }
   }
 
@@ -742,6 +862,10 @@ export class PaymentsService {
       const claim = await this.repo.update({ id: p.id, status: PaymentStatus.PENDENTE } as any, { status: PaymentStatus.EXPIRADO, pixExpiraEm: null });
       if (claim.affected) efeitos.push(this.efeito(p, PaymentStatus.EXPIRADO));
     }
+
+    // 4. P0-11 — ajuste estimativa → final (complemento/estorno parcial) com recuo.
+    const ajustes = await this.repo.find({ where: { ajusteStatus: 'PENDENTE', ajusteProximaTentativaEm: LessThanOrEqual(agora) }, take: lote });
+    for (const p of ajustes) await this.executarAjuste(p);
     return efeitos;
   }
 
