@@ -37,6 +37,21 @@ describe('CotacaoService (RN-041)', () => {
     expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ cupomCodigo: 'PROMO10', serviceOptionIds: ['s-1', 's-2'], total: 20 }));
   });
 
+  it('P0-10 — grava a dinâmica (% e fixo) vigente na cotação, usada depois pelo fechamento', async () => {
+    await service.emitir({
+      tenantId: 'tenant-A', passageiroId: 'pass-1', solicitanteUserId: 'u-1', entrada,
+      resultado: { distanciaKm: 4.2, tempoMin: 9, fonteRota: 'ROTA_REAL', tarifaBase: 18, taxasAdicionais: 4.6, totalServicos: 0, descontoCupom: 0, total: 22.6, acrescimoPercentual: 20, acrescimoFixo: 1 },
+    });
+    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ acrescimoPercentual: 20, acrescimoFixo: 1 }));
+  });
+
+  it('P0-10 — daCorrida só acha a cotação do tenant da corrida', async () => {
+    repo.findOne.mockResolvedValueOnce(cotacao());
+    await service.daCorrida('q-1', 'tenant-A');
+    expect(repo.findOne).toHaveBeenCalledWith({ where: { id: 'q-1', tenantId: 'tenant-A' } });
+    await expect(service.daCorrida(null, 'tenant-A')).resolves.toBeNull();
+  });
+
   it('passageiro sem quoteId → COTACAO_OBRIGATORIA; painel/agendada sem quoteId segue sem cotação', async () => {
     await expect(service.resolverParaCriacao({ exigida: true, tenantId: 'tenant-A', passageiroId: 'pass-1', entrada }))
       .rejects.toMatchObject({ response: expect.objectContaining({ code: 'COTACAO_OBRIGATORIA' }) });

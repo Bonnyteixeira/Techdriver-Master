@@ -42,6 +42,8 @@ export interface EntradaCotacao {
 export interface ResultadoCotacao {
   distanciaKm: number; tempoMin: number; fonteRota: string;
   tarifaBase: number; taxasAdicionais: number; totalServicos: number; descontoCupom: number; total: number;
+  /** P0-10 — dinâmica (% e fixo) vigente na cotação: o fechamento usa a MESMA, nunca a do instante do fim. */
+  acrescimoPercentual?: number; acrescimoFixo?: number;
 }
 
 const normCupom = (c?: string | null) => (c ? c.trim().toUpperCase() : null);
@@ -109,6 +111,8 @@ export class CotacaoService {
       totalServicos: resultado.totalServicos,
       descontoCupom: resultado.descontoCupom,
       total: resultado.total,
+      acrescimoPercentual: resultado.acrescimoPercentual ?? null,
+      acrescimoFixo: resultado.acrescimoFixo ?? null,
       expiraEm,
     }));
     if (++this.emissoes % PURGA_A_CADA === 0) void this.purgarVencidas();
@@ -179,6 +183,12 @@ export class CotacaoService {
   }
 
   /** Liga a cotação de um agendamento à corrida que o scheduler disparou (best-effort). */
+  /** P0-10 — cotação que travou o preço da corrida (para o fechamento). */
+  async daCorrida(cotacaoId: string | null | undefined, tenantId: string): Promise<CorridaCotacao | null> {
+    if (!cotacaoId) return null;
+    return this.repo.findOne({ where: { id: cotacaoId, tenantId } });
+  }
+
   async vincularCorrida(cotacaoId: string, corridaId: string): Promise<void> {
     await this.repo.update({ id: cotacaoId }, { corridaId });
   }

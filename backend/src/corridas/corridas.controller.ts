@@ -71,16 +71,21 @@ class IniciarCorridaDto {
 }
 
 class FinalizarCorridaDto {
-  // TD-A09: bounds de sanidade no DTO (o teto real é server-side, contra a
-  // linha reta do trajeto — ver CorridasService.limitarDistanciaDuracao).
-  @ApiProperty() @IsNumber() @Min(0) @Max(100_000) distanciaKm: number;
-  @ApiProperty() @IsNumber() @Min(0) @Max(100_000) duracaoMinutos: number;
+  // P0-10 / T-05: distância e duração são MEDIDAS no servidor (trilha de GPS
+  // da viagem / rota real; relógio do servidor). Os campos continuam aceitos
+  // só por compatibilidade com apps antigos e vão para o rastro como
+  // conferência — nunca entram no preço nem no repasse.
+  @ApiPropertyOptional({ deprecated: true }) @IsOptional() @IsNumber() @Min(0) @Max(100_000) distanciaKm?: number;
+  @ApiPropertyOptional({ deprecated: true }) @IsOptional() @IsNumber() @Min(0) @Max(100_000) duracaoMinutos?: number;
   // C-09 (hardening): `valorTotal` NÃO entra mais no DTO. O servidor sempre
   // recalcula o valor final pelo PricingEngine (tarifa do tenant/categoria +
   // acréscimo dinâmico + serviços + pedágio/taxa capados) — o valor do app
   // nunca foi fonte de verdade, só ia pro rastro como `valorInformado`.
-  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) pedagios?: number;
-  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) taxaEspera?: number;
+  // F6-02: pedágio declarado pelo motorista — validado no servidor contra o
+  // teto da franquia. A taxa de espera é calculada no servidor (o valor do
+  // app é ignorado, mantido só por compatibilidade).
+  @ApiPropertyOptional() @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000) pedagios?: number;
+  @ApiPropertyOptional({ deprecated: true }) @IsOptional() @IsNumber() @Min(0) taxaEspera?: number;
 }
 
 class CancelarCorridaDto {
@@ -676,7 +681,7 @@ export class CorridasController {
     @Body() dto: FinalizarCorridaDto,
     @CurrentUser() user: RequestingUser & { sub: string },
   ) {
-    const data = await this.corrService.finalizar(id, dto.distanciaKm, dto.duracaoMinutos, 0, dto.pedagios, dto.taxaEspera, user);
+    const data = await this.corrService.finalizar(id, dto.distanciaKm ?? 0, dto.duracaoMinutos ?? 0, 0, dto.pedagios, dto.taxaEspera, user);
     return { success: true, message: 'Corrida finalizada', data };
   }
 

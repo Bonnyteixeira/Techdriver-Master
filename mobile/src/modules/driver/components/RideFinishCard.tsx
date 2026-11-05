@@ -10,11 +10,11 @@ function formatBRL(value: number | null | undefined): string {
   return `R$ ${(value ?? 0).toFixed(2).replace('.', ',')}`;
 }
 
-// Estado 08/09 — Chegada ao Destino / Finalização. Resumo com os mesmos
-// valores já calculados pelo backend na aceitação (tarifaBase/serviços/
-// taxas/total) — pedágio e taxa de espera são informados pelo motorista
-// (nenhum dos dois tem fonte automática real hoje) e somados ao valor final
-// pelo próprio backend em CorridasService.finalizar().
+// Estado 08/09 — Chegada ao Destino / Finalização. Resumo com os valores da
+// aceitação (prévia). P0-10 / F6-03: o valor FINAL é do servidor — distância
+// pela trilha de GPS da viagem (ou rota real), duração pelo relógio do
+// servidor e taxa de espera pelo tempo real no embarque. O motorista só
+// declara o pedágio (validado no servidor contra o teto da franquia).
 export default function RideFinishCard({
   ride, finalizando, finalizarError, onFinalizar,
 }: {
@@ -25,16 +25,14 @@ export default function RideFinishCard({
   // RideLifecycleContainer.handleFinalizar) era engolido em silêncio e o
   // botão "FINALIZAR CORRIDA" simplesmente parecia não responder.
   finalizarError?: string | null;
-  onFinalizar: (pedagios: number, taxaEspera: number) => void;
+  onFinalizar: (pedagios: number) => void;
 }) {
   const colors = rideFlowColors;
   const s = createStyles(colors);
   const [pedagios, setPedagios] = useState('');
-  const [taxaEspera, setTaxaEspera] = useState('');
 
   const pedagiosNum = pedagios ? Number(pedagios.replace(',', '.')) || 0 : 0;
-  const taxaEsperaNum = taxaEspera ? Number(taxaEspera.replace(',', '.')) || 0 : 0;
-  const totalEstimado = (ride.financeiro.total ?? 0) + pedagiosNum + taxaEsperaNum;
+  const totalEstimado = (ride.financeiro.total ?? 0) + pedagiosNum;
 
   return (
     <View style={s.card}>
@@ -76,9 +74,6 @@ export default function RideFinishCard({
         {pedagiosNum > 0 && (
           <View style={s.finRow}><Text style={s.finLabel}>Pedágio</Text><Text style={s.finValue}>{formatBRL(pedagiosNum)}</Text></View>
         )}
-        {taxaEsperaNum > 0 && (
-          <View style={s.finRow}><Text style={s.finLabel}>Taxa de espera</Text><Text style={s.finValue}>{formatBRL(taxaEsperaNum)}</Text></View>
-        )}
       </View>
 
       <View style={s.totalBlock}>
@@ -99,15 +94,16 @@ export default function RideFinishCard({
             <Clock size={13} color={colors.textSecondary} />
             <Text style={s.inputLabel} numberOfLines={1}>Taxa de espera</Text>
           </View>
-          <Input value={taxaEspera} onChangeText={setTaxaEspera} keyboardType="decimal-pad" placeholder="0,00 (opcional)" editable={!finalizando} />
+          <Text style={s.autoNote}>Calculada automaticamente pelo tempo de espera no embarque</Text>
         </View>
       </View>
+      <Text style={s.autoNote}>O valor final é calculado pelo trajeto real da viagem.</Text>
 
       {!!finalizarError && <Text style={s.finalizarErrorText}>{finalizarError}</Text>}
 
       <TouchableOpacity
         style={s.primaryBtn}
-        onPress={() => onFinalizar(pedagiosNum, taxaEsperaNum)}
+        onPress={() => onFinalizar(pedagiosNum)}
         disabled={finalizando}
         activeOpacity={0.85}
       >
@@ -126,6 +122,7 @@ export default function RideFinishCard({
 
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
+    autoNote: { fontSize: 11, color: c.textSecondary, marginBottom: spacing.xs },
     finalizarErrorText: { fontSize: 11.5, color: c.error, marginBottom: spacing.xs, textAlign: 'center' },
     card: {
       backgroundColor: c.authSurface, borderRadius: radius.xxl,

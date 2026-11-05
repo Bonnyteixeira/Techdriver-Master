@@ -176,6 +176,18 @@ export class Corrida {
   @Column({ name: 'valor_cotado', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
   valorCotado: number | null;
 
+  // P0-10 / RN-042 (Etapa 6) — como o fechamento chegou ao valor: de onde
+  // veio a distância (TRILHA_GPS | ROTA_REAL | ESTIMATIVA_LINHA_RETA) e o
+  // critério do preço (COTACAO = trajeto dentro da tolerância, vale o preço
+  // travado; TRAJETO_REAL = desvio, recalculado pelo medido com a dinâmica da
+  // cotação; SEM_COTACAO = corrida de painel/atendimento). Mostrado no resumo
+  // do motorista (TELA-32) e no recibo.
+  @Column({ name: 'fonte_distancia_fechamento', type: 'varchar', length: 30, nullable: true })
+  fonteDistanciaFechamento: string | null;
+
+  @Column({ name: 'criterio_valor_final', type: 'varchar', length: 20, nullable: true })
+  criterioValorFinal: string | null;
+
   @Column({ name: 'comissao_plataforma', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
   comissaoPlataforma: number;
 

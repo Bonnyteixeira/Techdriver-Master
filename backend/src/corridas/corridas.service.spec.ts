@@ -253,7 +253,7 @@ const mockMetricsService = { startDispatchResolve: jest.fn(() => jest.fn()), obs
 const mockStorageService = { upload: jest.fn() };
 // RN-041/RN-042 (Etapa 3) — cotação travada e rota da estimativa. Por padrão
 // nenhuma cotação (fluxos pré-existentes) e rota pelo fallback documentado.
-const mockCotacoes = { resolverParaCriacao: jest.fn().mockResolvedValue(null), consumir: jest.fn().mockResolvedValue(undefined) };
+const mockCotacoes = { resolverParaCriacao: jest.fn().mockResolvedValue(null), consumir: jest.fn().mockResolvedValue(undefined), daCorrida: jest.fn().mockResolvedValue(null) };
 const mockRotaEstimativa = { calcular: jest.fn() };
 
 describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
@@ -312,6 +312,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     mockCorridaTxFindOne.mockResolvedValue(null);
     mockCotacoes.resolverParaCriacao.mockResolvedValue(null);
     mockCotacoes.consumir.mockResolvedValue(undefined);
+    mockCotacoes.daCorrida.mockResolvedValue(null);
     mockRotaEstimativa.calcular.mockImplementation(async (_t: string, pontos: any[]) => estimativaLinhaReta(pontos));
     mockCorridasRepo.manager.transaction.mockImplementation(async (cb: any) => cb({
       query: mockTxQuery,
@@ -1997,51 +1998,135 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       });
     });
 
-    // TD-A09: motorista não pode inflar distanciaKm/duracaoMinutos no fechamento.
-    it('TD-A09: distanciaKm/duracaoMinutos absurdos são limitados contra a linha reta do trajeto', async () => {
-      const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, {
-        origemLat: -21.1376, origemLng: -48.9764, destinoLat: -21.1400, destinoLng: -48.9800,
+    // P0-10 / T-05 / F6-02 — distância, duração, espera e pedágio do
+    // fechamento são do SERVIDOR. Antes: o app mandava a estimativa do aceite
+    // (99 km, 999 min…) e o servidor só capava contra a linha reta.
+    describe('P0-10 / T-05 — valor final pelo trajeto real', () => {
+      const agora = Date.now();
+      const valoresGravados = () => mockCorridasRepo.update.mock.calls.find((c: any[]) => c[0] === 'corrida-1' && c[1]?.valorTotal !== undefined)?.[1];
+      // Trilha em linha (latitude subindo 0,0018° ≈ 200 m a cada 30 s ≈ 24 km/h).
+      const trilha = (n: number, passo = 0.0018, inicioMs = agora - 20 * 60_000, dtSeg = 30) =>
+        Array.from({ length: n }, (_, i) => ({ lat: -23.55 + i * passo, lng: -46.63, em: new Date(inicioMs + i * dtSeg * 1000) }));
+      const corridaViagem = (over: Partial<Corrida> = {}) => makeCorrida(CorridaStatus.EM_ANDAMENTO, {
+        motoristaId: 'motorista-1', iniciadoAt: new Date(agora - 20 * 60_000),
+        origemLat: -23.55, origemLng: -46.63, destinoLat: -23.50, destinoLng: -46.63, ...over,
       });
-      mockCorridasRepo.findOne
-        .mockResolvedValueOnce(corrida)
-        .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.FINALIZADA });
-      mockPricingService.calculateFare.mockResolvedValue(null);
-      mockBillingService.calculateCommission.mockResolvedValue({ comissaoPlataforma: 1, valorMotorista: 9 });
-      mockMotoristasRepo.findOne.mockResolvedValue(null);
+      const preparar = (corrida: Partial<Corrida>) => {
+        mockCorridasRepo.findOne.mockResolvedValueOnce(corrida).mockResolvedValueOnce({ ...corrida, status: CorridaStatus.FINALIZADA });
+        mockBillingService.calculateCommission.mockImplementation(async (_t: string, v: number) => ({ comissaoPlataforma: +(v * 0.2).toFixed(2), valorMotorista: +(v * 0.8).toFixed(2) }));
+        mockMotoristasRepo.findOne.mockResolvedValue(null);
+      };
 
-      await service.finalizar('corrida-1', 99999, 99999, 0);
+      it('distância vem da trilha de GPS da viagem e a duração do relógio do servidor — o que o app manda é ignorado', async () => {
+        preparar(corridaViagem());
+        mockPricingService.calculateFare.mockImplementation(async (_t: string, km: number) => +(km * 2).toFixed(2));
+        mockCorridasRepo.manager.query.mockResolvedValueOnce(trilha(31)); // 30 trechos × ~200 m ≈ 6 km
 
-      const finalUpdate = mockCorridasRepo.update.mock.calls.find(
-        (c: any[]) => c[0] === 'corrida-1' && c[1]?.valorTotal !== undefined,
-      );
-      expect(finalUpdate).toBeDefined();
-      // linha reta ~0,5km → limite = max(0,5*2,5 ; 5) = 5km ; duração → teto 600
-      expect(finalUpdate[1].distanciaKm).toBeLessThanOrEqual(5);
-      expect(finalUpdate[1].duracaoMinutos).toBe(600);
-      // registra evento de segurança
-      expect(mockRideEventsService.registrar).toHaveBeenCalledWith(
-        expect.objectContaining({ event: 'SECURITY_EVENT', metadata: expect.objectContaining({ tipo: 'FECHAMENTO_DISTANCIA_LIMITADA' }) }),
-      );
-    });
+        await service.finalizar('corrida-1', 99, 999, 0);
 
-    it('TD-A09: distância/duração plausíveis passam intactas', async () => {
-      const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, {
-        origemLat: -21.10, origemLng: -48.90, destinoLat: -21.20, destinoLng: -49.00,
+        const v = valoresGravados();
+        expect(v.fonteDistanciaFechamento).toBe('TRILHA_GPS');
+        expect(v.distanciaKm).toBeGreaterThan(5.9);
+        expect(v.distanciaKm).toBeLessThan(6.1);
+        expect(v.duracaoMinutos).toBe(20);
+        expect(v.criterioValorFinal).toBe('SEM_COTACAO');
+        expect(mockPricingService.calculateFare).toHaveBeenCalledWith('tenant-A', v.distanciaKm, 20);
+        // só pings do motorista atribuído, desta corrida, desde o início da viagem
+        const [sql, params] = mockCorridasRepo.manager.query.mock.calls.find((c: any[]) => String(c[0]).includes('tracking_locations'));
+        expect(sql).toContain('driver_id = $3');
+        expect(params.slice(0, 3)).toEqual(['corrida-1', 'tenant-A', 'motorista-1']);
       });
-      mockCorridasRepo.findOne
-        .mockResolvedValueOnce(corrida)
-        .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.FINALIZADA });
-      mockPricingService.calculateFare.mockResolvedValue(null);
-      mockBillingService.calculateCommission.mockResolvedValue({ comissaoPlataforma: 1, valorMotorista: 9 });
-      mockMotoristasRepo.findOne.mockResolvedValue(null);
 
-      await service.finalizar('corrida-1', 18, 35, 0);
+      it('sem trilha utilizável (app fechado) cai na rota real origem→destino (RotaEstimativaService)', async () => {
+        preparar(corridaViagem());
+        mockPricingService.calculateFare.mockResolvedValue(30);
+        mockCorridasRepo.manager.query.mockResolvedValueOnce(trilha(2)); // 2 pings — insuficiente
+        mockRotaEstimativa.calcular.mockResolvedValueOnce({ distanciaKm: 7.3, tempoMin: 15, fonteRota: 'ROTA_REAL', polyline: null });
 
-      const finalUpdate = mockCorridasRepo.update.mock.calls.find(
-        (c: any[]) => c[0] === 'corrida-1' && c[1]?.valorTotal !== undefined,
-      );
-      expect(finalUpdate[1].distanciaKm).toBe(18);
-      expect(finalUpdate[1].duracaoMinutos).toBe(35);
+        await service.finalizar('corrida-1', 1, 1, 0);
+
+        const v = valoresGravados();
+        expect(v.distanciaKm).toBe(7.3);
+        expect(v.fonteDistanciaFechamento).toBe('ROTA_REAL');
+      });
+
+      it('trilha inflada (GPS falso) é capada pelo teto da rota planejada e gera SECURITY_EVENT', async () => {
+        preparar(corridaViagem());
+        mockPricingService.calculateFare.mockResolvedValue(30);
+        // 80 pings de ~1,6 km a cada 30 s (≈ 190 km/h → descartados) não; usa 160 km/h: 1,33 km/30 s
+        mockCorridasRepo.manager.query.mockResolvedValueOnce(trilha(40, 0.012));
+        mockRotaEstimativa.calcular.mockResolvedValueOnce({ distanciaKm: 6, tempoMin: 15, fonteRota: 'ROTA_REAL', polyline: null });
+
+        await service.finalizar('corrida-1', 0, 0, 0);
+
+        const v = valoresGravados();
+        expect(v.distanciaKm).toBe(15); // teto = max(6 × 2,5 ; 5)
+        expect(mockRideEventsService.registrar).toHaveBeenCalledWith(expect.objectContaining({
+          event: 'SECURITY_EVENT', metadata: expect.objectContaining({ tipo: 'FECHAMENTO_DISTANCIA_LIMITADA', distanciaAplicada: 15 }),
+        }));
+      });
+
+      it('trajeto dentro da tolerância da cotação → vale o preço travado (tarifa base e dinâmica da cotação, não as do fim)', async () => {
+        preparar(corridaViagem({ cotacaoId: 'cot-1', valorCotado: 36 }));
+        mockCotacoes.daCorrida.mockResolvedValueOnce({ id: 'cot-1', distanciaKm: 6, tempoMin: 18, tarifaBase: 30, taxasAdicionais: 6, acrescimoPercentual: 20, acrescimoFixo: 0, totalServicos: 0, total: 36 });
+        mockPricingService.calculateFare.mockResolvedValue(999); // franquia mexeu no preço depois: não vale
+        mockDynamicFaresService.calcularAcrescimoTotal.mockResolvedValue(80); // dinâmica do instante do fim: não vale
+        mockCorridasRepo.manager.query.mockResolvedValueOnce(trilha(32)); // ≈ 6,2 km
+
+        await service.finalizar('corrida-1', 0, 0, 0);
+
+        const v = valoresGravados();
+        expect(v.criterioValorFinal).toBe('COTACAO');
+        expect(v.tarifaBase).toBe(30);
+        expect(v.tarifaDinamicaMultiplicador).toBe(1.2);
+        expect(v.valorTotal).toBe(36);
+      });
+
+      it('fora da tolerância (desvio) → recalcula pelo medido, com a MESMA dinâmica da cotação', async () => {
+        preparar(corridaViagem({ cotacaoId: 'cot-1', categoriaId: 'cat-1', valorCotado: 12 }));
+        mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-1', baseFare: 5, pricePerKm: 2, pricePerMinute: 0, minimumFare: 0 });
+        mockCotacoes.daCorrida.mockResolvedValueOnce({ id: 'cot-1', distanciaKm: 3, tempoMin: 10, tarifaBase: 11, taxasAdicionais: 2.2, acrescimoPercentual: 20, acrescimoFixo: 0, totalServicos: 0, total: 13.2 });
+        mockDynamicFaresService.calcularAcrescimoTotal.mockResolvedValue(80);
+        mockCorridasRepo.manager.query.mockResolvedValueOnce(trilha(46)); // ≈ 9 km
+
+        await service.finalizar('corrida-1', 0, 0, 0);
+
+        const v = valoresGravados();
+        expect(v.criterioValorFinal).toBe('TRAJETO_REAL');
+        expect(v.tarifaDinamicaMultiplicador).toBe(1.2);
+        expect(v.tarifaBase).toBeCloseTo(5 + v.distanciaKm * 2, 1);
+        expect(v.valorTotal).toBeCloseTo(+(v.tarifaBase * 1.2).toFixed(2), 2);
+      });
+
+      it('F6-02 — taxa de espera calculada no servidor (minutos além do gratuito × preço/min da categoria); a do app é ignorada', async () => {
+        const iniciadoAt = new Date(agora - 20 * 60_000);
+        preparar(corridaViagem({
+          categoriaId: 'cat-1', iniciadoAt, waitingStartedAt: new Date(iniciadoAt.getTime() - 12 * 60_000),
+        }));
+        mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-1', baseFare: 10, pricePerKm: 0, pricePerMinute: 0.5, minimumFare: 0 });
+        mockCorridasRepo.manager.query.mockResolvedValueOnce([]);
+        mockRotaEstimativa.calcular.mockResolvedValueOnce({ distanciaKm: 5, tempoMin: 15, fonteRota: 'ROTA_REAL', polyline: null });
+
+        await service.finalizar('corrida-1', 0, 0, 0, 0, 50);
+
+        // 12 min esperando − 5 gratuitos = 7 min × R$ 0,50
+        expect(valoresGravados().taxaEspera).toBe(3.5);
+      });
+
+      it('F6-02 — pedágio declarado acima do teto da franquia é limitado e gera SECURITY_EVENT', async () => {
+        preparar(corridaViagem());
+        mockPricingService.calculateFare.mockResolvedValue(30);
+        mockSettingsService.findAll.mockResolvedValue({ CORRIDAS_CONFIG: JSON.stringify({ pedagioMaximoPorCorrida: 20 }) });
+        mockCorridasRepo.manager.query.mockResolvedValueOnce([]);
+
+        await service.finalizar('corrida-1', 0, 0, 0, 80, 0);
+
+        expect(valoresGravados().pedagios).toBe(20);
+        expect(mockRideEventsService.registrar).toHaveBeenCalledWith(expect.objectContaining({
+          event: 'SECURITY_EVENT', metadata: expect.objectContaining({ tipo: 'FECHAMENTO_PEDAGIO_LIMITADO', declarado: 80, aplicado: 20 }),
+        }));
+        mockSettingsService.findAll.mockResolvedValue({});
+      });
     });
 
     it('usa tarifa calculada pelo PricingRulesService quando disponível', async () => {
@@ -2072,7 +2157,9 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     // M-04: com categoria precificada (fonte legítima do Franqueado), a tarifa
     // sai da categoria — não do corpo.
     it('M-04: usa a precificação da categoria quando não há PricingRule (valor do corpo ignorado)', async () => {
-      const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, { categoriaId: 'cat-1' });
+      const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, {
+        categoriaId: 'cat-1', origemLat: -23.55, origemLng: -46.63, destinoLat: -23.50, destinoLng: -46.63,
+      });
       mockCorridasRepo.findOne
         .mockResolvedValueOnce(corrida)
         .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.FINALIZADA });
@@ -2080,10 +2167,12 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-1', baseFare: 7, pricePerKm: 2, pricePerMinute: 0, minimumFare: 5 });
       mockBillingService.calculateCommission.mockResolvedValue({ comissaoPlataforma: 4.25, valorMotorista: 12.75 });
       mockMotoristasRepo.findOne.mockResolvedValue(null);
+      // P0-10: a distância é a medida no servidor (rota real, sem trilha) — 5 km
+      mockRotaEstimativa.calcular.mockResolvedValueOnce({ distanciaKm: 5, tempoMin: 12, fonteRota: 'ROTA_REAL', polyline: null });
 
-      await service.finalizar('corrida-1', 5, 10, 999999);
+      await service.finalizar('corrida-1', 40, 10, 999999);
 
-      // 7 + 5*2 = 17
+      // 7 + 5*2 = 17 (os 40 km do app nunca entram)
       expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', expect.objectContaining({ valorTotal: 17, tarifaBase: 17 }));
     });
 
@@ -2453,7 +2542,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       expect(mockWalletsService.registrarRoyalty).not.toHaveBeenCalled();
     });
 
-    it('soma pedágios e taxa de espera ao valor final cobrado', async () => {
+    it('soma o pedágio declarado (validado) ao valor final; a taxa de espera do app é ignorada (F6-02)', async () => {
       const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO);
       mockCorridasRepo.findOne
         .mockResolvedValueOnce(corrida)
@@ -2464,9 +2553,9 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       await service.finalizar('corrida-1', 10, 20, 100, 5, 3);
 
       expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', expect.objectContaining({
-        valorTotal: 108, pedagios: 5, taxaEspera: 3,
+        valorTotal: 105, pedagios: 5, taxaEspera: null,
       }));
-      expect(mockBillingService.calculateCommission).toHaveBeenCalledWith('tenant-A', 108);
+      expect(mockBillingService.calculateCommission).toHaveBeenCalledWith('tenant-A', 105);
     });
 
     it('reconcilia o pagamento com o valor FINAL (Sprint de Hardening do Dashboard — Etapa 3)', async () => {
@@ -2481,7 +2570,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       await new Promise((r) => setImmediate(r)); // deixa o void best-effort resolver
 
       expect(mockPaymentsService.reconcileForFinalizedRide).toHaveBeenCalledWith(expect.objectContaining({
-        rideId: 'corrida-1', valorTotal: 108, valorMotorista: 96, comissaoPlataforma: 24,
+        rideId: 'corrida-1', valorTotal: 105, valorMotorista: 96, comissaoPlataforma: 24,
       }));
     });
   });

@@ -11,6 +11,13 @@ import { CorridaMensagem, CorridaMensagemTexto, CORRIDA_MENSAGEM_LABEL } from '.
 import { CreateCorridaDto } from './dto/create-corrida.dto';
 import { assertParadasDentroDoLimite } from './paradas.util';
 import { CotacaoService } from './cotacao/cotacao.service';
+import {
+  distanciaDaTrilha, trilhaUtilizavel, tetoDistanciaKm, FonteDistanciaFechamento, PontoTrilha, ResultadoTrilha,
+  TETO_ABSOLUTO_KM, TETO_DURACAO_MIN,
+} from './fechamento/medicao-trajeto';
+import {
+  CriterioValorFinal, trajetoDentroDaCotacao, dinamicaDaCotacao, taxaEsperaServidor, pedagioValidado, PEDAGIO_MAXIMO_PADRAO,
+} from './fechamento/valor-final';
 import { RotaEstimativaService, estimativaLinhaReta, etaChegadaMotorista, EtaMotorista } from './cotacao/rota-estimativa.service';
 import { assertAntecedencia, lerConfigAgendamento } from './agendamento-regras';
 import { UpdateCorridaDto } from './dto/update-corrida.dto';
@@ -322,10 +329,10 @@ export class CorridasService {
   // CARD_VISIBLE_MS=6000). Sem configuração salva (tenant nunca abriu a
   // tela, ou chave ausente), cai nos padrões de produto — nunca undefined
   // pro app.
-  private async getConfiguracoesCorridas(tenantId: string): Promise<{ tempoEsperaGratuitoMinutos: number; tempoCardAceitoSegundos: number }> {
+  private async getConfiguracoesCorridas(tenantId: string): Promise<{ tempoEsperaGratuitoMinutos: number; tempoCardAceitoSegundos: number; pedagioMaximoPorCorrida: number }> {
     const settings = await this.settingsService.findAll(tenantId);
     const raw = settings[CORRIDAS_CONFIG_SETTINGS_KEY];
-    let parsed: { tempoMaximoEsperaMinutos?: number; tempoCardAceitoSegundos?: number } = {};
+    let parsed: { tempoMaximoEsperaMinutos?: number; tempoCardAceitoSegundos?: number; pedagioMaximoPorCorrida?: number } = {};
     if (raw) {
       try {
         parsed = JSON.parse(raw) as typeof parsed;
@@ -335,9 +342,12 @@ export class CorridasService {
     }
     const minutos = Number(parsed.tempoMaximoEsperaMinutos);
     const segundos = Number(parsed.tempoCardAceitoSegundos);
+    // F6-02 — teto do pedágio declarado pelo motorista (preço da franquia).
+    const tetoPedagio = Number(parsed.pedagioMaximoPorCorrida);
     return {
       tempoEsperaGratuitoMinutos: Number.isFinite(minutos) && minutos > 0 ? minutos : TEMPO_ESPERA_GRATUITO_PADRAO_MIN,
       tempoCardAceitoSegundos: Number.isFinite(segundos) && segundos > 0 ? segundos : TEMPO_CARD_ACEITO_PADRAO_SEG,
+      pedagioMaximoPorCorrida: Number.isFinite(tetoPedagio) && tetoPedagio >= 0 && parsed.pedagioMaximoPorCorrida != null ? tetoPedagio : PEDAGIO_MAXIMO_PADRAO,
     };
   }
 
@@ -2476,44 +2486,59 @@ export class CorridasService {
     return this.findOne(id);
   }
 
-  // TD-A09: limites de plausibilidade para distância/duração no fechamento.
-  // FATOR_ROTA: rota real raramente passa de ~2,5× a linha reta.
-  // PISO_KM: trajetos curtos onde haversine ~0 por ruído de GPS ainda podem
-  //          ter alguns km reais — não capa abaixo disso.
-  // TETO_KM/TETO_MIN: teto absoluto de sanidade.
-  private static readonly FATOR_ROTA = 2.5;
-  private static readonly PISO_KM = 5;
-  private static readonly TETO_KM = 300;
-  private static readonly TETO_MIN = 600;
-
-  private limitarDistanciaDuracao(
-    corrida: Corrida, distanciaKm: number, duracaoMinutos: number,
-  ): { distanciaKm: number; duracaoMinutos: number; clamped: boolean } {
-    const dReportada = Math.max(0, Number(distanciaKm) || 0);
-    const tReportada = Math.max(0, Number(duracaoMinutos) || 0);
-
-    const pontos: Array<{ lat: number; lng: number }> = [];
+  // P0-10 / T-05 — distância e duração do fechamento MEDIDAS no servidor
+  // (regras em fechamento/medicao-trajeto.ts). O que o app manda não entra
+  // mais no preço — só fica no rastro para conferência. Substitui o TD-A09
+  // (que só capava o número do app contra a linha reta).
+  private async medirTrajetoFechamento(
+    corrida: Corrida, ate: Date, planejadaKm: number | null,
+  ): Promise<{ distanciaKm: number; duracaoMinutos: number; fonte: FonteDistanciaFechamento; limitada: boolean; trilha: ResultadoTrilha }> {
+    const pontosPlanejados: Array<{ lat: number; lng: number }> = [];
     const push = (lat: unknown, lng: unknown) => {
       const la = Number(lat); const ln = Number(lng);
-      if (Number.isFinite(la) && Number.isFinite(ln) && (la !== 0 || ln !== 0)) pontos.push({ lat: la, lng: ln });
+      if (lat != null && lng != null && Number.isFinite(la) && Number.isFinite(ln) && (la !== 0 || ln !== 0)) pontosPlanejados.push({ lat: la, lng: ln });
     };
     push(corrida.origemLat, corrida.origemLng);
     for (const p of corrida.paradas ?? []) push(p.lat, p.lng);
     push(corrida.destinoLat, corrida.destinoLng);
 
-    let linhaReta = 0;
-    for (let i = 0; i < pontos.length - 1; i++) {
-      linhaReta += haversineKm(pontos[i].lat, pontos[i].lng, pontos[i + 1].lat, pontos[i + 1].lng);
+    // Duração: relógio do servidor, do início da viagem até agora.
+    const inicio = corrida.iniciadoAt ? new Date(corrida.iniciadoAt).getTime() : NaN;
+    const duracaoMedida = Number.isFinite(inicio) ? Math.max(0, (ate.getTime() - inicio) / 60_000) : 0;
+    const duracaoMinutos = Math.round(Math.min(duracaoMedida, TETO_DURACAO_MIN));
+
+    // Trilha de GPS da viagem: só pings do motorista ATRIBUÍDO, com o ride_id
+    // desta corrida, desde o início (TrackingService já resolve o motorista
+    // pelo JWT — um aparelho não grava ping em corrida alheia).
+    let pontosTrilha: PontoTrilha[] = [];
+    if (corrida.motoristaId && Number.isFinite(inicio)) {
+      const linhas: Array<{ lat: number; lng: number; em: Date }> = await this.corridasRepository.manager.query(
+        `SELECT latitude AS lat, longitude AS lng, recorded_at AS em FROM tracking_locations
+          WHERE ride_id = $1 AND tenant_id = $2 AND driver_id = $3 AND recorded_at >= $4 AND recorded_at <= $5
+          ORDER BY recorded_at ASC LIMIT 20000`,
+        [corrida.id, corrida.tenantId, corrida.motoristaId, new Date(inicio - 60_000), ate],
+      ).catch(() => []);
+      pontosTrilha = (Array.isArray(linhas) ? linhas : []).map((l) => ({ lat: Number(l.lat), lng: Number(l.lng), em: new Date(l.em) }));
+    }
+    const trilha = distanciaDaTrilha(pontosTrilha);
+
+    // Rota planejada (cotação, senão Routes/linha reta): fallback e teto.
+    let planejada = planejadaKm != null && planejadaKm > 0 ? planejadaKm : 0;
+    let fontePlanejada: FonteDistanciaFechamento = 'ROTA_REAL';
+    const precisaRota = !trilhaUtilizavel(trilha, duracaoMinutos) || !(planejada > 0);
+    if (precisaRota && pontosPlanejados.length >= 2) {
+      const rota = this.rotaEstimativa ? await this.rotaEstimativa.calcular(corrida.tenantId, pontosPlanejados) : estimativaLinhaReta(pontosPlanejados);
+      fontePlanejada = rota.fonteRota;
+      if (!(planejada > 0)) planejada = rota.distanciaKm;
+      else if (!trilhaUtilizavel(trilha, duracaoMinutos)) planejada = rota.distanciaKm;
     }
 
-    const limiteKm = linhaReta > 0
-      ? Math.min(CorridasService.TETO_KM, Math.max(linhaReta * CorridasService.FATOR_ROTA, CorridasService.PISO_KM))
-      : CorridasService.TETO_KM;
-
-    const distanciaKmSegura = +Math.min(dReportada, limiteKm).toFixed(2);
-    const duracaoMinutosSegura = +Math.min(tReportada, CorridasService.TETO_MIN).toFixed(0);
-    const clamped = distanciaKmSegura !== +dReportada.toFixed(2) || duracaoMinutosSegura !== +tReportada.toFixed(0);
-    return { distanciaKm: distanciaKmSegura, duracaoMinutos: duracaoMinutosSegura, clamped };
+    if (trilhaUtilizavel(trilha, duracaoMinutos)) {
+      const teto = tetoDistanciaKm(planejada);
+      const distanciaKm = +Math.min(trilha.distanciaKm, teto).toFixed(2);
+      return { distanciaKm, duracaoMinutos, fonte: 'TRILHA_GPS', limitada: distanciaKm < trilha.distanciaKm, trilha };
+    }
+    return { distanciaKm: +Math.min(planejada, TETO_ABSOLUTO_KM).toFixed(2), duracaoMinutos, fonte: fontePlanejada, limitada: false, trilha };
   }
 
   async finalizar(
@@ -2549,35 +2574,38 @@ export class CorridasService {
     // antes do cálculo: um erro no meio (motor de tarifa, cupom, banco)
     // deixava a corrida FINALIZADA sem valor, sem repasse e sem outbox.
 
-    // TD-A09 (Remediação Go-Live): `distanciaKm`/`duracaoMinutos` vêm do app do
-    // motorista e alimentam linearmente o PricingEngine (km * pricePerKm) e,
-    // por consequência, o repasse creditado na carteira dele. O DTO já removeu
-    // `valorTotal` — mas `distanciaKm` era uma alavanca 100% equivalente e
-    // continuava sem teto. Agora: capa contra a distância em linha reta
-    // (haversine) do trajeto real origem→paradas→destino, com um piso para
-    // trajetos curtos (ruído de GPS) e um teto absoluto. `duracaoMinutos` tem
-    // teto absoluto. Clipping gera SECURITY_EVENT no rastro da corrida.
-    const { distanciaKm: distanciaKmSegura, duracaoMinutos: duracaoMinutosSegura, clamped: distanciaClamped } =
-      this.limitarDistanciaDuracao(corrida, distanciaKm, duracaoMinutos);
-    if (distanciaClamped) {
-      this.logger.warn(
-        `Corrida ${id}: distância/duração reportadas fora do plausível foram limitadas ` +
-        `(distanciaKm=${distanciaKm}→${distanciaKmSegura}, duracaoMinutos=${duracaoMinutos}→${duracaoMinutosSegura}). ` +
-        `requester=${requester?.sub ?? '—'}`,
-      );
+    const finalizadoAtBase = new Date();
+
+    // P0-10 / T-05 / RN-042 (fechamento) — distância e duração MEDIDAS no
+    // servidor (trilha de GPS da viagem; sem trilha, a rota real; duração pelo
+    // relógio do servidor). `distanciaKm`/`duracaoMinutos` do app só vão para
+    // o rastro (conferência) — antes eram a estimativa do aceite e
+    // alimentavam o preço e o repasse.
+    const cotacao = this.cotacoes ? await this.cotacoes.daCorrida(corrida.cotacaoId, corrida.tenantId) : null;
+    const medicao = await this.medirTrajetoFechamento(corrida, finalizadoAtBase, cotacao ? Number(cotacao.distanciaKm) : null);
+    if (medicao.limitada) {
+      this.logger.warn(`Corrida ${id}: trilha de GPS (${medicao.trilha.distanciaKm} km) acima do plausível para a rota — limitada a ${medicao.distanciaKm} km.`);
       void this.rideEventsService.registrar({
         rideId: id, tenantId: corrida.tenantId, event: 'SECURITY_EVENT',
         metadata: {
           tipo: 'FECHAMENTO_DISTANCIA_LIMITADA', por: requester?.sub ?? null, papel: requester?.role ?? null,
-          distanciaReportada: Number(distanciaKm), distanciaAplicada: distanciaKmSegura,
-          duracaoReportada: Number(duracaoMinutos), duracaoAplicada: duracaoMinutosSegura,
+          distanciaTrilha: medicao.trilha.distanciaKm, distanciaAplicada: medicao.distanciaKm,
         },
       }).catch(() => {});
     }
-    distanciaKm = distanciaKmSegura;
-    duracaoMinutos = duracaoMinutosSegura;
 
-    const finalizadoAtBase = new Date();
+    // Relação cotado × final (fechamento/valor-final.ts): dentro da tolerância
+    // vale o preço travado (distância/tempo/tarifa base da cotação); fora
+    // dela, o medido — sempre com a dinâmica da cotação.
+    const criterio: CriterioValorFinal = !cotacao
+      ? 'SEM_COTACAO'
+      : trajetoDentroDaCotacao(cotacao, medicao) ? 'COTACAO' : 'TRAJETO_REAL';
+    const kmPreco = criterio === 'COTACAO' ? Number(cotacao!.distanciaKm) : medicao.distanciaKm;
+    const minPreco = criterio === 'COTACAO' ? Number(cotacao!.tempoMin) : medicao.duracaoMinutos;
+    const distanciaInformadaApp = distanciaKm;
+    const duracaoInformadaApp = duracaoMinutos;
+    distanciaKm = medicao.distanciaKm;
+    duracaoMinutos = medicao.duracaoMinutos;
 
     // CAT-01/CAT-04: os Serviços Personalizados solicitados são recalculados
     // no servidor pelo mesmo motor da estimativa (compatibilidade REAL com a
@@ -2586,50 +2614,61 @@ export class CorridasService {
     const categoriaFinal = corrida.categoriaId
       ? await this.serviceCategoriesRepository.findOne({ where: { id: corrida.categoriaId } })
       : null;
-    // Achado 8 — UM cálculo de tarifa dinâmica. `computeFare` já resolve a
-    // dinâmica (dia/horário/categoria + prioridade/soma + escopo geográfico +
-    // componente % e componente FIXO). Antes, finalizar() chamava
-    // `calcularAcrescimoTotal` por fora E `computeFare` chamava de novo por
-    // dentro — 2 queries idênticas por fechamento.
+    // Achado 8 — UM cálculo de tarifa: `computeFare` resolve tarifa base,
+    // cerca e serviços. A dinâmica do instante do fim NÃO vale quando há
+    // cotação (P0-10: a da cotação está travada); sem cotação, vale a do
+    // instante da solicitação.
     const fare = await this.pricingEngine.computeFare({
       tenantId: corrida.tenantId,
-      distanceKm: distanciaKm,
-      timeMin: duracaoMinutos,
+      distanceKm: kmPreco,
+      timeMin: minPreco,
       category: categoriaFinal,
       serviceOptionIds: corrida.serviceOptionIds,
-      at: finalizadoAtBase,
+      at: corrida.createdAt ? new Date(corrida.createdAt) : finalizadoAtBase,
       origem: corrida.origemLat != null && corrida.origemLng != null ? { lat: Number(corrida.origemLat), lng: Number(corrida.origemLng) } : null,
       destino: corrida.destinoLat != null && corrida.destinoLng != null ? { lat: Number(corrida.destinoLat), lng: Number(corrida.destinoLng) } : null,
     });
-    const acrescimoPercentual = fare.acrescimoPercentual;
-    const acrescimoFixo = fare.acrescimoFixo;
+    const dinamica = cotacao ? dinamicaDaCotacao(cotacao) : { percentual: fare.acrescimoPercentual, fixo: fare.acrescimoFixo };
+    const acrescimoPercentual = dinamica.percentual;
+    const acrescimoFixo = dinamica.fixo;
     // Multiplicador em 4 casas (coluna numeric(6,4)); componente FIXO soma por fora.
     const multiplicador = +(1 + acrescimoPercentual / 100).toFixed(4);
-    const totalServicos = fare.totalServicos;
 
     // M-04 (CRÍTICO): a tarifa base é SEMPRE calculada pelo servidor —
     // PricingRule do tenant (RN-MON-002) OU a precificação da categoria
     // (baseFare/pricePerKm/minimumFare, do Franqueado). `valorInformado` que
     // o app manda NUNCA entra no cálculo financeiro nem no repasse — só é
     // registrado pra conferência. Antes: sem PricingRule, o motorista mandava
-    // valorTotal=999999 e recebia o repasse correspondente.
-    const valorBase = fare.tarifaBase;
+    // valorTotal=999999 e recebia o repasse correspondente. P0-10: dentro da
+    // tolerância da cotação, a tarifa base é a travada nela.
+    const valorBase = criterio === 'COTACAO' ? Number(cotacao!.tarifaBase) : fare.tarifaBase;
+    const totalServicos = +fare.servicosSolicitados
+      .reduce((a, s) => a + calcularValorServicoPersonalizado(s, { tarifaBase: valorBase, distanceKm: kmPreco, timeMin: minPreco }), 0)
+      .toFixed(2);
     const semTarifaConfigurada = !(valorBase > 0);
     if (semTarifaConfigurada) {
       this.logger.warn(`Corrida ${id} finalizada sem tarifa configurada (sem PricingRule e sem categoria precificada) — valor 0, repasse 0. valorInformado=${valorInformado}`);
     }
 
-    // Estado 09 — pedágios e taxa de espera (Estado 05, se acumulada) somam-se
-    // por fora do multiplicador dinâmico: são valores fixos informados pelo
-    // motorista/calculados pelo tempo real de espera, não uma tarifa por km/min.
-    // M-04: mesmo esses campos "informados pelo motorista" são limitados a um
-    // teto sensato — não podem virar um canal alternativo de inflar o repasse.
-    const PEDAGIO_MAX = 300;
-    const TAXA_ESPERA_MAX = 200;
-    const pedagiosSeguro = Math.min(Math.max(0, Number(pedagios) || 0), PEDAGIO_MAX);
-    const taxaEsperaSegura = Math.min(Math.max(0, Number(taxaEspera) || 0), TAXA_ESPERA_MAX);
-    if (pedagiosSeguro !== Number(pedagios) || taxaEsperaSegura !== Number(taxaEspera)) {
-      this.logger.warn(`Corrida ${id}: pedágios/taxa de espera fora do teto foram limitados (pedagios=${pedagios}→${pedagiosSeguro}, taxaEspera=${taxaEspera}→${taxaEsperaSegura}).`);
+    // Estado 09 / F6-02 — pedágio e taxa de espera somam-se por fora do
+    // multiplicador dinâmico. Nenhum dos dois vem mais "digitado e aceito":
+    // a espera é calculada no servidor (tempo real no embarque além do
+    // gratuito × preço/min da categoria) e o pedágio declarado é validado
+    // contra o teto da franquia. `taxaEspera` do app é ignorada (rastro).
+    const config = await this.getConfiguracoesCorridas(corrida.tenantId);
+    const espera = taxaEsperaServidor({
+      inicioEspera: corrida.waitingStartedAt ?? corrida.arrivedAt, embarque: corrida.iniciadoAt,
+      gratuitoMin: config.tempoEsperaGratuitoMinutos, precoMinuto: Number(categoriaFinal?.pricePerMinute) || 0,
+    });
+    const taxaEsperaSegura = espera.valor;
+    const pedagio = pedagioValidado(pedagios, config.pedagioMaximoPorCorrida);
+    const pedagiosSeguro = pedagio.valor;
+    if (pedagio.limitado) {
+      this.logger.warn(`Corrida ${id}: pedágio declarado (${pedagios}) fora do teto da franquia — aplicado ${pedagiosSeguro}.`);
+      void this.rideEventsService.registrar({
+        rideId: id, tenantId: corrida.tenantId, event: 'SECURITY_EVENT',
+        metadata: { tipo: 'FECHAMENTO_PEDAGIO_LIMITADO', declarado: Number(pedagios), aplicado: pedagiosSeguro, teto: config.pedagioMaximoPorCorrida },
+      }).catch(() => {});
     }
     // Base sobre a qual o cupom incide (tarifa + dinâmica% + dinâmica-FIXO +
     // serviços) — pedágio/taxa de espera são repasses, ficam de fora do
@@ -2666,7 +2705,7 @@ export class CorridasService {
       servicoId: string; nome: string; valor: number; motoristaPct: number; franquiaPct: number; valorMotorista: number; valorFranquia: number;
     }[] = [];
     for (const servico of fare.servicosSolicitados) {
-      const valorServico = calcularValorServicoPersonalizado(servico, { tarifaBase: valorBase, distanceKm: distanciaKm, timeMin: duracaoMinutos });
+      const valorServico = calcularValorServicoPersonalizado(servico, { tarifaBase: valorBase, distanceKm: kmPreco, timeMin: minPreco });
       if (!(valorServico > 0)) continue;
       const dist = (servico.config?.distribuicao ?? {}) as { motorista?: number; franquia?: number; herdarSplitPadrao?: boolean };
       const herdar = dist.herdarSplitPadrao !== false; // default true — mesmo default do frontend (servicoVazio())
@@ -2780,6 +2819,8 @@ export class CorridasService {
         descontoCupom: descontoAplicado || null,
         pedagios: pedagiosSeguro || null,
         taxaEspera: taxaEsperaSegura || null,
+        fonteDistanciaFechamento: medicao.fonte,
+        criterioValorFinal: criterio,
       });
       if (corrida.motoristaId) {
         const outbox = await manager.getRepository(SettlementOutbox).save(manager.getRepository(SettlementOutbox).create({
@@ -2927,6 +2968,12 @@ export class CorridasService {
       metadata: {
         valorTotal: valorFinal, valorMotorista, comissaoPlataforma: comissaoPlataformaTotal, distanciaKm, duracaoMinutos,
         valorInformado, valorBase, semTarifaConfigurada,
+        // P0-10 / T-05 — o que o app reportou fica só para conferência; o
+        // preço saiu da medição do servidor e do critério cotado × real.
+        fonteDistancia: medicao.fonte, criterioValorFinal: criterio, valorCotado: corrida.valorCotado ?? null,
+        distanciaTrilhaKm: medicao.trilha.distanciaKm, pontosTrilha: medicao.trilha.pontosUsados,
+        distanciaInformadaApp: Number(distanciaInformadaApp) || 0, duracaoInformadaApp: Number(duracaoInformadaApp) || 0,
+        taxaEsperaInformadaApp: Number(taxaEspera) || 0, minutosEsperaCobrados: espera.minutosCobrados,
         totalServicosPersonalizados: totalServicos, valorFranquiaServicosPersonalizados: valorFranquiaServicos,
         // Auditoria do desconto de cupom (quando houve): valor ANTES do
         // desconto, cupom aplicado e passageiro — cupom/rideId/tenantId/

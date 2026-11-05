@@ -16,7 +16,7 @@ import RideFinishCard from '../components/RideFinishCard';
 import RideRatingScreen from '../components/RideRatingScreen';
 import RideQuickActionsSheets from '../components/RideQuickActionsSheets';
 import { RideAcceptedDto } from '../types/rideAccepted.types';
-import { rideLifecycleService, CorridaRaw } from '../services/rideLifecycle.service';
+import { rideLifecycleService, CorridaRaw, montarPayloadFinalizar } from '../services/rideLifecycle.service';
 import { driverLocationService, DriverCoords } from '../services/driverLocation.service';
 import { useDriverLocationTracking } from './useDriverLocationTracking';
 import { useRideSocket, RideCancelledEvent } from './useRideSocket';
@@ -184,15 +184,13 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
     }
   };
 
-  const handleFinalizar = async (pedagios: number, taxaEspera: number) => {
+  const handleFinalizar = async (pedagios: number) => {
     setFinalizando(true);
     setFinalizarError(null);
     try {
-      const corrida = await rideLifecycleService.finalizar(ride.corridaId, {
-        distanciaKm: ride.metricas.distanciaCorridaKm ?? 0,
-        duracaoMinutos: ride.metricas.tempoCorridaMin ?? 0,
-        pedagios, taxaEspera,
-      });
+      // P0-10 / F6-03 — antes ia a ESTIMATIVA do aceite (metricas) como
+      // distância/duração reais; agora o servidor mede o trajeto.
+      const corrida = await rideLifecycleService.finalizar(ride.corridaId, montarPayloadFinalizar(pedagios));
       setFinalizedCorrida(corrida);
     } catch (err) {
       // Achado real em teste de dispositivo real (2026-09) — `valorTotal` era

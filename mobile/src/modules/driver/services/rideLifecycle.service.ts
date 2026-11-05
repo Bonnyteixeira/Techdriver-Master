@@ -6,11 +6,17 @@ import { Endpoints } from '@core/api/endpoints';
 // Nenhum é fabricado/simulado: cada chamada persiste no banco, emite
 // WebSocket (RideEventsService) e devolve a Corrida atualizada.
 
+// P0-10 / F6-03 — o app NÃO manda mais distância, duração nem taxa de espera:
+// o servidor mede o trajeto real (trilha de GPS da viagem / rota real),
+// a duração pelo próprio relógio e a espera pelo tempo no embarque. Só o
+// pedágio é declarado pelo motorista (validado no servidor).
 export interface FinalizarCorridaPayload {
-  distanciaKm: number;
-  duracaoMinutos: number;
   pedagios?: number;
-  taxaEspera?: number;
+}
+
+export function montarPayloadFinalizar(pedagios: number | null | undefined): FinalizarCorridaPayload {
+  const n = Number(pedagios);
+  return Number.isFinite(n) && n > 0 ? { pedagios: Math.round(n * 100) / 100 } : {};
 }
 
 // Formato devolvido por iniciar/finalizar/status/cancelar — é a entidade
