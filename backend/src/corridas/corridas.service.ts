@@ -24,7 +24,7 @@ import { UpdateCorridaDto } from './dto/update-corrida.dto';
 import { RideOfferDto } from './dto/ride-offer.dto';
 import { RideAcceptedDto } from './dto/ride-accepted.dto';
 import { RidePassengerViewDto } from './dto/ride-passenger-view.dto';
-import { Motorista, MotoristaSatus } from '../motoristas/entities/motorista.entity';
+import { Motorista, MotoristaSatus, MotoristaOnlineStatus } from '../motoristas/entities/motorista.entity';
 import { User } from '../users/entities/user.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { Veiculo, VeiculoStatus } from '../veiculos/entities/veiculo.entity';
@@ -133,6 +133,10 @@ const CLIENTE_FREQUENTE_MIN_CORRIDAS = 20;
 // configuração e usava 5min fixo em WaitingPassengerCard.tsx.
 const CORRIDAS_CONFIG_SETTINGS_KEY = 'CORRIDAS_CONFIG';
 const TEMPO_ESPERA_GRATUITO_PADRAO_MIN = 5;
+// RN-064 — limite de dívida do motorista (R$) quando a franquia não configurou.
+export const LIMITE_DIVIDA_MOTORISTA_PADRAO = 200;
+// RN-064 — teto de sanidade do valor recebido em espécie além do total.
+const DINHEIRO_TROCO_MAXIMO = 500;
 // Estado 02 (Corrida Aceita) — quanto tempo o card fica visível antes de
 // recolher sozinho (mapa + botões flutuantes). Mesma configuração por tenant
 // de CORRIDAS_CONFIG, chave `tempoCardAceitoSegundos` — antes disso era fixo
@@ -329,10 +333,12 @@ export class CorridasService {
   // CARD_VISIBLE_MS=6000). Sem configuração salva (tenant nunca abriu a
   // tela, ou chave ausente), cai nos padrões de produto — nunca undefined
   // pro app.
-  private async getConfiguracoesCorridas(tenantId: string): Promise<{ tempoEsperaGratuitoMinutos: number; tempoCardAceitoSegundos: number; pedagioMaximoPorCorrida: number }> {
+  private async getConfiguracoesCorridas(tenantId: string): Promise<{
+    tempoEsperaGratuitoMinutos: number; tempoCardAceitoSegundos: number; pedagioMaximoPorCorrida: number; limiteDividaMotorista: number;
+  }> {
     const settings = await this.settingsService.findAll(tenantId);
     const raw = settings[CORRIDAS_CONFIG_SETTINGS_KEY];
-    let parsed: { tempoMaximoEsperaMinutos?: number; tempoCardAceitoSegundos?: number; pedagioMaximoPorCorrida?: number } = {};
+    let parsed: { tempoMaximoEsperaMinutos?: number; tempoCardAceitoSegundos?: number; pedagioMaximoPorCorrida?: number; limiteDividaMotorista?: number } = {};
     if (raw) {
       try {
         parsed = JSON.parse(raw) as typeof parsed;
@@ -348,6 +354,9 @@ export class CorridasService {
       tempoEsperaGratuitoMinutos: Number.isFinite(minutos) && minutos > 0 ? minutos : TEMPO_ESPERA_GRATUITO_PADRAO_MIN,
       tempoCardAceitoSegundos: Number.isFinite(segundos) && segundos > 0 ? segundos : TEMPO_CARD_ACEITO_PADRAO_SEG,
       pedagioMaximoPorCorrida: Number.isFinite(tetoPedagio) && tetoPedagio >= 0 && parsed.pedagioMaximoPorCorrida != null ? tetoPedagio : PEDAGIO_MAXIMO_PADRAO,
+      // RN-064 — dívida máxima do motorista (comissões de corridas em dinheiro).
+      limiteDividaMotorista: Number.isFinite(Number(parsed.limiteDividaMotorista)) && Number(parsed.limiteDividaMotorista) >= 0 && parsed.limiteDividaMotorista != null
+        ? Number(parsed.limiteDividaMotorista) : LIMITE_DIVIDA_MOTORISTA_PADRAO,
     };
   }
 
@@ -1195,6 +1204,16 @@ export class CorridasService {
             code: 'PIX_PENDENTE',
             message: `Você tem um Pix de R$ ${Number(pendente.amount).toFixed(2).replace('.', ',')} de uma corrida anterior em aberto. Pague para solicitar outra corrida.`,
             corridaId: pendente.rideId,
+          });
+        }
+        // RN-064 — corrida anterior em dinheiro que o passageiro não pagou
+        // bloqueia nova solicitação até a franquia regularizar.
+        const divida = await this.dividaDinheiroDoPassageiro(passageiroId);
+        if (divida) {
+          throw new ConflictException({
+            code: 'DIVIDA_CORRIDA_DINHEIRO',
+            message: `A corrida de R$ ${Number(divida.valorTotal).toFixed(2).replace('.', ',')} paga em dinheiro ficou em aberto. Regularize com a operação para solicitar outra corrida.`,
+            corridaId: divida.id,
           });
         }
       }
@@ -2836,6 +2855,8 @@ export class CorridasService {
         taxaEspera: taxaEsperaSegura || null,
         fonteDistanciaFechamento: medicao.fonte,
         criterioValorFinal: criterio,
+        // RN-064 — corrida em dinheiro aguarda a confirmação de recebimento.
+        ...(corrida.pagamentoMetodo === PagamentoMetodo.DINHEIRO ? { dinheiroStatus: 'PENDENTE' as const } : {}),
       });
       if (corrida.motoristaId) {
         const outbox = await manager.getRepository(SettlementOutbox).save(manager.getRepository(SettlementOutbox).create({
@@ -3023,11 +3044,15 @@ export class CorridasService {
 
     const pagoEmDinheiro = corrida.pagamentoMetodo === PagamentoMetodo.DINHEIRO;
     if (pagoEmDinheiro) {
+      // RN-064 — passageiro não pagou: o motorista não recebeu o dinheiro,
+      // então não deve a comissão nem a franquia recebe a retenção.
+      if (corrida.dinheiroStatus === 'NAO_PAGO') return;
       const devidoPeloMotorista = +(Math.max(0, comissaoPlataforma) + Math.max(0, valorFranquiaServicos)).toFixed(2);
       if (corrida.motoristaId && devidoPeloMotorista > 0) {
-        await this.walletsService.debitarComissaoCorridaDinheiro({
+        const debito = await this.walletsService.debitarComissaoCorridaDinheiro({
           motoristaId: corrida.motoristaId, tenantId: corrida.tenantId, amount: devidoPeloMotorista, corridaId: corrida.id,
         });
+        await this.aplicarLimiteDividaMotorista(corrida, debito?.balanceAfter ?? null);
       }
     } else if (valorMotorista > 0) {
       await this.walletsService.creditSettlement({
@@ -3083,6 +3108,121 @@ export class CorridasService {
       amount: comissaoPlataforma, referenceId: corrida.id, description: `Retenção da corrida ${corrida.id} (franquia)`,
       type: TransactionType.COMISSAO,
     });
+  }
+
+  // ─── RN-064 — corrida em dinheiro ───────────────────────────────────────
+  // Limite de dívida: a comissão de corridas em dinheiro é debitada da
+  // carteira do motorista (pode ficar negativa). Passou do limite da franquia
+  // (CORRIDAS_CONFIG.limiteDividaMotorista, padrão R$ 200) → bloqueio: sai de
+  // operação (OFFLINE) e o "ficar online" recusa (403 DIVIDA_LIMITE) até o
+  // saldo voltar para dentro do limite (MotoristasService.setOnlineStatus).
+  private async aplicarLimiteDividaMotorista(corrida: Corrida, saldoDepois: number | null): Promise<void> {
+    if (!corrida.motoristaId || saldoDepois == null) return;
+    const { limiteDividaMotorista } = await this.getConfiguracoesCorridas(corrida.tenantId);
+    if (saldoDepois >= -limiteDividaMotorista) return;
+    await this.motoristasRepository.update(corrida.motoristaId, {
+      bloqueioDividaLimite: limiteDividaMotorista, onlineStatus: MotoristaOnlineStatus.OFFLINE,
+    });
+    void this.rideEventsService.registrar({
+      rideId: corrida.id, tenantId: corrida.tenantId, event: 'SECURITY_EVENT',
+      metadata: { tipo: 'MOTORISTA_BLOQUEADO_LIMITE_DIVIDA', motoristaId: corrida.motoristaId, saldo: saldoDepois, limite: limiteDividaMotorista },
+    }).catch(() => {});
+    void this.auditLogsService.log({
+      tenantId: corrida.tenantId, action: 'MOTORISTA_BLOQUEIO_DIVIDA', resource: 'motoristas', resourceId: corrida.motoristaId,
+      metadata: { corridaId: corrida.id, saldo: saldoDepois, limite: limiteDividaMotorista },
+    });
+  }
+
+  /**
+   * RN-064 / TELA-31 — o motorista confirma, depois de finalizar, como foi o
+   * pagamento em dinheiro. Só o motorista da corrida, só corrida FINALIZADA
+   * em DINHEIRO e só uma vez (UPDATE condicional em dinheiro_status PENDENTE).
+   *  • recebido: valor recebido ≥ total (o servidor calcula o troco);
+   *  • não pagou: a comissão debitada do motorista volta para ele, a retenção
+   *    da franquia é estornada e a corrida vira dívida do passageiro, que não
+   *    solicita outra corrida até a franquia regularizar.
+   */
+  async confirmarDinheiroComoMotorista(corridaId: string, userId: string, dto: { recebido: boolean; valorRecebido?: number | null }): Promise<Corrida> {
+    const motorista = await this.resolveMotoristaPeloUsuario(userId);
+    const corrida = await this.findOne(corridaId);
+    if (corrida.motoristaId !== motorista.id) throw new ForbiddenException('Você só confirma o pagamento das suas corridas');
+    if (corrida.status !== CorridaStatus.FINALIZADA || corrida.pagamentoMetodo !== PagamentoMetodo.DINHEIRO) {
+      throw new BadRequestException('Só corridas finalizadas pagas em dinheiro têm confirmação de recebimento.');
+    }
+    const total = Number(corrida.valorTotal) || 0;
+    let valorRecebido: number | null = null;
+    let troco: number | null = null;
+    if (dto.recebido) {
+      valorRecebido = dto.valorRecebido == null ? total : +Number(dto.valorRecebido).toFixed(2);
+      if (!Number.isFinite(valorRecebido) || valorRecebido < total) {
+        throw new BadRequestException({ code: 'DINHEIRO_VALOR_MENOR', message: `O valor recebido é menor que o total da corrida (R$ ${total.toFixed(2).replace('.', ',')}). Confira o valor ou registre que o passageiro não pagou.` });
+      }
+      if (valorRecebido > total + DINHEIRO_TROCO_MAXIMO) {
+        throw new BadRequestException({ code: 'DINHEIRO_VALOR_INVALIDO', message: 'Valor recebido fora do plausível para esta corrida.' });
+      }
+      troco = +(valorRecebido - total).toFixed(2);
+    }
+    const novo = dto.recebido ? 'RECEBIDO' : 'NAO_PAGO';
+    const claim = await this.corridasRepository.update(
+      { id: corridaId, dinheiroStatus: 'PENDENTE' } as any,
+      { dinheiroStatus: novo, dinheiroValorRecebido: valorRecebido, dinheiroTroco: troco, dinheiroConfirmadoAt: new Date() },
+    );
+    if (!claim.affected) {
+      const atual = await this.findOne(corridaId);
+      // Repetição do mesmo registro (retry do app) = sucesso idempotente.
+      if (atual.dinheiroStatus === novo) return atual;
+      throw new ConflictException({ code: 'DINHEIRO_JA_CONFIRMADO', message: 'O pagamento desta corrida já foi registrado.' });
+    }
+
+    if (!dto.recebido) {
+      // Desfaz a liquidação em dinheiro se ela já rodou (idempotente por corrida).
+      const devido = +(Number(corrida.comissaoPlataforma) || 0).toFixed(2);
+      if (devido > 0) {
+        await this.walletsService.creditSettlement({
+          ownerId: motorista.id, ownerType: WalletOwnerType.DRIVER, tenantId: corrida.tenantId, amount: devido,
+          referenceId: corrida.id, description: `Devolução da comissão — passageiro não pagou a corrida ${corrida.id}`,
+          type: TransactionType.ESTORNO,
+        }).catch((err) => this.logger.warn(`Devolução da comissão (não pagou) falhou na corrida ${corrida.id}: ${(err as Error).message}`));
+        await this.walletsService.reverseSettlement({
+          ownerId: corrida.tenantId, tenantId: corrida.tenantId, amount: devido, referenceId: corrida.id,
+          description: `Estorno retenção — passageiro não pagou a corrida ${corrida.id}`,
+        }).catch((err) => this.logger.warn(`Estorno da retenção (não pagou) falhou na corrida ${corrida.id}: ${(err as Error).message}`));
+      }
+      void this.auditLogsService.log({
+        tenantId: corrida.tenantId, userId, action: 'CORRIDA_DINHEIRO_NAO_PAGO', resource: 'corridas', resourceId: corrida.id,
+        metadata: { valorTotal: total, passageiroId: corrida.passageiroId, motoristaId: motorista.id },
+      });
+    }
+    void this.rideEventsService.registrar({
+      rideId: corrida.id, tenantId: corrida.tenantId, event: 'PAYMENT_CASH_CONFIRMED',
+      metadata: { status: novo, valorTotal: total, valorRecebido, troco, por: userId },
+    }).catch(() => {});
+    return this.findOne(corridaId);
+  }
+
+  /** RN-064 — corrida em dinheiro que o passageiro não pagou (ainda não regularizada). */
+  async dividaDinheiroDoPassageiro(passageiroId: string): Promise<{ id: string; valorTotal: number } | null> {
+    const linhas: Array<{ id: string; valor_total: string }> = await this.corridasRepository.manager.query(
+      `SELECT id, valor_total FROM corridas WHERE passageiro_id = $1 AND dinheiro_status = 'NAO_PAGO' ORDER BY finalizado_at ASC LIMIT 1`,
+      [passageiroId],
+    );
+    const l = Array.isArray(linhas) ? linhas[0] : null;
+    return l?.id ? { id: l.id, valorTotal: Number(l.valor_total) } : null;
+  }
+
+  /** RN-064 — franquia (ou Matriz) registra o acerto da dívida de uma corrida em dinheiro não paga. */
+  async regularizarDinheiro(corridaId: string, requester: RequestingUser & { sub?: string }): Promise<Corrida> {
+    const corrida = await this.findOne(corridaId);
+    assertTenantAccess(corrida.tenantId, requester);
+    const claim = await this.corridasRepository.update(
+      { id: corridaId, dinheiroStatus: 'NAO_PAGO' } as any, { dinheiroStatus: 'REGULARIZADO' },
+    );
+    if (!claim.affected) throw new BadRequestException('Só uma corrida em dinheiro marcada como "não pagou" pode ser regularizada.');
+    void this.auditLogsService.log({
+      tenantId: corrida.tenantId, userId: requester.sub, action: 'CORRIDA_DINHEIRO_REGULARIZADA', resource: 'corridas', resourceId: corrida.id,
+      metadata: { valorTotal: Number(corrida.valorTotal), passageiroId: corrida.passageiroId },
+    });
+    return this.findOne(corridaId);
   }
 
   // Missão Enterprise Gold (achado L — Outbox pattern, reconciliação) —

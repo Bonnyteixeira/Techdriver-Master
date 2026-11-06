@@ -14,9 +14,10 @@ import RideInProgressCard from '../components/RideInProgressCard';
 import ParadaCard from '../components/ParadaCard';
 import RideFinishCard from '../components/RideFinishCard';
 import RideRatingScreen from '../components/RideRatingScreen';
+import DriverCashCollectionScreen from '../components/DriverCashCollectionScreen';
 import RideQuickActionsSheets from '../components/RideQuickActionsSheets';
 import { RideAcceptedDto } from '../types/rideAccepted.types';
-import { rideLifecycleService, CorridaRaw, montarPayloadFinalizar } from '../services/rideLifecycle.service';
+import { rideLifecycleService, CorridaRaw, montarPayloadFinalizar, precisaConfirmarDinheiro } from '../services/rideLifecycle.service';
 import { driverLocationService, DriverCoords } from '../services/driverLocation.service';
 import { useDriverLocationTracking } from './useDriverLocationTracking';
 import { useRideSocket, RideCancelledEvent } from './useRideSocket';
@@ -60,6 +61,9 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
   const [finishTriggered, setFinishTriggered] = useState(false);
   const [driverPos, setDriverPos] = useState<DriverCoords | null>(null);
   const [finalizedCorrida, setFinalizedCorrida] = useState<CorridaRaw | null>(null);
+  // RN-064 / TELA-31 — confirmação do recebimento em dinheiro.
+  const [registrandoDinheiro, setRegistrandoDinheiro] = useState(false);
+  const [dinheiroErro, setDinheiroErro] = useState<string | null>(null);
   const [confirmandoChegada, setConfirmandoChegada] = useState(false);
   const [confirmandoParada, setConfirmandoParada] = useState(false);
   const [iniciando, setIniciando] = useState(false);
@@ -208,6 +212,21 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
     }
   };
 
+  const handleConfirmarDinheiro = async (payload: { recebido: boolean; valorRecebido?: number }) => {
+    if (!finalizedCorrida) return;
+    setRegistrandoDinheiro(true);
+    setDinheiroErro(null);
+    try {
+      const atualizada = await rideLifecycleService.confirmarDinheiro(ride.corridaId, payload);
+      setFinalizedCorrida((c) => ({ ...(c as CorridaRaw), ...atualizada }));
+    } catch (err) {
+      const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setDinheiroErro(typeof message === 'string' ? message : 'Não foi possível registrar o recebimento. Tente novamente.');
+    } finally {
+      setRegistrandoDinheiro(false);
+    }
+  };
+
   const handleAvaliar = async (score: number, comentario?: string, tags?: string[]) => {
     setAvaliando(true);
     try {
@@ -229,6 +248,12 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
   const focusCoords = phase === 'parada'
     ? (paradaCoords ?? destCoords)
     : (phase === 'in_progress' || phase === 'finish' ? destCoords : origemCoords);
+
+  if (precisaConfirmarDinheiro(finalizedCorrida)) {
+    return (
+      <DriverCashCollectionScreen corrida={finalizedCorrida!} enviando={registrandoDinheiro} erro={dinheiroErro} onConfirmar={handleConfirmarDinheiro} />
+    );
+  }
 
   if (phase === 'rating' || finalizedCorrida) {
     return (

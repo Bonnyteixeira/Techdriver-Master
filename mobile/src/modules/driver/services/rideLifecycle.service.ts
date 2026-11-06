@@ -37,6 +37,35 @@ export interface CorridaRaw {
   destinoEndereco: string;
   origemEndereco: string;
   pagamentoMetodo: string | null;
+  // RN-064 — corrida em dinheiro: PENDENTE até o motorista confirmar.
+  dinheiroStatus?: 'PENDENTE' | 'RECEBIDO' | 'NAO_PAGO' | 'REGULARIZADO' | null;
+  dinheiroValorRecebido?: number | null;
+  dinheiroTroco?: number | null;
+}
+
+/**
+ * RN-064 / TELA-31 — troco só para EXIBIR enquanto o motorista digita; o
+ * troco que vale é o calculado no servidor. null = valor menor que o total.
+ */
+export function trocoPrevisto(total: number | null | undefined, recebido: number | null | undefined): number | null {
+  const t = Number(total) || 0;
+  if (recebido == null || !Number.isFinite(Number(recebido))) return 0;
+  const r = Math.round(Number(recebido) * 100) / 100;
+  if (r < t) return null;
+  return Math.round((r - t) * 100) / 100;
+}
+
+/** RN-064 — a corrida finalizada em dinheiro ainda espera o motorista registrar o recebimento? */
+export function precisaConfirmarDinheiro(corrida: CorridaRaw | null | undefined): boolean {
+  return !!corrida && corrida.pagamentoMetodo === 'DINHEIRO' && corrida.dinheiroStatus === 'PENDENTE';
+}
+
+/** Converte o texto digitado ("50,00", "50.5", "") em número; vazio = recebeu o valor exato. */
+export function lerValorDigitado(texto: string): number | null {
+  const limpo = texto.trim().replace(/\s/g, '').replace(',', '.');
+  if (!limpo) return null;
+  const n = Number(limpo);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : NaN;
 }
 
 export const rideLifecycleService = {
@@ -64,6 +93,13 @@ export const rideLifecycleService = {
   // Estado 09 — Finalização.
   async finalizar(corridaId: string, payload: FinalizarCorridaPayload): Promise<CorridaRaw> {
     const { data } = await api.patch(Endpoints.CORRIDA_FINALIZAR(corridaId), payload);
+    return data.data;
+  },
+
+  // RN-064 / TELA-31 — "Recebi" (com o valor entregue; troco no servidor) ou
+  // "Passageiro não pagou". Repetir o mesmo registro é sucesso no servidor.
+  async confirmarDinheiro(corridaId: string, payload: { recebido: boolean; valorRecebido?: number }): Promise<CorridaRaw> {
+    const { data } = await api.patch(Endpoints.CORRIDA_DINHEIRO(corridaId), payload);
     return data.data;
   },
 

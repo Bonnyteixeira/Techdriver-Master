@@ -88,6 +88,13 @@ class FinalizarCorridaDto {
   @ApiPropertyOptional({ deprecated: true }) @IsOptional() @IsNumber() @Min(0) taxaEspera?: number;
 }
 
+// RN-064 / TELA-31 — confirmação do pagamento em dinheiro pelo motorista.
+class ConfirmarDinheiroDto {
+  @ApiProperty() @IsBoolean() recebido: boolean;
+  // Valor entregue pelo passageiro (troco calculado no servidor). Ausente = o valor exato.
+  @ApiPropertyOptional() @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(100_000) valorRecebido?: number;
+}
+
 class CancelarCorridaDto {
   @ApiProperty({ enum: CancelamentoMotivo }) @IsEnum(CancelamentoMotivo) motivo: CancelamentoMotivo;
   @ApiPropertyOptional() @IsOptional() @IsString() descricao?: string;
@@ -683,6 +690,29 @@ export class CorridasController {
   ) {
     const data = await this.corrService.finalizar(id, dto.distanciaKm ?? 0, dto.duracaoMinutos ?? 0, 0, dto.pedagios, dto.taxaEspera, user);
     return { success: true, message: 'Corrida finalizada', data };
+  }
+
+  // RN-064 / TELA-31 — motorista registra "recebi" (com troco) ou "passageiro
+  // não pagou" numa corrida em dinheiro já finalizada. Motorista pelo JWT.
+  @Patch(':id/dinheiro')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Motorista confirma o recebimento em dinheiro (troco no servidor) ou registra que o passageiro não pagou' })
+  async confirmarDinheiro(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ConfirmarDinheiroDto,
+    @CurrentUser() user: RequestingUser & { sub: string },
+  ) {
+    const data = await this.corrService.confirmarDinheiroComoMotorista(id, user.sub, dto);
+    return { success: true, message: dto.recebido ? 'Recebimento confirmado' : 'Registrado: passageiro não pagou', data };
+  }
+
+  // RN-064 — a franquia (ou a Matriz) registra o acerto da dívida do passageiro.
+  @Patch(':id/dinheiro/regularizar')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Regulariza a dívida de uma corrida em dinheiro que o passageiro não pagou' })
+  async regularizarDinheiro(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.corrService.regularizarDinheiro(id, user);
+    return { success: true, message: 'Dívida regularizada', data };
   }
 
   // "Excluir do histórico" (Histórico do Passageiro) — soft-hide, nunca

@@ -671,6 +671,22 @@ export class MotoristasService {
         message: 'Pague a diária de hoje para ficar online.',
       });
     }
+    // RN-064 — limite de dívida (comissões de corridas em dinheiro): bloqueado
+    // só volta a ficar online com o saldo da carteira de novo acima de −limite.
+    if (onlineStatus !== MotoristaOnlineStatus.OFFLINE && atual.bloqueioDividaLimite != null) {
+      const [carteira]: Array<{ balance: string }> = await this.motoristasRepository.manager.query(
+        `SELECT balance FROM wallets WHERE owner_id = $1 AND tenant_id = $2 LIMIT 1`, [atual.id, atual.tenantId],
+      );
+      const saldo = Number(carteira?.balance ?? 0);
+      const limite = Number(atual.bloqueioDividaLimite);
+      if (saldo < -limite) {
+        throw new ForbiddenException({
+          statusCode: 403, code: 'DIVIDA_LIMITE',
+          message: `Sua dívida com a operação (R$ ${(-saldo).toFixed(2).replace('.', ',')}) passou do limite de R$ ${limite.toFixed(2).replace('.', ',')}. Regularize para voltar a ficar online.`,
+        });
+      }
+      await this.motoristasRepository.update(id, { bloqueioDividaLimite: null });
+    }
     await this.syncOnlineSession(atual, onlineStatus);
     await this.motoristasRepository.update(id, { onlineStatus });
     return this.findOne(id);

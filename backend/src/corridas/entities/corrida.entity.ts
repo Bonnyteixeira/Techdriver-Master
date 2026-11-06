@@ -208,6 +208,24 @@ export class Corrida {
   @Column({ name: 'carteira_reserva_valor', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
   carteiraReservaValor: number | null;
 
+  // RN-064 (Etapa 6) — corrida em DINHEIRO: o motorista confirma o
+  // recebimento depois de finalizar. PENDENTE (nasce no fechamento) →
+  // RECEBIDO (valor recebido e troco calculados no servidor) | NAO_PAGO
+  // (passageiro não pagou: comissão devolvida ao motorista e dívida do
+  // passageiro, que bloqueia nova solicitação) → REGULARIZADO (franquia
+  // registra o acerto da dívida).
+  @Column({ name: 'dinheiro_status', type: 'varchar', length: 20, nullable: true })
+  dinheiroStatus: 'PENDENTE' | 'RECEBIDO' | 'NAO_PAGO' | 'REGULARIZADO' | null;
+
+  @Column({ name: 'dinheiro_valor_recebido', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
+  dinheiroValorRecebido: number | null;
+
+  @Column({ name: 'dinheiro_troco', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
+  dinheiroTroco: number | null;
+
+  @Column({ name: 'dinheiro_confirmado_at', type: 'timestamptz', nullable: true })
+  dinheiroConfirmadoAt: Date | null;
+
   // Avaliações
   @Column({ name: 'rating_passageiro', type: 'decimal', precision: 2, scale: 1, nullable: true, transformer: decimalTransformer })
   ratingPassageiro: number;

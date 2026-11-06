@@ -207,6 +207,13 @@ export class Motorista {
   @Column({ name: 'billing_plan_id', nullable: true })
   billingPlanId: string | null;
 
+  // RN-064 (Etapa 6) — limite de dívida do motorista (comissões de corridas
+  // em dinheiro debitadas da carteira). Preenchido com o limite da franquia
+  // quando a dívida o ultrapassa: o motorista sai de operação e só volta a
+  // ficar online com o saldo de volta acima de −limite (null = sem bloqueio).
+  @Column({ name: 'bloqueio_divida_limite', type: 'decimal', precision: 10, scale: 2, nullable: true })
+  bloqueioDividaLimite: number | null;
+
   // Contrato de parceria aceito na Etapa 07 do wizard, e quando — Contract já
   // existente (backend/src/contracts), aqui só registramos qual versão este
   // motorista aceitou e quando.

@@ -239,6 +239,8 @@ export const Endpoints = {
   CORRIDA_STATUS: (id: string) => `/corridas/${id}/status`,
   CORRIDA_INICIAR: (id: string) => `/corridas/${id}/iniciar`,
   CORRIDA_FINALIZAR: (id: string) => `/corridas/${id}/finalizar`,
+  // RN-064 / TELA-31 — recebimento em dinheiro (recebi/troco ou não pagou).
+  CORRIDA_DINHEIRO: (id: string) => `/corridas/${id}/dinheiro`,
   CORRIDA_CANCELAR: (id: string) => `/corridas/${id}/cancelar`,
   // Histórico do Passageiro — "excluir" é soft-hide (some só da PRÓPRIA
   // listagem, nunca apaga o registro real — ver corridas.service.ts).
