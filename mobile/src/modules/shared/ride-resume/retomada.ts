@@ -16,6 +16,9 @@ export interface CorridaAtiva {
 const TELAS_DA_CORRIDA = new Set<string>([
   Routes.PASSENGER_RIDE_TRACKING, Routes.PASSENGER_RIDE_ACTIVE, Routes.PASSENGER_RIDE_COMPLETED,
   Routes.PASSENGER_SOS, Routes.DRIVER_SOS, Routes.DRIVER_RIDE_ACTIVE,
+  // Etapa 2 — pagamento da corrida (AGUARDANDO_PAGAMENTO): o passageiro está
+  // resolvendo o pagamento, a retomada não o tira dali.
+  Routes.PASSENGER_PAYMENT_FAILED, Routes.PASSENGER_PIX_PAYMENT, Routes.PASSENGER_PIX_EXPIRED,
 ]);
 
 export function decidirRetomada(

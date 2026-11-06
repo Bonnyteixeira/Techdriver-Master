@@ -78,6 +78,14 @@ describe('P0-19 — CorridaAoVivoService.minhaCorridaAtiva (retomada ao abrir o 
     expect(await servico.minhaCorridaAtiva({ role: Role.PASSENGER, sub: 'u-pas' })).toEqual({ corridaId: 'c9', status: CorridaStatus.EM_ANDAMENTO, papel: 'PASSAGEIRO' });
   });
 
+  it('passageiro: corrida em AGUARDANDO_PAGAMENTO (cartão recusado, Etapa 2) é retomada', async () => {
+    const { servico, corridas, passageiros } = await montar();
+    passageiros.findOne.mockResolvedValue({ id: 'p1', tenantId: 't1' });
+    corridas.findOne.mockResolvedValue({ id: 'c9', status: CorridaStatus.AGUARDANDO_PAGAMENTO, createdAt: new Date() });
+    expect(await servico.minhaCorridaAtiva({ role: Role.PASSENGER, sub: 'u-pas' })).toEqual({ corridaId: 'c9', status: CorridaStatus.AGUARDANDO_PAGAMENTO, papel: 'PASSAGEIRO' });
+    expect(corridas.findOne.mock.calls[0][0].where.status.value).toContain(CorridaStatus.AGUARDANDO_PAGAMENTO);
+  });
+
   it('passageiro: busca abandonada há mais de 30 min não prende o app na tela de busca', async () => {
     const { servico, corridas, passageiros } = await montar();
     passageiros.findOne.mockResolvedValue({ id: 'p1', tenantId: 't1' });

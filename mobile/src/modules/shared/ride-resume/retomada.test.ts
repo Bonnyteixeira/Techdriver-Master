@@ -63,3 +63,11 @@ describe('P0-19 — retomada da corrida ativa e reconexão', () => {
     });
   });
 });
+
+describe('P0-19 + Etapa 2 — retomada com pagamento pendente', () => {
+  it('AGUARDANDO_PAGAMENTO volta para a busca (que leva à falha de pagamento), sem tirar o passageiro das telas de pagamento', () => {
+    const ativa = { corridaId: 'c1', status: 'AGUARDANDO_PAGAMENTO', papel: 'PASSAGEIRO' as const };
+    expect(decidirRetomada(ativa, Routes.PASSENGER_HOME)).toEqual({ rota: Routes.PASSENGER_RIDE_TRACKING, params: { corridaId: 'c1' } });
+    expect(decidirRetomada(ativa, Routes.PASSENGER_PAYMENT_FAILED)).toBeNull();
+  });
+});

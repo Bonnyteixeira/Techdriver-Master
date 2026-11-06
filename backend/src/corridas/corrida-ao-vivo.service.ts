@@ -33,7 +33,9 @@ const POSICAO_RECENTE_MS = 2 * 60 * 1000;
 // for recente: uma SOLICITADA abandonada (pagamento nunca confirmado) não pode
 // prender o passageiro na tela de busca ao reabrir o app.
 const BUSCA_ATIVA_MS = 30 * 60 * 1000;
-const STATUS_EM_BUSCA: CorridaStatus[] = [CorridaStatus.SOLICITADA, CorridaStatus.BUSCANDO_MOTORISTA];
+// AGUARDANDO_PAGAMENTO (Etapa 2): cartão recusado / Pix pendente antes do despacho —
+// o passageiro volta para a busca, que o leva à falha de pagamento.
+const STATUS_EM_BUSCA: CorridaStatus[] = [CorridaStatus.SOLICITADA, CorridaStatus.AGUARDANDO_PAGAMENTO, CorridaStatus.BUSCANDO_MOTORISTA];
 
 export interface CorridaAtivaDto {
   corridaId: string;
