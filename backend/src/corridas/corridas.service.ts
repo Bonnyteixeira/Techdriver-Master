@@ -2696,8 +2696,23 @@ export class CorridasService {
     // negócio absoluta, aplicada incondicionalmente abaixo independente do
     // que estiver gravado em `config.distribuicao.matriz`).
     const valorCorridaSemServicos = +(valorFinalBruto - totalServicos).toFixed(2);
-    const { comissaoPlataforma: comissaoBrutaCorrida, valorMotorista: valorMotoristaCorrida } =
-      await this.billingPlansService.calculateCommissionForDriver(corrida.tenantId, corrida.motoristaId, valorCorridaSemServicos);
+    // RN-065 — Diária/Assinatura só dão 100% ao motorista com o pagamento EM
+    // DIA (diária paga na data do início da viagem; assinatura ativa e sem
+    // parcela atrasada). Fora disso, e sem plano, vale o percentual da
+    // franquia na Regra Operacional (D1: a Matriz não entra — padrão 80/20).
+    const regraOperacional = await this.operationalRulesService.resolve(corrida.tenantId, corrida.categoriaId ?? undefined);
+    const modalidade = await this.billingPlansService.calcularComissaoNoFechamento({
+      tenantId: corrida.tenantId, driverId: corrida.motoristaId, valor: valorCorridaSemServicos,
+      referencia: corrida.iniciadoAt ? new Date(corrida.iniciadoAt) : finalizadoAtBase,
+      percentualSemPlanoEmDia: Number(regraOperacional.percentualFranquia),
+    });
+    const { comissaoPlataforma: comissaoBrutaCorrida, valorMotorista: valorMotoristaCorrida } = modalidade;
+    if (!modalidade.emDia) {
+      void this.rideEventsService.registrar({
+        rideId: id, tenantId: corrida.tenantId, event: 'SECURITY_EVENT',
+        metadata: { tipo: 'COMISSAO_SEM_PLANO_EM_DIA', motivo: modalidade.motivo, percentualAplicado: modalidade.rateApplied },
+      }).catch(() => {});
+    }
 
     let valorMotoristaServicos = 0;
     let valorFranquiaServicos = 0;

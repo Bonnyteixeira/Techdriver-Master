@@ -247,6 +247,74 @@ export class BillingPlansService {
     return this.applyCommission(plan, valorTotal);
   }
 
+  /**
+   * RN-065 (Etapa 6) — comissão da corrida NO FECHAMENTO, pela modalidade do
+   * motorista, exigindo pagamento EM DIA para os 100%:
+   *  • Diária (DAILY_FEE) e a parte fixa do Híbrido: diária PAGA para a data
+   *    do início da viagem no fuso do tenant (mesma regra do despacho, DIA-02);
+   *  • Assinatura (MONTHLY_SUBSCRIPTION): assinatura ATIVA, não vencida e sem
+   *    parcela atrasada há mais de TOLERANCIA_INADIMPLENCIA_DIAS (MEN-04 baixa
+   *    só por webhook/consulta — é esse status que vale aqui);
+   *  • fora disso — e também sem plano nenhum — vale o percentual da franquia
+   *    da Regra Operacional (Gestão Operacional › Repasses, cascata
+   *    tenant→categoria→global, padrão 20%), recebido em `percentualSemPlanoEmDia`.
+   * Substitui no fechamento o fallback fixo de 20% de applyCommission (que
+   * segue só para estimativas — o valor da pré-autorização é recalculado aqui).
+   */
+  async calcularComissaoNoFechamento(args: {
+    tenantId: string; driverId: string | null | undefined; valor: number; referencia: Date; percentualSemPlanoEmDia: number;
+  }): Promise<CommissionResult & { emDia: boolean; motivo: 'PLANO' | 'SEM_PLANO' | 'DIARIA_NAO_PAGA' | 'ASSINATURA_EM_ATRASO' }> {
+    let plan: DriverBillingPlan | null = null;
+    if (args.driverId) plan = await this.findPlanForDriver(args.driverId);
+    if (!plan) plan = await this.findActivePlan(args.tenantId);
+
+    const pelaRegra = (motivo: 'SEM_PLANO' | 'DIARIA_NAO_PAGA' | 'ASSINATURA_EM_ATRASO') => {
+      const pct = Math.min(Math.max(Number(args.percentualSemPlanoEmDia) || 0, 0), 100);
+      const comissaoPlataforma = +(args.valor * (pct / 100)).toFixed(2);
+      return {
+        comissaoPlataforma, valorMotorista: +(args.valor - comissaoPlataforma).toFixed(2),
+        billingType: 'DEFAULT' as const, rateApplied: pct, emDia: false, motivo,
+      };
+    };
+    if (!plan) return pelaRegra('SEM_PLANO');
+
+    if (plan.billingType === BillingType.DAILY_FEE || plan.billingType === BillingType.HYBRID) {
+      if (!args.driverId || !(await this.diariaPagaNaData(args.tenantId, args.driverId, args.referencia))) return pelaRegra('DIARIA_NAO_PAGA');
+    }
+    if (plan.billingType === BillingType.MONTHLY_SUBSCRIPTION) {
+      if (!args.driverId || !(await this.assinaturaEmDia(args.driverId, args.referencia))) return pelaRegra('ASSINATURA_EM_ATRASO');
+    }
+    return { ...this.applyCommission(plan, args.valor), emDia: true, motivo: 'PLANO' };
+  }
+
+  /** RN-065 — diária PAGA para a data de `referencia` no fuso do tenant (calculado no Postgres). */
+  async diariaPagaNaData(tenantId: string, driverId: string, referencia: Date): Promise<boolean> {
+    const linhas: unknown[] = await this.diariaRepo.manager.query(
+      `SELECT 1 FROM driver_daily_payments
+        WHERE tenant_id = $1 AND driver_id = $2 AND status = 'PAGA'
+          AND reference_date = ($3::timestamptz AT TIME ZONE COALESCE(
+                (SELECT timezone FROM tenant_locales WHERE tenant_id = $1 LIMIT 1), 'America/Sao_Paulo'))::date
+        LIMIT 1`,
+      [tenantId, driverId, referencia],
+    );
+    return Array.isArray(linhas) && linhas.length > 0;
+  }
+
+  /** RN-065 — assinatura ATIVA, não vencida em `referencia` e sem parcela atrasada além da tolerância. */
+  async assinaturaEmDia(driverId: string, referencia: Date): Promise<boolean> {
+    const sub = await this.subscriptionRepo.findOne({ where: { driverId, status: SubscriptionStatus.ATIVO } });
+    if (!sub) return false;
+    if (sub.expiresAt && new Date(sub.expiresAt).getTime() < referencia.getTime()) return false;
+    if (!this.parcelaRepo) return true;
+    const limite = new Date(referencia.getTime() - TOLERANCIA_INADIMPLENCIA_DIAS * 86_400_000).toISOString().slice(0, 10);
+    const atrasada = await this.parcelaRepo.createQueryBuilder('p')
+      .where('p.subscription_id = :id', { id: sub.id })
+      .andWhere('p.status IN (:...st)', { st: [ParcelaStatus.PENDENTE, ParcelaStatus.ATRASADA] })
+      .andWhere('p.vencimento < :limite', { limite })
+      .getCount();
+    return atrasada === 0;
+  }
+
   // Gate de Correção (Achado 3, módulo Serviços Personalizados) — split
   // Motorista×Franquia HERDADO do modelo operacional, pra quando um serviço
   // personalizado está configurado com `herdarSplitPadrao` (tela
@@ -467,7 +535,10 @@ export class BillingPlansService {
 
     let valorFinal = value;
     if (valorFinal == null) {
-      const plano = await this.findActivePlan(motorista.tenantId);
+      // RN-065 — o valor da diária é o do plano do MOTORISTA (a modalidade que
+      // ele escolheu, a mesma que rege a comissão); o plano principal da
+      // franquia só na falta dele. Antes usava sempre o plano principal.
+      const plano = (await this.findPlanForDriver(driverId)) ?? (await this.findActivePlan(motorista.tenantId));
       if (!plano || (plano.billingType !== BillingType.DAILY_FEE && plano.billingType !== BillingType.HYBRID)) {
         throw new BadRequestException('Motorista não está em um plano de cobrança por diária (DAILY_FEE/HYBRID) — informe o valor manualmente.');
       }

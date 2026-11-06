@@ -181,7 +181,7 @@ const mockPricingEngine = {
     };
   }),
 };
-const mockBillingService = { calculateCommission: jest.fn(), calculateCommissionForDriver: jest.fn() };
+const mockBillingService = { calculateCommission: jest.fn(), calculateCommissionForDriver: jest.fn(), calcularComissaoNoFechamento: jest.fn() };
 const mockTenantsService = { findByIds: jest.fn().mockResolvedValue([]) };
 const mockDispatchService = { resolve: jest.fn(), getGerais: jest.fn(), resolveEffectiveDispatchConfig: jest.fn() };
 const mockDispatchFollowUpQueue = { add: jest.fn().mockResolvedValue({}) };
@@ -365,6 +365,11 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     mockBillingService.calculateCommissionForDriver.mockImplementation((t: string, _d: unknown, v: number) =>
       mockBillingService.calculateCommission(t, v),
     );
+    // RN-065 — o fechamento usa calcularComissaoNoFechamento (plano em dia).
+    mockBillingService.calcularComissaoNoFechamento.mockImplementation(async (a: any) => ({
+      ...(await mockBillingService.calculateCommission(a.tenantId, a.valor)), emDia: true, motivo: 'PLANO',
+    }));
+    mockOperationalRulesService.resolve.mockResolvedValue({ percentualFranquia: 20, percentualMatriz: 0, modeloOperacao: 'PERCENTUAL' });
     mockNotificationsService.notifyRideAccepted.mockResolvedValue(undefined);
     mockNotificationsService.notifyDriverArrived.mockResolvedValue(undefined);
     mockNotificationsService.notifyRideStarted.mockResolvedValue(undefined);
@@ -2432,7 +2437,6 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         ownerId: 'tenant-A', amount: 20, referenceId: 'corrida-1',
       }));
       expect(mockWalletsService.registrarRoyalty).not.toHaveBeenCalled();
-      expect(mockOperationalRulesService.resolve).not.toHaveBeenCalled();
       const donos = mockWalletsService.creditSettlement.mock.calls.map((c: any[]) => c[0].ownerId);
       expect(new Set(donos)).toEqual(new Set(['motorista-1', 'tenant-A']));
       expect(mockRideEventsService.registrar).toHaveBeenCalledWith(expect.objectContaining({ event: 'RIDE_COMPLETED' }));
@@ -2527,6 +2531,28 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       await new Promise((resolve) => setImmediate(resolve));
 
       expect(mockNotificationsService.notifyEarnings).not.toHaveBeenCalled();
+    });
+
+    it('RN-065 — comissão pela modalidade EM DIA na data do início da viagem; fallback = % da franquia da Regra Operacional', async () => {
+      const iniciadoAt = new Date(Date.now() - 15 * 60_000);
+      const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, { motoristaId: 'motorista-1', categoriaId: 'cat-1', iniciadoAt });
+      mockCorridasRepo.findOne.mockResolvedValueOnce(corrida).mockResolvedValueOnce({ ...corrida, status: CorridaStatus.FINALIZADA });
+      mockServiceCategoriesRepo.findOne.mockResolvedValue(null);
+      mockPricingService.calculateFare.mockResolvedValue(100);
+      mockOperationalRulesService.resolve.mockResolvedValue({ percentualFranquia: 22, percentualMatriz: 0 });
+      mockBillingService.calcularComissaoNoFechamento.mockResolvedValueOnce({ comissaoPlataforma: 22, valorMotorista: 78, billingType: 'DEFAULT', rateApplied: 22, emDia: false, motivo: 'DIARIA_NAO_PAGA' });
+      mockMotoristasRepo.findOne.mockResolvedValue(null);
+
+      await service.finalizar('corrida-1', 0, 0, 0);
+
+      expect(mockOperationalRulesService.resolve).toHaveBeenCalledWith('tenant-A', 'cat-1');
+      expect(mockBillingService.calcularComissaoNoFechamento).toHaveBeenCalledWith(expect.objectContaining({
+        tenantId: 'tenant-A', driverId: 'motorista-1', valor: 100, referencia: iniciadoAt, percentualSemPlanoEmDia: 22,
+      }));
+      expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', expect.objectContaining({ valorMotorista: 78, comissaoPlataforma: 22 }));
+      expect(mockRideEventsService.registrar).toHaveBeenCalledWith(expect.objectContaining({
+        event: 'SECURITY_EVENT', metadata: expect.objectContaining({ tipo: 'COMISSAO_SEM_PLANO_EM_DIA', motivo: 'DIARIA_NAO_PAGA' }),
+      }));
     });
 
     it('sem motoristaId, não tenta liquidar nenhum repasse', async () => {
