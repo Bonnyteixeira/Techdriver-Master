@@ -439,7 +439,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F5-05 | C | Chat por corrida nos dois sentidos (❌) | P2 | 5 | ⬜ | P2-01, TELA-25 | | |
 | F5-06 | D | PIN de embarque, backend (🟡): exposto ao motorista | P0 | 5 | ✅ (↪ P0-20) | ↪ P0-20 | aa9401e | |
 | F5-07 | D | Ligação mascarada (🟡) | P2 | 5 | ⏸ (B-04) | ↪ RN-061 | | |
-| F5-08 | C | Navegação até embarque (🟡): navegação até paradas e destino; rota no mapa | P1 | 5 | ⬜ | — | | |
+| F5-08 | C | Navegação até embarque (🟡): navegação até paradas e destino; rota no mapa | P1 | 5 | ✅ | — | 309b93d5 | `m/modules/driver/rides/navegacao.test.ts` › F5-08 (3: alvo por fase, URLs, decodificação da polyline); `b/corridas/corrida-ao-vivo.service.spec.ts` › F5-02 (polyline no ETA) |
 | F5-09 | C | Mapa em tela cheia, motorista (🟡): cards ocupam o rodapé (PRD §14.3) | P2 | 5 | ⬜ | — | | |
 | F5-10 | C | Rastreamento durante a viagem (🟡): só com app aberto; trajeto real persistido para o preço | P0 | 5 | ✅ | P0-17, P0-10 | c610d7b | `b/tracking/tracking.service.spec.ts` › P0-17 (ping de segundo plano entra na trilha da corrida ao vivo); o uso da trilha no preço é o P0-10 (Etapa 6) |
 | F5-11 | D | Retomada ao reabrir, motorista (🟡) | P0 | 5 | ✅ (↪ P0-19) | ↪ P0-19 | ecb0c48 | |
@@ -497,7 +497,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | ID | Tipo | Item (status auditoria) — o que falta | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
 | T-01 | C | Escopo DRIVER/PASSENGER pelo JWT (🟡): categorias de suporte e plano de cobrança sem checagem de tenant (`support.service.ts:393,476,523`) | P1 | 1 | ✅ | P2-09, F7-08 | 609ed42 | backend/src/support/support.service.spec.ts › T-01 (3); backend/src/billing-plans/billing-plans.service.spec.ts › T-01; backend/test/e2e/etapa1-acesso.e2e-spec.ts › T-01 |
-| T-02 | C | Erros, estado vazio e carregamento (🟡): separar erro de vazio (`driver/wallet/WalletScreen.tsx:132-133`, `RideLifecycleContainer.tsx:122-174`) | P1 | 5 | ⬜ | COMP-F8-02 | | |
+| T-02 | C | Erros, estado vazio e carregamento (🟡): separar erro de vazio (`driver/wallet/WalletScreen.tsx:132-133`, `RideLifecycleContainer.tsx:122-174`) | P1 | 5 | ✅ | COMP-F8-02 | 2421690b | `m/shared/utils/falhaDeCarga.test.ts` › T-02 (2) |
 | T-03 | C | Offline (❌): NetInfo, fila idempotente para chegar/iniciar/finalizar | P1 | 5 | ⬜ | P1-17 | | |
 | T-04 | D | Idempotência da criação de corrida (🟡): `Idempotency-Key` | P1 | 2 | ✅ (↪ RN-051) | ↪ RN-051 | 489ac82 | ↪ |
 | T-05 | C | Valores nunca do cliente (🟡): distância, duração, pedágio e espera ainda vêm do cliente | P0 | 6 | ⬜ | P0-10, F6-02, RN-058 | | |
