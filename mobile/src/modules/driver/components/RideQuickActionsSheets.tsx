@@ -25,7 +25,7 @@ export default function RideQuickActionsSheets({ qa }: { qa: RideQuickActions })
         ))}
       </Modal>
 
-      <Modal visible={qa.sheet === 'navegar'} title="Navegar com" onClose={() => qa.setSheet(null)} cancelLabel="Fechar">
+      <Modal visible={qa.sheet === 'navegar'} title={qa.alvoNavegacao ? `Navegar até: ${qa.alvoNavegacao.rotulo}` : 'Navegar com'} onClose={() => qa.setSheet(null)} cancelLabel="Fechar">
         <TouchableOpacity style={s.option} onPress={() => qa.handleNavegar('google')} activeOpacity={0.8}>
           <Text style={s.optionText}>Google Maps</Text>
         </TouchableOpacity>

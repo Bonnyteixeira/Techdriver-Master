@@ -1,6 +1,7 @@
 import { api } from '@core/api/axios';
 import { Endpoints } from '@core/api/endpoints';
 import { RideAcceptedDto, CorridaMensagemTexto } from '../types/rideAccepted.types';
+import type { EtaCorrida } from '@modules/passenger/rides/etaCorrida';
 
 export const rideAcceptedService = {
   // null = motorista Online sem corrida aceita em andamento (estado normal, não erro).
@@ -14,5 +15,11 @@ export const rideAcceptedService = {
   // receber (ver CLAUDE.md — próxima etapa).
   async enviarMensagemRapida(corridaId: string, texto: CorridaMensagemTexto): Promise<void> {
     await api.patch(Endpoints.CORRIDA_MENSAGEM_RAPIDA(corridaId), { texto });
+  },
+
+  // F5-02 / F5-08 — ETA e rota real até o alvo da fase (null sem posição recente).
+  async getEta(corridaId: string): Promise<EtaCorrida | null> {
+    const { data } = await api.get(Endpoints.CORRIDA_ETA(corridaId));
+    return data.data ?? null;
   },
 };

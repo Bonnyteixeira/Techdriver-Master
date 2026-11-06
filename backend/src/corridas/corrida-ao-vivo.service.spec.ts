@@ -111,14 +111,14 @@ describe('F5-02 — ETA real do motorista', () => {
     mock(CorridasService).assertCorridaVisivelPor.mockResolvedValue({ ...base, ...corrida });
     mock(getRepositoryToken(Location)).findOne.mockResolvedValue({ latitude: -21.05, longitude: -48.95, recordedAt: new Date() });
     const rota = mock(RotaEstimativaService);
-    rota.calcular.mockResolvedValue({ distanciaKm: 4.2, tempoMin: 9, fonteRota: 'ROTA_REAL' });
+    rota.calcular.mockResolvedValue({ distanciaKm: 4.2, tempoMin: 9, fonteRota: 'ROTA_REAL', polyline: '_p~iF~ps|U' });
     return { servico, rota };
   }
 
   it('a caminho: rota real da posição do motorista até o embarque (antes: não havia ETA)', async () => {
     const { servico, rota } = await montar({ status: CorridaStatus.MOTORISTA_A_CAMINHO });
     const eta = await servico.etaDaCorrida('c1', passageiro);
-    expect(eta).toMatchObject({ alvo: 'EMBARQUE', minutos: 9, distanciaKm: 4.2, fonte: 'ROTA_REAL' });
+    expect(eta).toMatchObject({ alvo: 'EMBARQUE', minutos: 9, distanciaKm: 4.2, fonte: 'ROTA_REAL', polyline: '_p~iF~ps|U' });
     expect(rota.calcular).toHaveBeenCalledWith('t1', [{ lat: -21.05, lng: -48.95 }, { lat: -21.1, lng: -48.9 }]);
   });
 

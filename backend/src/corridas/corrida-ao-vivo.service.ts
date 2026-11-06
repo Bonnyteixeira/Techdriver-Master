@@ -121,7 +121,7 @@ export class CorridaAoVivoService {
     const rota = await this.rotaEstimativa.calcular(corrida.tenantId, [{ lat: pos.lat, lng: pos.lng }, alvo.ponto]);
     return {
       alvo: alvo.tipo, minutos: rota.tempoMin, distanciaKm: rota.distanciaKm, fonte: rota.fonteRota,
-      calculadoAt: new Date().toISOString(),
+      polyline: rota.polyline ?? null, calculadoAt: new Date().toISOString(),
     };
   }
 }
@@ -131,6 +131,8 @@ export interface EtaCorridaDto {
   minutos: number;
   distanciaKm: number;
   fonte: FonteRota;
+  /** F5-08 — rota real codificada (Google) para o mapa do motorista; null no fallback. */
+  polyline: string | null;
   calculadoAt: string;
 }
 

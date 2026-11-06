@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Linking } from 'react-native';
 import { RideAcceptedDto, CorridaMensagemTexto } from '../types/rideAccepted.types';
 import { rideAcceptedService } from '../services/rideAccepted.service';
+import { AppNavegacao, alvoNavegacao, urlNavegacao } from './navegacao';
 
 export type QuickActionsSheet = 'mensagens' | 'navegar' | null;
 
@@ -34,24 +35,15 @@ export function useRideQuickActions(ride: RideAcceptedDto | null) {
     }
   };
 
-  const handleNavegar = (app: 'google' | 'waze' | 'apple') => {
-    if (!ride) return;
-    const hasCoords = ride.origemLat != null && ride.origemLng != null;
-    const query = encodeURIComponent(ride.origemEndereco);
-    const { origemLat: lat, origemLng: lng } = ride;
-
-    const urls: Record<'google' | 'waze' | 'apple', string> = {
-      google: hasCoords
-        ? `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`
-        : `https://www.google.com/maps/search/?api=1&query=${query}`,
-      waze: hasCoords ? `https://waze.com/ul?ll=${lat},${lng}&navigate=yes` : `https://waze.com/ul?q=${query}&navigate=yes`,
-      apple: hasCoords ? `http://maps.apple.com/?daddr=${lat},${lng}&dirflg=d` : `http://maps.apple.com/?daddr=${query}`,
-    };
-    Linking.openURL(urls[app]).catch(() => {});
+  // F5-08 — o alvo acompanha a fase: embarque → próxima parada → destino.
+  const alvo = ride ? alvoNavegacao(ride) : null;
+  const handleNavegar = (app: AppNavegacao) => {
+    if (!alvo) return;
+    Linking.openURL(urlNavegacao(alvo, app)).catch(() => {});
     setSheet(null);
   };
 
-  return { sheet, setSheet, enviando, enviado, handleLigar, handleEnviarMensagem, handleNavegar };
+  return { sheet, setSheet, enviando, enviado, handleLigar, handleEnviarMensagem, handleNavegar, alvoNavegacao: alvo };
 }
 
 export type RideQuickActions = ReturnType<typeof useRideQuickActions>;

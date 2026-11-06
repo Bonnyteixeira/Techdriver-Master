@@ -1,12 +1,12 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, StyleSheet, TouchableOpacity, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
+import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import { useNavigation } from '@react-navigation/native';
 import { Routes } from '@navigation/routes';
 import { useTheme, spacing, ThemeColors } from '@shared/theme';
 import { DARK_MAP_STYLE } from '@shared/theme/mapStyle';
-import { SosButton } from '@shared/components';
+import { SosButton, LOGO_SAFE_TOP } from '@shared/components';
 import EnRouteCard from '../components/EnRouteCard';
 import ArrivedCard from '../components/ArrivedCard';
 import WaitingPassengerCard from '../components/WaitingPassengerCard';
@@ -25,6 +25,9 @@ import { useRideQuickActions } from './useRideQuickActions';
 import { useDriverStore } from '../store/driver.store';
 import { EntradaEmbarque, corpoIniciar } from './embarque';
 import CancelarCorridaModal from '@modules/shared/ride-cancel/CancelarCorridaModal';
+import { rideAcceptedService } from '../services/rideAccepted.service';
+import { decodificarPolyline } from './navegacao';
+import { ETA_INTERVALO_MS, EtaCorrida, textoEta } from '@modules/passenger/rides/etaCorrida';
 
 const ARRIVED_CONFIRMATION_MS = 3000;
 
@@ -72,6 +75,8 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
   const [iniciarError, setIniciarError] = useState<string | null>(null);
   const [cancelando, setCancelando] = useState(false);
   const [folhaCancelar, setFolhaCancelar] = useState(false);
+  // F5-02 / F5-08 — ETA e rota real até o alvo da fase.
+  const [eta, setEta] = useState<EtaCorrida | null>(null);
   const [finalizando, setFinalizando] = useState(false);
   const [finalizarError, setFinalizarError] = useState<string | null>(null);
   const [avaliando, setAvaliando] = useState(false);
@@ -98,6 +103,18 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
 
   const { nearPickup, rideFinishing, nearStopIndex } = useRideSocket(ride.corridaId, handleCancelled);
   useEffect(() => { if (rideFinishing) setFinishTriggered(true); }, [rideFinishing]);
+
+  const comEta = ride.status === 'MOTORISTA_ACEITO' || ride.status === 'MOTORISTA_A_CAMINHO' || ride.status === 'EM_ANDAMENTO';
+  const paradasPendentes = ride.paradas.filter((p) => !p.concluidaAt).length;
+  useEffect(() => {
+    if (!comEta) { setEta(null); return undefined; }
+    let vivo = true;
+    const buscar = () => rideAcceptedService.getEta(ride.corridaId).then((e) => vivo && setEta(e)).catch(() => {});
+    void buscar();
+    const t = setInterval(buscar, ETA_INTERVALO_MS);
+    return () => { vivo = false; clearInterval(t); };
+  }, [ride.corridaId, comEta, ride.status, paradasPendentes]);
+  const rotaNoMapa = useMemo(() => decodificarPolyline(eta?.polyline), [eta?.polyline]);
 
   useDriverLocationTracking({
     ativo: phase !== 'rating',
@@ -287,7 +304,13 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
         {driverPos && (
           <Marker coordinate={{ latitude: driverPos.latitude, longitude: driverPos.longitude }} title="Você" pinColor={colors.primary} />
         )}
+        {rotaNoMapa.length > 1 && <Polyline coordinates={rotaNoMapa} strokeColor={colors.turquoise} strokeWidth={4} />}
       </MapView>
+      {!!textoEta(eta) && (
+        <SafeAreaView style={s.etaSafe} pointerEvents="none">
+          <Text style={[s.etaText, { color: colors.text, backgroundColor: colors.card, borderColor: colors.cardBorder }]}>{textoEta(eta)!.replace('Motorista chega', 'Embarque')}</Text>
+        </SafeAreaView>
+      )}
 
       <SafeAreaView style={s.floatingSafe} pointerEvents="box-none">
         <View style={s.floatingCol}>
@@ -362,6 +385,12 @@ function createStyles(c: ThemeColors) {
   return StyleSheet.create({
     cardWrap: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: spacing.md, paddingBottom: spacing.lg },
     floatingSafe: { position: 'absolute', top: 0, right: 0, bottom: 0, alignItems: 'flex-end' },
+    etaSafe: { position: 'absolute', top: 0, left: 0, alignItems: 'flex-start' },
+    etaText: {
+      // abaixo da logo (regra do projeto: nada cobre a logo no topo)
+      marginTop: LOGO_SAFE_TOP, marginLeft: spacing.md, paddingHorizontal: 12, paddingVertical: 6,
+      borderRadius: 14, borderWidth: 1, fontSize: 12.5, fontWeight: '600', overflow: 'hidden',
+    },
     floatingCol: { gap: spacing.sm, marginTop: spacing.xl, marginRight: spacing.md },
     cancelarLink: {
       alignSelf: 'flex-end', marginBottom: spacing.sm, paddingVertical: 8, paddingHorizontal: 14,

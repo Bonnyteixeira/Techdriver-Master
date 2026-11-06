@@ -6,6 +6,8 @@ export interface EtaCorrida {
   minutos: number;
   distanciaKm: number;
   fonte: 'ROTA_REAL' | 'ESTIMATIVA_LINHA_RETA';
+  /** F5-08 — rota real codificada (Google); null no fallback. */
+  polyline?: string | null;
   calculadoAt: string;
 }
 
