@@ -14,6 +14,7 @@ import { Routes } from '@navigation/routes';
 import { walletService, ModalidadeOperacional } from '@modules/driver/services/wallet.service';
 import { historyService } from '@modules/driver/services/history.service';
 import TransactionDetailSheet from './TransactionDetailSheet';
+import { mensagemDeFalhaDeCarga } from '@shared/utils/falhaDeCarga';
 
 const PAGE_SIZE = 20;
 
@@ -83,6 +84,9 @@ export default function WalletScreen() {
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  // T-02 — falha de carga não é "nenhuma movimentação".
+  const [erroExtrato, setErroExtrato] = useState<string | null>(null);
+  const [erroResumo, setErroResumo] = useState<string | null>(null);
 
   const [selectedTx, setSelectedTx] = useState<any | null>(null);
 
@@ -115,22 +119,29 @@ export default function WalletScreen() {
       setGanhosSemana({ corridas: semana.corridas, ganho: semana.ganho });
       setGanhosMes({ corridas: mes.corridas, ganho: mes.ganho });
       setLastUpdatedAt(new Date());
-    } catch {
-      // Falha isolada não derruba a tela — cada bloco já trata seu próprio null.
+      setErroResumo(null);
+    } catch (err) {
+      // Falha isolada não derruba a tela — cada bloco já trata seu próprio
+      // null; o aviso diz que os valores podem estar desatualizados.
+      setErroResumo(mensagemDeFalhaDeCarga(err, 'o saldo e os ganhos'));
     }
   }, []);
 
   const loadExtratoPage = useCallback(async (pageToLoad: number, replace: boolean) => {
     const myRequestId = ++requestIdRef.current;
     if (replace) setLoadingInitial(true); else setLoadingMore(true);
+    if (replace) setErroExtrato(null);
     try {
       const { data, meta } = await walletService.getExtrato(pageToLoad, PAGE_SIZE, filtrosExtrato);
       if (myRequestId !== requestIdRef.current) return;
       setTransacoes((prev) => (replace ? data : [...prev, ...data]));
       setPage(meta.page);
       setHasMore(meta.page < meta.totalPages);
-    } catch {
-      if (myRequestId === requestIdRef.current && replace) { setTransacoes([]); setHasMore(false); }
+    } catch (err) {
+      if (myRequestId === requestIdRef.current && replace) {
+        setTransacoes([]); setHasMore(false);
+        setErroExtrato(mensagemDeFalhaDeCarga(err, 'o extrato'));
+      }
     } finally {
       if (myRequestId === requestIdRef.current) { setLoadingInitial(false); setLoadingMore(false); }
     }
@@ -200,7 +211,7 @@ export default function WalletScreen() {
           </TouchableOpacity>
         </View>
         <Text style={s.heroSub}>
-          {lastUpdatedAt ? `Última atualização ${minutosDesde(lastUpdatedAt)}` : 'Carregando…'}
+          {erroResumo ?? (lastUpdatedAt ? `Última atualização ${minutosDesde(lastUpdatedAt)}` : 'Carregando…')}
         </Text>
       </View>
 
@@ -286,7 +297,15 @@ export default function WalletScreen() {
           renderItem={renderItem}
           ItemSeparatorComponent={() => <View style={{ height: 22 }} />}
           ListHeaderComponent={listHeader}
-          ListEmptyComponent={!loadingInitial ? (
+          ListEmptyComponent={!loadingInitial && erroExtrato ? (
+            <View style={s.empty}>
+              <Text style={s.emptyTitle}>Extrato indisponível</Text>
+              <Text style={s.emptyBody}>{erroExtrato}</Text>
+              <TouchableOpacity onPress={() => loadExtratoPage(1, true)} activeOpacity={0.8} accessibilityRole="button">
+                <Text style={[s.emptyBody, { color: colors.turquoise, fontWeight: '700', marginTop: 10 }]}>Tentar de novo</Text>
+              </TouchableOpacity>
+            </View>
+          ) : !loadingInitial ? (
             <View style={s.empty}>
               <View style={s.emptyIcon}><Inbox size={26} color={colors.authTextSecondary} /></View>
               <Text style={s.emptyTitle}>Nenhuma movimentação encontrada</Text>

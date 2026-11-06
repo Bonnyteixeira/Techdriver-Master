@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, StyleSheet, TouchableOpacity, Text } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, Text, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import { useNavigation } from '@react-navigation/native';
@@ -27,6 +27,7 @@ import { EntradaEmbarque, corpoIniciar } from './embarque';
 import CancelarCorridaModal from '@modules/shared/ride-cancel/CancelarCorridaModal';
 import { rideAcceptedService } from '../services/rideAccepted.service';
 import { decodificarPolyline } from './navegacao';
+import { mensagemDoServidor } from '@shared/utils/falhaDeCarga';
 import { ETA_INTERVALO_MS, EtaCorrida, textoEta } from '@modules/passenger/rides/etaCorrida';
 
 const ARRIVED_CONFIRMATION_MS = 3000;
@@ -180,8 +181,9 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
         paradas[index] = { ...paradas[index], chegadaAt: new Date().toISOString() };
         return { ...r, paradas };
       });
-    } catch {
-      // Falha isolada de rede — o motorista pode tentar de novo, sem travar a tela.
+    } catch (err) {
+      // T-02 — antes engolido: o botão parecia não responder.
+      Alert.alert('Parada', mensagemDoServidor(err, 'Não foi possível marcar a chegada na parada. Tente novamente.'));
     } finally {
       setConfirmandoParada(false);
     }
@@ -196,8 +198,8 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
         paradas[index] = { ...paradas[index], concluidaAt: new Date().toISOString() };
         return { ...r, paradas };
       });
-    } catch {
-      // idem — sem travar a tela.
+    } catch (err) {
+      Alert.alert('Parada', mensagemDoServidor(err, 'Não foi possível concluir a parada. Tente novamente.'));
     } finally {
       setConfirmandoParada(false);
     }
@@ -257,8 +259,9 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
     try {
       await rideLifecycleService.avaliar(ride.corridaId, score, comentario, tags);
       finish();
-    } catch {
+    } catch (err) {
       setAvaliando(false);
+      Alert.alert('Avaliação', mensagemDoServidor(err, 'Não foi possível enviar a avaliação. Tente de novo ou pule.'));
     }
   };
 
