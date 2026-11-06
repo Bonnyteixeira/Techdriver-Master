@@ -381,6 +381,16 @@ export default function RideActiveScreen() {
           <Text style={s.fareText}>Valor estimado: {fmtBRL(view.financeiro.total)}</Text>
         )}
 
+        {/* F5-05 — conversa com o motorista (nos dois sentidos). */}
+        <TouchableOpacity
+          style={s.sosRow}
+          onPress={() => navigation.navigate(Routes.PASSENGER_RIDE_CHAT, { corridaId })}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+        >
+          <Text style={s.sosText}>💬 Conversar com o motorista</Text>
+        </TouchableOpacity>
+
         <TouchableOpacity
           style={s.sosRow}
           onPress={() => navigation.navigate(Routes.PASSENGER_SOS)}

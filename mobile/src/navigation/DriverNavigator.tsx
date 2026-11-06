@@ -67,6 +67,7 @@ export default function DriverNavigator() {
       <Stack.Screen name={Routes.DRIVER_FAQ_FAVORITES} getComponent={() => require('@modules/shared/faq/FavoritesScreen').default} />
       <Stack.Screen name={Routes.DRIVER_SUPPORT_CHAT} getComponent={() => require('@modules/shared/faq/SupportChatScreen').default} />
       <Stack.Screen name={Routes.DRIVER_SOS} getComponent={() => require('@modules/shared/sos/SOSScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_RIDE_CHAT} getComponent={() => require('@modules/shared/ride-chat/ChatCorridaScreen').default} />
       <Stack.Screen name={Routes.DRIVER_SOS_CONTACTS} getComponent={() => require('@modules/shared/sos/EmergencyContactsScreen').default} />
       <Stack.Screen name={Routes.DRIVER_SOS_REPORT} getComponent={() => require('@modules/shared/sos/ReportOccurrenceScreen').default} />
       <Stack.Screen name={Routes.DRIVER_SOS_HISTORY} getComponent={() => require('@modules/shared/sos/SOSHistoryScreen').default} />

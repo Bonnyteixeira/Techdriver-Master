@@ -59,6 +59,7 @@ export default function PassengerNavigator() {
       <Stack.Screen name={Routes.PASSENGER_FAQ_FAVORITES} getComponent={() => require('@modules/shared/faq/FavoritesScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_SUPPORT_CHAT} getComponent={() => require('@modules/shared/faq/SupportChatScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_SOS} getComponent={() => require('@modules/shared/sos/SOSScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_RIDE_CHAT} getComponent={() => require('@modules/shared/ride-chat/ChatCorridaScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_SOS_CONTACTS} getComponent={() => require('@modules/shared/sos/EmergencyContactsScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_SOS_REPORT} getComponent={() => require('@modules/shared/sos/ReportOccurrenceScreen').default} />
       <Stack.Screen name={Routes.PASSENGER_SOS_HISTORY} getComponent={() => require('@modules/shared/sos/SOSHistoryScreen').default} />

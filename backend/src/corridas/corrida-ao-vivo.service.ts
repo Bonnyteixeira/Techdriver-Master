@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, MoreThanOrEqual, Repository } from 'typeorm';
 import { Location } from '../tracking/entities/location.entity';
@@ -8,6 +8,8 @@ import { Role } from '../roles/roles.enum';
 import { CorridasService, RequestingUser } from './corridas.service';
 import { Corrida, CorridaStatus } from './entities/corrida.entity';
 import { FonteRota, RotaEstimativaService } from './cotacao/rota-estimativa.service';
+import { CHAT_TEXTO_MAX, CorridaChatMensagem, PapelChat } from './entities/corrida-chat-mensagem.entity';
+import { EventsGateway } from '../events/events.gateway';
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Etapa 5 — corrida em andamento, em tempo real.
@@ -60,7 +62,36 @@ export class CorridaAoVivoService {
     @InjectRepository(Corrida) private readonly corridaRepo: Repository<Corrida>,
     @InjectRepository(Motorista) private readonly motoristaRepo: Repository<Motorista>,
     @InjectRepository(Passageiro) private readonly passageiroRepo: Repository<Passageiro>,
+    @InjectRepository(CorridaChatMensagem) private readonly chatRepo: Repository<CorridaChatMensagem>,
+    private readonly eventsGateway: EventsGateway,
   ) {}
+
+  // F5-05 — conversa da corrida (passageiro ↔ motorista). Lê quem vê a corrida
+  // (as duas partes e o admin do tenant, pela mesma checagem do detalhe).
+  async listarChat(corridaId: string, requester: RequestingUser & { sub?: string }): Promise<ChatMensagemDto[]> {
+    const corrida = await this.corridasService.assertCorridaVisivelPor(corridaId, requester);
+    const msgs = await this.chatRepo.find({
+      where: { corridaId: corrida.id, tenantId: corrida.tenantId }, order: { createdAt: 'ASC' }, take: 200,
+    });
+    return msgs.map(paraDto);
+  }
+
+  // Só as duas partes escrevem, e só com a corrida ao vivo (do aceite ao fim
+  // da viagem). Papel e autor vêm do JWT, nunca do corpo.
+  async enviarChat(corridaId: string, requester: RequestingUser & { sub?: string }, texto: string): Promise<ChatMensagemDto> {
+    const papel: PapelChat | null = requester.role === Role.PASSENGER ? 'PASSAGEIRO' : requester.role === Role.DRIVER ? 'MOTORISTA' : null;
+    if (!papel || !requester.sub) throw new ForbiddenException('Só o passageiro e o motorista da corrida conversam pelo chat');
+    const corrida = await this.corridasService.assertCorridaVisivelPor(corridaId, requester);
+    if (!STATUS_AO_VIVO.includes(corrida.status)) throw new BadRequestException('O chat fica disponível do aceite até o fim da viagem');
+    const limpo = normalizarTextoChat(texto);
+    if (!limpo) throw new BadRequestException('Mensagem vazia');
+    const salva = await this.chatRepo.save(this.chatRepo.create({
+      tenantId: corrida.tenantId, corridaId: corrida.id, autorPapel: papel, autorUserId: requester.sub, texto: limpo,
+    }));
+    const dto = paraDto(salva);
+    this.eventsGateway.broadcastToRide(corrida.id, 'ride.chat', dto);
+    return dto;
+  }
 
   // P0-19 / RN-073 — "tenho uma corrida em curso?" ao abrir o app
   // (ActiveRideResumeGate). Sempre pelo JWT: o passageiro/motorista do token,
@@ -124,6 +155,25 @@ export class CorridaAoVivoService {
       polyline: rota.polyline ?? null, calculadoAt: new Date().toISOString(),
     };
   }
+}
+
+export interface ChatMensagemDto {
+  id: string;
+  corridaId: string;
+  autorPapel: PapelChat;
+  texto: string;
+  createdAt: string;
+}
+
+const paraDto = (m: CorridaChatMensagem): ChatMensagemDto => ({
+  id: m.id, corridaId: m.corridaId, autorPapel: m.autorPapel, texto: m.texto, createdAt: new Date(m.createdAt).toISOString(),
+});
+
+// Texto livre: sem caracteres de controle, espaços colapsados, até 500.
+export function normalizarTextoChat(texto: unknown): string {
+  if (typeof texto !== 'string') return '';
+  // eslint-disable-next-line no-control-regex
+  return texto.replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').replace(/[ \t]+/g, ' ').trim().slice(0, CHAT_TEXTO_MAX);
 }
 
 export interface EtaCorridaDto {

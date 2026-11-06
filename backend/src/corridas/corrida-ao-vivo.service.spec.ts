@@ -8,6 +8,8 @@ import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { Location } from '../tracking/entities/location.entity';
 import { Role } from '../roles/roles.enum';
 import { RotaEstimativaService } from './cotacao/rota-estimativa.service';
+import { CorridaChatMensagem } from './entities/corrida-chat-mensagem.entity';
+import { EventsGateway } from '../events/events.gateway';
 
 describe('P0-18 — CorridaAoVivoService.posicaoDoMotorista', () => {
   const passageiro = { role: Role.PASSENGER, sub: 'u-pas', tenantId: 't1' };
@@ -129,5 +131,43 @@ describe('F5-02 — ETA real do motorista', () => {
     expect((await semParada.servico.etaDaCorrida('c1', passageiro))?.alvo).toBe('DESTINO');
     const noLocal = await montar({ status: CorridaStatus.MOTORISTA_CHEGOU });
     expect(await noLocal.servico.etaDaCorrida('c1', passageiro)).toBeNull();
+  });
+});
+
+describe('F5-05 — chat da corrida nos dois sentidos', () => {
+  const passageiro = { role: Role.PASSENGER, sub: 'u-pas', tenantId: 't1' };
+  const motorista = { role: Role.DRIVER, sub: 'u-mot', tenantId: 't1' };
+
+  async function montar(status: CorridaStatus = CorridaStatus.MOTORISTA_A_CAMINHO) {
+    const { servico, mock } = await montarComMocks(CorridaAoVivoService);
+    mock(CorridasService).assertCorridaVisivelPor.mockResolvedValue({ id: 'c1', tenantId: 't1', motoristaId: 'm1', status });
+    const chat = mock(getRepositoryToken(CorridaChatMensagem));
+    chat.create.mockImplementation((x: any) => x);
+    chat.save.mockImplementation(async (x: any) => ({ ...x, id: 'msg1', createdAt: new Date('2026-11-05T10:00:00Z') }));
+    return { servico, chat, ws: mock(EventsGateway) };
+  }
+
+  it('passageiro e motorista escrevem; papel e autor vêm do JWT e a mensagem vai por WS (antes: só mensagem rápida do motorista)', async () => {
+    const { servico, chat, ws } = await montar();
+    const dto = await servico.enviarChat('c1', passageiro, '  Estou   no portão azul ');
+    expect(chat.save).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 't1', corridaId: 'c1', autorPapel: 'PASSAGEIRO', autorUserId: 'u-pas', texto: 'Estou no portão azul' }));
+    expect(ws.broadcastToRide).toHaveBeenCalledWith('c1', 'ride.chat', dto);
+    await servico.enviarChat('c1', motorista, 'Chegando');
+    expect(chat.save).toHaveBeenLastCalledWith(expect.objectContaining({ autorPapel: 'MOTORISTA', autorUserId: 'u-mot' }));
+  });
+
+  it('admin não escreve, corrida fora do trecho ao vivo não aceita e texto vazio é recusado', async () => {
+    const { servico } = await montar();
+    await expect(servico.enviarChat('c1', { role: Role.TENANT_ADMIN, sub: 'a', tenantId: 't1' } as any, 'oi')).rejects.toThrow(/passageiro e o motorista/);
+    await expect(servico.enviarChat('c1', passageiro, ' \u0007 ')).rejects.toThrow(/vazia/);
+    const fim = await montar(CorridaStatus.FINALIZADA);
+    await expect(fim.servico.enviarChat('c1', passageiro, 'oi')).rejects.toThrow(/aceite até o fim/);
+  });
+
+  it('lista só a conversa desta corrida, no tenant dela', async () => {
+    const { servico, chat } = await montar();
+    chat.find.mockResolvedValue([{ id: 'x', corridaId: 'c1', autorPapel: 'MOTORISTA', texto: 'oi', createdAt: new Date('2026-11-05T10:00:00Z') }]);
+    expect(await servico.listarChat('c1', passageiro)).toEqual([{ id: 'x', corridaId: 'c1', autorPapel: 'MOTORISTA', texto: 'oi', createdAt: '2026-11-05T10:00:00.000Z' }]);
+    expect(chat.find.mock.calls[0][0].where).toEqual({ corridaId: 'c1', tenantId: 't1' });
   });
 });

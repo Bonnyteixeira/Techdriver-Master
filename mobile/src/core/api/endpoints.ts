@@ -220,6 +220,8 @@ export const Endpoints = {
   CORRIDA_MOTORISTA_POSICAO: (id: string) => `/corridas/${id}/motorista/posicao`,
   // F5-02 — ETA real (rota) até embarque / parada / destino.
   CORRIDA_ETA: (id: string) => `/corridas/${id}/eta`,
+  // F5-05 — chat da corrida (passageiro ↔ motorista).
+  CORRIDA_CHAT: (id: string) => `/corridas/${id}/chat`,
 
   // Menu do Motorista — Carteira (ver GET /wallets/me* e POST/GET
   // /withdrawal-requests/minha(s) em wallets.controller.ts/withdrawals.controller.ts

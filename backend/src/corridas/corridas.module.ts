@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Corrida } from './entities/corrida.entity';
 import { CorridaMensagem } from './entities/corrida-mensagem.entity';
+import { CorridaChatMensagem } from './entities/corrida-chat-mensagem.entity';
 import { CorridaAgendada } from './entities/corrida-agendada.entity';
 import { SettlementOutbox } from './entities/settlement-outbox.entity';
 import { Ocorrencia } from './entities/ocorrencia.entity';
@@ -59,7 +60,7 @@ import { CobrancasMotoristaModule } from '../cobrancas-motorista/cobrancas-motor
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Corrida, CorridaMensagem, Motorista, Passageiro, Veiculo, ServiceCategory, CustomService, CorridaAgendada, Ocorrencia, User, Rating, SecurityRiskArea, SettlementOutbox, Location, CorridaCotacao, IdempotencyKey]),
+    TypeOrmModule.forFeature([Corrida, CorridaMensagem, Motorista, Passageiro, Veiculo, ServiceCategory, CustomService, CorridaAgendada, Ocorrencia, User, Rating, SecurityRiskArea, SettlementOutbox, Location, CorridaCotacao, IdempotencyKey, CorridaChatMensagem]),
     PaymentProvidersModule,
     PricingRulesModule,
     PricingEngineModule,

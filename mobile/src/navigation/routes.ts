@@ -102,6 +102,7 @@ export const Routes = {
   PASSENGER_FAQ_FAVORITES: 'PassengerFAQFavorites',
   PASSENGER_SUPPORT_CHAT: 'PassengerSupportChat', // COMP-F8-01
   PASSENGER_SOS: 'PassengerSOS',
+  PASSENGER_RIDE_CHAT: 'PassengerRideChat', // TELA-25 / F5-05
   PASSENGER_SOS_CONTACTS: 'PassengerSOSContacts',
   PASSENGER_SOS_REPORT: 'PassengerSOSReport',
   PASSENGER_SOS_HISTORY: 'PassengerSOSHistory',
@@ -138,6 +139,7 @@ export const Routes = {
   DRIVER_FAQ_FAVORITES: 'DriverFAQFavorites',
   DRIVER_SUPPORT_CHAT: 'DriverSupportChat', // COMP-F8-01
   DRIVER_SOS: 'DriverSOS',
+  DRIVER_RIDE_CHAT: 'DriverRideChat', // TELA-25 / F5-05
   DRIVER_SOS_CONTACTS: 'DriverSOSContacts',
   DRIVER_SOS_REPORT: 'DriverSOSReport',
   DRIVER_SOS_HISTORY: 'DriverSOSHistory',
