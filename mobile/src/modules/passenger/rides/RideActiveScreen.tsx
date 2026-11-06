@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useTheme, useThemedStyles, ThemeColors, ThemeMode } from '@shared/theme';
@@ -11,6 +11,7 @@ import { embarqueParaMostrar } from './embarquePassageiro';
 import PassengerLiveMap from './PassengerLiveMap';
 import { EventoPosicaoMotorista, aplicarEventoPosicao, posicaoVelha } from './posicaoAoVivo';
 import { rotaDaCorridaPassageiro } from './rotaDaCorrida';
+import { descricaoVeiculo, fotoDoMotorista } from './dadosMotorista';
 import { situacaoEspera, textoEsperaPassageiro } from '@modules/shared/ride-wait/esperaCorrida';
 import CancelarCorridaModal from '@modules/shared/ride-cancel/CancelarCorridaModal';
 
@@ -259,6 +260,8 @@ export default function RideActiveScreen() {
   const veiculo = view?.veiculo;
   const embarque = statusAtual === 'EM_ANDAMENTO' ? null : embarqueParaMostrar(view);
   const initial = motorista?.name?.trim()?.charAt(0)?.toUpperCase() ?? '?';
+  const fotoMotorista = fotoDoMotorista(motorista?.fotoUrl);
+  const carro = descricaoVeiculo(veiculo);
   const ponto = (lat: number | null | undefined, lng: number | null | undefined) =>
     lat != null && lng != null ? { lat: Number(lat), lng: Number(lng) } : null;
   const origem = ponto(view?.origemLat, view?.origemLng);
@@ -292,14 +295,16 @@ export default function RideActiveScreen() {
 
         <View style={s.driverRow}>
           <View style={s.avatar}>
-            <Text style={s.avatarText}>{initial}</Text>
+            {fotoMotorista
+              ? <Image source={{ uri: fotoMotorista }} style={s.avatarImg} accessibilityLabel={`Foto de ${motorista?.name ?? 'motorista'}`} />
+              : <Text style={s.avatarText}>{initial}</Text>}
           </View>
           <View style={{ flex: 1 }}>
             <Text style={s.driverName}>{motorista?.name ?? 'Motorista'}</Text>
             <View style={s.driverMeta}>
               <Text style={s.star}>★</Text>
               <Text style={s.rating}> {motorista?.rating != null ? motorista.rating.toFixed(1) : '—'}</Text>
-              {!!veiculo && <Text style={s.car}> · {veiculo.modelo} · {veiculo.cor} · {veiculo.placa}</Text>}
+              {!!carro && <Text style={s.car} numberOfLines={1}> · {carro}</Text>}
             </View>
           </View>
           {!!view?.categoria?.name && (
@@ -424,6 +429,7 @@ function createStyles(colors: ThemeColors, theme: ThemeMode) {
       marginRight: 12, flexShrink: 0,
     },
     avatarText: { fontSize: 18, fontWeight: '700', color: colors.text },
+    avatarImg: { width: 44, height: 44, borderRadius: 22 },
     driverName: { fontSize: 15, fontWeight: '700', color: colors.text, marginBottom: 3 },
     driverMeta: { flexDirection: 'row', alignItems: 'center' },
     star: { fontSize: 12, color: accentStar },
