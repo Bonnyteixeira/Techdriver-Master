@@ -28,6 +28,8 @@ import CancelarCorridaModal from '@modules/shared/ride-cancel/CancelarCorridaMod
 import { rideAcceptedService } from '../services/rideAccepted.service';
 import { decodificarPolyline } from './navegacao';
 import { mensagemDoServidor } from '@shared/utils/falhaDeCarga';
+import { useFilaOffline } from '../offline/useFilaOffline';
+import { AcaoPendente, classificarFalha, ehFalhaDeRede } from '../offline/filaAcoesCorrida';
 import { ETA_INTERVALO_MS, EtaCorrida, textoEta } from '@modules/passenger/rides/etaCorrida';
 
 const ARRIVED_CONFIRMATION_MS = 3000;
@@ -131,18 +133,45 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
     navigation.reset({ index: 0, routes: [{ name: Routes.DRIVER_HOME }] });
   }, [navigation, setAcceptedRide]);
 
+  // T-03 / P1-17 — fila offline: a ação feita sem rede é guardada e
+  // reenviada ao reconectar (409 = já aplicada). O card segue em frente.
+  const executarPendente = useCallback(async (acao: AcaoPendente) => {
+    const p = acao.payload as any;
+    if (acao.tipo === 'CHEGAR') return rideLifecycleService.chegar(acao.corridaId, p.lat, p.lng);
+    if (acao.tipo === 'INICIAR') return rideLifecycleService.iniciar(acao.corridaId, p);
+    const corrida = await rideLifecycleService.finalizar(acao.corridaId, p);
+    if (acao.corridaId === ride.corridaId) setFinalizedCorrida(corrida);
+    return corrida;
+  }, [ride.corridaId]);
+  const fila = useFilaOffline(executarPendente, (r) => {
+    if (r.enviadas.some((a) => a.tipo === 'FINALIZAR' && a.corridaId === ride.corridaId) && !finalizedCorrida) finish();
+    if (r.recusadas.length) {
+      Alert.alert('Ação não aceita pelo servidor', mensagemDoServidor(r.recusadas[0].erro, 'Uma ação feita sem conexão foi recusada. Confira o status da corrida.'));
+    }
+  });
+  const pendenteDaCorrida = fila.pendentes.filter((a) => a.corridaId === ride.corridaId);
+
   const handleChegar = async () => {
     setConfirmandoChegada(true);
     setChegarError(null);
-    try {
-      const coords = await driverLocationService.getCurrentPositionSafe();
-      await rideLifecycleService.chegar(ride.corridaId, coords?.latitude, coords?.longitude);
+    const marcarChegada = () => {
       setRide((r) => ({
         ...r, status: 'MOTORISTA_CHEGOU',
         arrivedAt: new Date().toISOString(), waitingStartedAt: new Date().toISOString(),
       }));
       setJustArrived(true);
+    };
+    let coords: DriverCoords | null = null;
+    try {
+      coords = await driverLocationService.getCurrentPositionSafe();
+      await rideLifecycleService.chegar(ride.corridaId, coords?.latitude, coords?.longitude);
+      marcarChegada();
     } catch (err) {
+      if (ehFalhaDeRede(err)) {
+        await fila.guardar(ride.corridaId, 'CHEGAR', { lat: coords?.latitude ?? null, lng: coords?.longitude ?? null });
+        marcarChegada();
+        return;
+      }
       // RN-059 — recusa do servidor (longe do embarque / sem GPS) visível; o
       // motorista pode tentar de novo, sem travar a tela.
       const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
@@ -155,14 +184,20 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
   const handleIniciar = async (entrada: EntradaEmbarque) => {
     setIniciando(true);
     setIniciarError(null);
+    const corpo = corpoIniciar(ride.embarque, entrada);
     try {
-      const corrida = await rideLifecycleService.iniciar(ride.corridaId, corpoIniciar(ride.embarque, entrada));
+      const corrida = await rideLifecycleService.iniciar(ride.corridaId, corpo);
       // RN-058 — a taxa de espera fechada pelo servidor no embarque.
       setRide((r) => ({
         ...r, status: 'EM_ANDAMENTO',
         espera: r.espera ? { ...r.espera, taxaEspera: corrida?.taxaEspera ?? null } : r.espera,
       }));
     } catch (err) {
+      if (ehFalhaDeRede(err)) {
+        await fila.guardar(ride.corridaId, 'INICIAR', corpo as Record<string, unknown>);
+        setRide((r) => ({ ...r, status: 'EM_ANDAMENTO' }));
+        return;
+      }
       // Missão Enterprise Gold Final (achado M) — mensagem real do backend
       // (ex.: "...exige confirmação do passageiro...") em vez de engolir o
       // erro em silêncio; sem travar a tela, o motorista pode tentar de novo.
@@ -231,14 +266,23 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
   const handleFinalizar = async (pedagios: number) => {
     setFinalizando(true);
     setFinalizarError(null);
+    const payload = {
+      distanciaKm: ride.metricas.distanciaCorridaKm ?? 0,
+      duracaoMinutos: ride.metricas.tempoCorridaMin ?? 0,
+      pedagios,
+    };
     try {
-      const corrida = await rideLifecycleService.finalizar(ride.corridaId, {
-        distanciaKm: ride.metricas.distanciaCorridaKm ?? 0,
-        duracaoMinutos: ride.metricas.tempoCorridaMin ?? 0,
-        pedagios,
-      });
+      const corrida = await rideLifecycleService.finalizar(ride.corridaId, payload);
       setFinalizedCorrida(corrida);
     } catch (err) {
+      // P1-17 — 409 no retry = a finalização anterior já chegou ao servidor.
+      const falha = classificarFalha(err);
+      if (falha === 'JA_APLICADA') { finish(); return; }
+      if (falha === 'SEM_REDE') {
+        await fila.guardar(ride.corridaId, 'FINALIZAR', payload);
+        setFinalizarError('Sem conexão: a finalização foi guardada e será enviada assim que a internet voltar.');
+        return;
+      }
       // Achado real em teste de dispositivo real (2026-09) — `valorTotal` era
       // enviado aqui mas o DTO real (FinalizarCorridaDto, C-09) o proíbe
       // explicitamente (`class-validator` com whitelist) desde que o backend
@@ -356,6 +400,13 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
         )}
       </View>
 
+      {(fila.offline || pendenteDaCorrida.length > 0) && (
+        <SafeAreaView style={s.offlineSafe} pointerEvents="none">
+          <Text style={[s.offlineText, { backgroundColor: colors.warning }]}>
+            {fila.offline ? 'Sem conexão' : 'Enviando'}{pendenteDaCorrida.length ? ` — ${pendenteDaCorrida.length} ação(ões) aguardando envio` : ' — as ações serão guardadas e enviadas ao reconectar'}
+          </Text>
+        </SafeAreaView>
+      )}
       <RideQuickActionsSheets qa={qa} />
       <CancelarCorridaModal
         visible={folhaCancelar}
@@ -389,6 +440,11 @@ function createStyles(c: ThemeColors) {
     cardWrap: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: spacing.md, paddingBottom: spacing.lg },
     floatingSafe: { position: 'absolute', top: 0, right: 0, bottom: 0, alignItems: 'flex-end' },
     etaSafe: { position: 'absolute', top: 0, left: 0, alignItems: 'flex-start' },
+    offlineSafe: { position: 'absolute', top: 0, left: 0, right: 0, alignItems: 'center' },
+    offlineText: {
+      marginTop: LOGO_SAFE_TOP + 40, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14,
+      fontSize: 12, fontWeight: '700', color: '#000', overflow: 'hidden',
+    },
     etaText: {
       // abaixo da logo (regra do projeto: nada cobre a logo no topo)
       marginTop: LOGO_SAFE_TOP, marginLeft: spacing.md, paddingHorizontal: 12, paddingVertical: 6,
