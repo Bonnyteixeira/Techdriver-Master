@@ -124,7 +124,9 @@ Estados possíveis (enum canônico — `backend/src/corridas/entities/corrida.en
 - MOTORISTA_CHEGOU
 - EM_ANDAMENTO
 - FINALIZADA
-- CANCELADA (pode ocorrer a partir de qualquer estado anterior à finalização)
+- CANCELADA (pode ocorrer a partir de qualquer estado anterior ao embarque — SOLICITADA, AGUARDANDO_PAGAMENTO, BUSCANDO_MOTORISTA, MOTORISTA_ACEITO, MOTORISTA_A_CAMINHO, MOTORISTA_CHEGOU)
+
+Corrida EM_ANDAMENTO não é cancelada (EST-01, Etapa 5): termina pelo fechamento no destino ou, em emergência, pela interrupção do SOS (seção 35).
 
 Nenhuma corrida poderá:
 

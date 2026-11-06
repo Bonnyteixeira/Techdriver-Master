@@ -224,3 +224,15 @@ describe('RN-059 — "Cheguei" por proximidade', () => {
     expect(repo.update.mock.calls[0][1]).toMatchObject({ status: CorridaStatus.MOTORISTA_CHEGOU, waitingStartedAt: expect.any(Date) });
   });
 });
+
+describe('EST-01 — sem cancelamento depois do embarque', () => {
+  it('EM_ANDAMENTO → 400 apontando o fechamento ou o SOS, para qualquer papel', async () => {
+    const { servico, repo } = await montar();
+    repo.findOne.mockResolvedValue(corrida({ status: CorridaStatus.EM_ANDAMENTO }));
+    for (const [motivo, quem] of [[CancelamentoMotivo.PASSAGEIRO_CANCELOU, passageiro], [CancelamentoMotivo.MOTORISTA_CANCELOU, motorista]] as const) {
+      jest.spyOn(servico as any, 'resolvePassageiroPeloUsuario').mockResolvedValue({ id: 'p1' });
+      await expect(servico.cancelar('c1', motivo, undefined, quem)).rejects.toThrow(/em andamento.*SOS/);
+    }
+    expect(repo.update).not.toHaveBeenCalled();
+  });
+});

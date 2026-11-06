@@ -3264,6 +3264,12 @@ export class CorridasService {
       CorridaStatus.MOTORISTA_CHEGOU,
     ].includes(corrida.status);
 
+    // EST-01 — política: depois do embarque não há cancelamento (a doc dizia
+    // "a partir de qualquer estado anterior à finalização", o código nunca
+    // permitiu). A viagem termina no destino ou, em emergência, pelo SOS.
+    if (corrida.status === CorridaStatus.EM_ANDAMENTO) {
+      throw new BadRequestException('Corrida em andamento não pode ser cancelada: finalize no destino ou, em emergência, use o SOS.');
+    }
     if (!isCancelable) {
       throw new BadRequestException('Corrida não pode ser cancelada no status atual');
     }
