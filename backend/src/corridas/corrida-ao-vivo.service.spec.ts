@@ -7,6 +7,7 @@ import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { Location } from '../tracking/entities/location.entity';
 import { Role } from '../roles/roles.enum';
+import { RotaEstimativaService } from './cotacao/rota-estimativa.service';
 
 describe('P0-18 — CorridaAoVivoService.posicaoDoMotorista', () => {
   const passageiro = { role: Role.PASSENGER, sub: 'u-pas', tenantId: 't1' };
@@ -90,5 +91,35 @@ describe('P0-19 — CorridaAoVivoService.minhaCorridaAtiva (retomada ao abrir o 
     expect(await servico.minhaCorridaAtiva({ role: Role.DRIVER, sub: 'u' })).toBeNull();
     expect(await servico.minhaCorridaAtiva({ role: Role.TENANT_ADMIN, sub: 'u' })).toBeNull();
     await expect(servico.minhaCorridaAtiva({ role: Role.DRIVER } as any)).rejects.toThrow('Sessão inválida');
+  });
+});
+
+describe('F5-02 — ETA real do motorista', () => {
+  const passageiro = { role: Role.PASSENGER, sub: 'u-pas', tenantId: 't1' };
+  const base = { id: 'c1', tenantId: 't1', motoristaId: 'm1', origemLat: -21.1, origemLng: -48.9, destinoLat: -21.2, destinoLng: -48.8, paradas: null };
+
+  async function montar(corrida: Record<string, unknown>) {
+    const { servico, mock } = await montarComMocks(CorridaAoVivoService);
+    mock(CorridasService).assertCorridaVisivelPor.mockResolvedValue({ ...base, ...corrida });
+    mock(getRepositoryToken(Location)).findOne.mockResolvedValue({ latitude: -21.05, longitude: -48.95, recordedAt: new Date() });
+    const rota = mock(RotaEstimativaService);
+    rota.calcular.mockResolvedValue({ distanciaKm: 4.2, tempoMin: 9, fonteRota: 'ROTA_REAL' });
+    return { servico, rota };
+  }
+
+  it('a caminho: rota real da posição do motorista até o embarque (antes: não havia ETA)', async () => {
+    const { servico, rota } = await montar({ status: CorridaStatus.MOTORISTA_A_CAMINHO });
+    const eta = await servico.etaDaCorrida('c1', passageiro);
+    expect(eta).toMatchObject({ alvo: 'EMBARQUE', minutos: 9, distanciaKm: 4.2, fonte: 'ROTA_REAL' });
+    expect(rota.calcular).toHaveBeenCalledWith('t1', [{ lat: -21.05, lng: -48.95 }, { lat: -21.1, lng: -48.9 }]);
+  });
+
+  it('em viagem: próxima parada pendente, depois o destino; motorista no local não tem ETA', async () => {
+    const comParada = await montar({ status: CorridaStatus.EM_ANDAMENTO, paradas: [{ lat: -21.15, lng: -48.85, concluidaAt: null }] });
+    expect((await comParada.servico.etaDaCorrida('c1', passageiro))?.alvo).toBe('PARADA');
+    const semParada = await montar({ status: CorridaStatus.EM_ANDAMENTO });
+    expect((await semParada.servico.etaDaCorrida('c1', passageiro))?.alvo).toBe('DESTINO');
+    const noLocal = await montar({ status: CorridaStatus.MOTORISTA_CHEGOU });
+    expect(await noLocal.servico.etaDaCorrida('c1', passageiro)).toBeNull();
   });
 });

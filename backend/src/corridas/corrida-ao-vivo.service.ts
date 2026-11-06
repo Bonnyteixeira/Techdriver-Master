@@ -7,6 +7,7 @@ import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { Role } from '../roles/roles.enum';
 import { CorridasService, RequestingUser } from './corridas.service';
 import { Corrida, CorridaStatus } from './entities/corrida.entity';
+import { FonteRota, RotaEstimativaService } from './cotacao/rota-estimativa.service';
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Etapa 5 — corrida em andamento, em tempo real.
@@ -52,6 +53,7 @@ export interface PosicaoMotoristaDto {
 export class CorridaAoVivoService {
   constructor(
     private readonly corridasService: CorridasService,
+    private readonly rotaEstimativa: RotaEstimativaService,
     @InjectRepository(Location) private readonly locationRepo: Repository<Location>,
     @InjectRepository(Corrida) private readonly corridaRepo: Repository<Corrida>,
     @InjectRepository(Motorista) private readonly motoristaRepo: Repository<Motorista>,
@@ -103,4 +105,53 @@ export class CorridaAoVivoService {
       recordedAt: new Date(ultima.recordedAt).toISOString(),
     };
   }
+
+  // F5-02 — ETA real: da última posição do motorista até o alvo da fase
+  // (embarque antes do embarque; próxima parada ou destino em viagem) pela
+  // rota real (RotaEstimativaService → Directions, cache de 2 min). Sem a API
+  // de rotas (B-07) cai no fallback declarado, e `fonte` diz qual foi usado.
+  async etaDaCorrida(corridaId: string, requester: RequestingUser & { sub?: string }): Promise<EtaCorridaDto | null> {
+    const corrida = await this.corridasService.assertCorridaVisivelPor(corridaId, requester);
+    const pos = await this.posicaoDoMotorista(corridaId, requester);
+    if (!pos) return null;
+    const alvo = alvoDoEta(corrida);
+    if (!alvo) return null;
+    const rota = await this.rotaEstimativa.calcular(corrida.tenantId, [{ lat: pos.lat, lng: pos.lng }, alvo.ponto]);
+    return {
+      alvo: alvo.tipo, minutos: rota.tempoMin, distanciaKm: rota.distanciaKm, fonte: rota.fonteRota,
+      calculadoAt: new Date().toISOString(),
+    };
+  }
+}
+
+export interface EtaCorridaDto {
+  alvo: 'EMBARQUE' | 'PARADA' | 'DESTINO';
+  minutos: number;
+  distanciaKm: number;
+  fonte: FonteRota;
+  calculadoAt: string;
+}
+
+const ponto = (lat: unknown, lng: unknown) => {
+  if (lat == null || lng == null) return null;
+  const la = Number(lat); const ln = Number(lng);
+  return Number.isFinite(la) && Number.isFinite(ln) ? { lat: la, lng: ln } : null;
+};
+
+// Alvo do ETA conforme a fase da corrida (null = sem ETA: motorista no
+// local, ou sem coordenadas).
+export function alvoDoEta(c: Pick<Corrida, 'status' | 'origemLat' | 'origemLng' | 'destinoLat' | 'destinoLng' | 'paradas'>):
+  { tipo: EtaCorridaDto['alvo']; ponto: { lat: number; lng: number } } | null {
+  if (c.status === CorridaStatus.MOTORISTA_ACEITO || c.status === CorridaStatus.MOTORISTA_A_CAMINHO) {
+    const p = ponto(c.origemLat, c.origemLng);
+    return p ? { tipo: 'EMBARQUE', ponto: p } : null;
+  }
+  if (c.status === CorridaStatus.EM_ANDAMENTO) {
+    const parada = (c.paradas ?? []).find((x) => !x.concluidaAt);
+    const pp = parada ? ponto(parada.lat, parada.lng) : null;
+    if (pp) return { tipo: 'PARADA', ponto: pp };
+    const d = ponto(c.destinoLat, c.destinoLng);
+    return d ? { tipo: 'DESTINO', ponto: d } : null;
+  }
+  return null;
 }

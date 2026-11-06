@@ -43,4 +43,14 @@ export class CorridaAoVivoController {
     const data = await this.aoVivo.posicaoDoMotorista(id, user);
     return { success: true, data };
   }
+
+  // F5-02 — ETA real do motorista até o embarque / próxima parada / destino.
+  @Get(':id/eta')
+  @Roles(Role.PASSENGER, Role.DRIVER, Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @Throttle({ default: { limit: 12, ttl: 60000 } })
+  @ApiOperation({ summary: 'ETA do motorista desta corrida até o alvo da fase (rota real; fallback declarado em fonte)' })
+  async eta(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.aoVivo.etaDaCorrida(id, user);
+    return { success: true, data };
+  }
 }
