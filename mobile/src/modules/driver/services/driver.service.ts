@@ -3,55 +3,16 @@ import { Endpoints } from '@core/api/endpoints';
 
 export type MotoristaOnlineStatus = 'ONLINE' | 'OFFLINE' | 'BUSY';
 
+// DOC-11 — este service tinha acceptRide/startRide/completeRide
+// (/rides/:id/accept|start|complete), getChargingModel e documentos
+// (/drivers/me/...) e perfil/conta (/driver/profile, /driver/account): rotas
+// que não existem no backend e nenhuma tela chamava. O ciclo da corrida vive
+// em rideLifecycle.service.ts / rideOffer.service.ts (rotas /corridas/...),
+// perfil e documentos nos services próprios.
 export const driverService = {
   // POST /motoristas/:id/status — persiste o status real e (no backend)
   // abre/fecha a sessão que alimenta o card "Tempo Online" do Histórico.
   async setOnlineStatus(motoristaId: string, status: MotoristaOnlineStatus): Promise<void> {
     await api.post(Endpoints.MOTORISTA_STATUS(motoristaId), { status });
-  },
-
-  async acceptRide(rideId: string): Promise<void> {
-    await api.post(Endpoints.RIDE_ACCEPT(rideId));
-  },
-
-  async startRide(rideId: string): Promise<void> {
-    await api.post(Endpoints.RIDE_START(rideId));
-  },
-
-  async completeRide(rideId: string): Promise<void> {
-    await api.post(Endpoints.RIDE_COMPLETE(rideId));
-  },
-
-  async getChargingModel() {
-    const { data } = await api.get(Endpoints.DRIVER_CHARGING_MODEL);
-    return data.data;
-  },
-
-  async getDocumentStatus() {
-    const { data } = await api.get(Endpoints.DRIVER_DOCUMENTS);
-    return data.data;
-  },
-
-  async uploadDocument(documentTypeId: string, fileUri: string): Promise<void> {
-    const formData = new FormData();
-    formData.append('documentTypeId', documentTypeId);
-    formData.append('file', { uri: fileUri, name: 'document.jpg', type: 'image/jpeg' } as any);
-    await api.post(Endpoints.DRIVER_DOCUMENTS, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
-  },
-
-  async getProfile() {
-    const { data } = await api.get('/driver/profile');
-    return data.data;
-  },
-
-  async updateProfile(payload: Record<string, unknown>) {
-    const { data } = await api.put('/driver/profile', payload);
-    return data.data;
-  },
-
-  async deleteAccount(): Promise<void> {
-    await api.delete('/driver/account');
   },
 };

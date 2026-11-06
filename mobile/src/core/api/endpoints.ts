@@ -119,9 +119,7 @@ export const Endpoints = {
 
   // Driver
   DRIVER_PROFILE: '/drivers/me',
-  DRIVER_DOCUMENTS: '/drivers/me/documents',
   DRIVER_STATUS: '/drivers/me/status',
-  DRIVER_CHARGING_MODEL: '/drivers/me/charging-model',
 
   // Motoristas (backend real — ver backend/src/motoristas/motoristas.controller.ts;
   // prefixo /motoristas, distinto do bloco "Driver" acima que aponta pra
@@ -296,9 +294,6 @@ export const Endpoints = {
   RIDES: '/rides',
   RIDE_BY_ID: (id: string) => `/rides/${id}`,
   RIDE_REQUEST: '/rides/request',
-  RIDE_ACCEPT: (id: string) => `/rides/${id}/accept`,
-  RIDE_START: (id: string) => `/rides/${id}/start`,
-  RIDE_COMPLETE: (id: string) => `/rides/${id}/complete`,
   RIDE_RATE: (id: string) => `/rides/${id}/rate`,
 
   // Payments
