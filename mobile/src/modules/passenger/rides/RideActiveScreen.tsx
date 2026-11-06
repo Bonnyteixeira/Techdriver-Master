@@ -7,6 +7,9 @@ import { Routes } from '@navigation/routes';
 import { getSocket, entrarNaSalaDaCorrida, aoReconectar } from '@core/api/socket';
 import { rideRequestService, RidePassengerViewDto, RideStatusDto, PosicaoMotoristaDto } from '../services/ride-request.service';
 import MapRoadGrid from '@shared/components/MapRoadGrid';
+import SosButton from '@shared/components/SosButton';
+import { LOGO_SAFE_TOP } from '@shared/components/ScreenBackground/ScreenBackground';
+import { mostrarSosFlutuante } from '@modules/shared/sos/sosFlutuante';
 import { embarqueParaMostrar } from './embarquePassageiro';
 import PassengerLiveMap from './PassengerLiveMap';
 import { EventoPosicaoMotorista, aplicarEventoPosicao, posicaoVelha } from './posicaoAoVivo';
@@ -304,6 +307,12 @@ export default function RideActiveScreen() {
         {linhaEta && !semSinal && <Text style={s.semSinal}>{linhaEta}</Text>}
       </SafeAreaView>
 
+      {mostrarSosFlutuante(statusAtual) && (
+        <View style={s.sosFloat} pointerEvents="box-none">
+          <SosButton onPress={() => navigation.navigate(Routes.PASSENGER_SOS)} />
+        </View>
+      )}
+
       <View style={s.sheet} onLayout={(e) => setSheetHeight(e.nativeEvent.layout.height)}>
         <View style={s.sheetHandle} />
 
@@ -405,6 +414,8 @@ function createStyles(colors: ThemeColors, theme: ThemeMode) {
   return StyleSheet.create({
     loadingWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.mapBg },
     floatSafe: { position: 'absolute', top: 0, left: 0, right: 0, alignItems: 'center' },
+    // COMP-F5-01 — abaixo da logo, à direita, sobre o mapa.
+    sosFloat: { position: 'absolute', top: LOGO_SAFE_TOP, right: 16 },
     pill: {
       flexDirection: 'row', alignItems: 'center',
       marginTop: 16, paddingHorizontal: 16, paddingVertical: 8,
