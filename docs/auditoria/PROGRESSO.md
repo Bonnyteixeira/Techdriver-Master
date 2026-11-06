@@ -189,7 +189,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | RN-067 | C | Gorjeta: 100% ao motorista, fora da comissão (modelo, cobrança, repasse) | 7 | P2 | 7 | ⏸ BLOQUEADO (parcial) | P2-04, F7-04, TELA-36 | 4bd824a (migration 1700000275000) | backend/src/gorjetas/gorjetas.service.spec.ts › RN-067 — gorjeta (8); backend/src/wallets/wallets.service.spec.ts › RN-067 — transferirGorjeta (5); mobile/src/modules/passenger/tips/tip.service.test.ts (3). Feito: modelo, regras, carteira (débito+crédito 100% numa transação), push, TELA-36. Pendente: cobrança Pix/cartão pelo roteador — depende de CAP-01/03/04/08 (Etapa 2) e B-01; hoje 409 explícito |
 | RN-068 | D | Contestação de valor | 7 | P1 | 7 | ✅ (↪ P1-09) | ↪ P1-09 | cecddc8 | ver P1-09 |
 | RN-069 | D | Recibo por e-mail ao passageiro gerado pelo servidor | 7 | P1 | 7 | ✅ (↪ P1-08) | ↪ P1-08 | 9f0a033 | ver P1-08 |
-| RN-070 | A | Push obrigatório em todas as transições + notificações gravadas com `userId` | 8 | P1 | 7 | 🔄 parte da Etapa 7 ✅ (P0-21, PUSH-05..07); falta PUSH-01 (Etapa 5), PUSH-02/03 (Etapa 4), PUSH-04 (Etapa 2) | P0-21, PUSH-01..07 | 9a5d347, 2aeb1c0, d3c0dc4, 8474266 | filhos da Etapa 7 ✅; fecha com PUSH-01..04 |
+| RN-070 | A | Push obrigatório em todas as transições + notificações gravadas com `userId` | 8 | P1 | 7 | ✅ (filhos P0-21, PUSH-01..07 ✅) | P0-21, PUSH-01..07 | 9a5d347, 2aeb1c0, d3c0dc4, 8474266, 78f35b7 | filhos ✅ |
 | RN-071 | C | Vencimento de documentos: avisos 30/7/1 dia, mudança automática de status, reenvio reabre análise | 8 | P1 | 7 | ✅ | P1-14, F8-02 | aec2440 (migration 1700000274000) | backend/src/motoristas/driver-documents.service.spec.ts › RN-071 — vencimento de documentos (13); backend/src/motoristas/motoristas.service.spec.ts › RN-071 — suspenderPorDocumentoVencido (2) |
 | RN-072 | D | Localização em segundo plano obrigatória para motorista online; para ao ficar offline | 0 | P0 | 5 | ✅ (↪ P0-17) | ↪ P0-17 | c610d7b | |
 | RN-073 | D | Retomada da corrida ativa + reconexão do socket | 5 | P0 | 5 | ✅ (↪ P0-19) | ↪ P0-19 | ecb0c48 | |
@@ -249,7 +249,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 
 | ID | Tipo | Descrição | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
-| EST-01 | C | Cancelar em `EM_ANDAMENTO` (previsto em `BUSINESS_RULES.md:127` e PRD §14.1) — decidir política e implementar ou corrigir a doc | P1 | 5 | ⬜ | DOC-04 | | |
+| EST-01 | C | Cancelar em `EM_ANDAMENTO` (previsto em `BUSINESS_RULES.md:127` e PRD §14.1) — decidir política e implementar ou corrigir a doc | P1 | 5 | ✅ (decisão: sem cancelamento após o embarque; doc corrigida) | DOC-04 | 921bf11 | `b/corridas/cancelamento-politica.spec.ts` › EST-01 — EM_ANDAMENTO → 400 apontando o fechamento ou o SOS |
 | EST-02 | C | "Não pular estados": aceite direto de `SOLICITADA` e volta `BUSCANDO→SOLICITADA` (`recusar()`) | P1 | 4 | ✅ | DOC-05 | aa4f278, a56adb9 | backend/src/corridas/corridas.service.spec.ts › aceitar › EST-02; atualizarStatus › EST-02; recusar › P1-02/EST-05 |
 | EST-03 | D | App distinguir `MOTORISTA_NAO_ENCONTRADO` dos demais cancelamentos | P0 | 4 | ✅ | ↪ P0-22 | cd40324 | ↪ |
 | EST-04 | D | Cancelamento do motorista → redespacho (`MOTORISTA_ACEITO/A_CAMINHO → BUSCANDO_MOTORISTA`) | P1 | 5 | ⬜ | ↪ RN-056 | | |
@@ -262,7 +262,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 
 | ID | Tipo | Evento → destinatário | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
-| PUSH-01 | C | Motorista a caminho → passageiro | P1 | 5 | ⬜ | RN-070 | | |
+| PUSH-01 | C | Motorista a caminho → passageiro | P1 | 5 | ✅ | RN-070 | 78f35b7 | `b/corridas/corridas.service.spec.ts` › PUSH-01 — motorista a caminho avisa o passageiro |
 | PUSH-02 | D | Cancelada pelo motorista → passageiro | P0 | 4 | ✅ | ↪ P0-22 | cd40324 | ↪ |
 | PUSH-03 | D | Nenhum motorista encontrado → passageiro | P0 | 4 | ✅ | ↪ P0-22 | cd40324 | ↪ |
 | PUSH-04 | C | Pagamento recusado ou estornado → passageiro | P1 | 2 | ✅ (recusado, estornado, estorno pendente, Pix gerado/vencido/pago) | P0-04, P0-05, RN-070 | 489ac82, dc9aca4 | backend/src/corridas/corridas.service.spec.ts › P0-04 — cartão RECUSADO: … o passageiro recebe push (PUSH-04); efeitos de pagamento › push de estorno |
@@ -432,7 +432,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 
 | ID | Tipo | Etapa (status auditoria) — o que falta | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
-| F5-01 | C | Dados do motorista (🟡): foto (o DTO traz) e marca do veículo | P1 | 5 | ⬜ | — | | |
+| F5-01 | C | Dados do motorista (🟡): foto (o DTO traz) e marca do veículo | P1 | 5 | ✅ | — | f6cd53c | `m/modules/passenger/rides/dadosMotorista.test.ts` › F5-01 (2) |
 | F5-02 | C | ETA (❌): ETA real via Directions | P1 | 5 | ⬜ | B-07 | | |
 | F5-03 | D | Botão "Cheguei" (🟡): validar proximidade | P1 | 5 | ⬜ | ↪ RN-059 | | |
 | F5-04 | D | Contador de espera (🟡) | P1 | 5 | ⬜ | ↪ RN-058 | | |
