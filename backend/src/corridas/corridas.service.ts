@@ -38,6 +38,7 @@ import {
 } from '../custom-services/custom-service-operational-rules';
 import { EmailService } from '../email/email.service';
 import { ReciboCorridaService } from './recibo-corrida.service';
+import { montarResumoMotorista, ResumoMotorista } from './fechamento/resumo-motorista';
 import { PricingRulesService } from '../pricing-rules/pricing-rules.service';
 import { CategoryPricingEngine } from '../pricing-engine/category-pricing.engine';
 import { BillingPlansService } from '../billing-plans/billing-plans.service';
@@ -135,6 +136,8 @@ const CORRIDAS_CONFIG_SETTINGS_KEY = 'CORRIDAS_CONFIG';
 const TEMPO_ESPERA_GRATUITO_PADRAO_MIN = 5;
 // RN-064 — limite de dívida do motorista (R$) quando a franquia não configurou.
 export const LIMITE_DIVIDA_MOTORISTA_PADRAO = 200;
+// F6-01 — código do 409 de finalizar() numa corrida já fechada (retry = sucesso no app).
+export const CORRIDA_JA_FINALIZADA = 'CORRIDA_JA_FINALIZADA';
 // RN-064 — teto de sanidade do valor recebido em espécie além do total.
 const DINHEIRO_TROCO_MAXIMO = 500;
 // Estado 02 (Corrida Aceita) — quanto tempo o card fica visível antes de
@@ -2565,6 +2568,12 @@ export class CorridasService {
     pedagios = 0, taxaEspera = 0, requester?: RequestingUser & { sub?: string },
   ): Promise<Corrida> {
     const corrida = await this.findOne(id);
+    // F6-01 — retry de um finalizar() que já fechou (rede caiu na resposta,
+    // toque duplo): 409 com código próprio, que o app trata como SUCESSO e
+    // reabre o resumo (GET /corridas/:id/resumo-motorista).
+    if (corrida.status === CorridaStatus.FINALIZADA) {
+      throw new ConflictException({ code: CORRIDA_JA_FINALIZADA, message: 'Esta corrida já foi finalizada.', corridaId: id });
+    }
     if (corrida.status !== CorridaStatus.EM_ANDAMENTO) {
       throw new BadRequestException('Corrida não pode ser finalizada no status atual');
     }
@@ -2814,7 +2823,7 @@ export class CorridasService {
         { status: CorridaStatus.FINALIZADA, finalizadoAt: finalizadoAtBase },
       );
       if (!claim.affected) {
-        throw new ConflictException('Corrida não pode ser finalizada no status atual — outra requisição já a finalizou');
+        throw new ConflictException({ code: CORRIDA_JA_FINALIZADA, message: 'Corrida não pode ser finalizada no status atual — outra requisição já a finalizou', corridaId: id });
       }
 
       if (revalidacaoCupom?.valido && revalidacaoCupom.cupom && revalidacaoCupom.desconto > 0) {
@@ -2855,6 +2864,9 @@ export class CorridasService {
         taxaEspera: taxaEsperaSegura || null,
         fonteDistanciaFechamento: medicao.fonte,
         criterioValorFinal: criterio,
+        // TELA-32 — percentual e modelo de cobrança aplicados (resumo do motorista).
+        comissaoPercentual: modalidade.rateApplied,
+        modeloCobranca: modalidade.emDia ? String(modalidade.billingType) : `${modalidade.billingType}:${modalidade.motivo}`,
         // RN-064 — corrida em dinheiro aguarda a confirmação de recebimento.
         ...(corrida.pagamentoMetodo === PagamentoMetodo.DINHEIRO ? { dinheiroStatus: 'PENDENTE' as const } : {}),
       });
@@ -3198,6 +3210,15 @@ export class CorridasService {
       metadata: { status: novo, valorTotal: total, valorRecebido, troco, por: userId },
     }).catch(() => {});
     return this.findOne(corridaId);
+  }
+
+  /** TELA-32 / F6-01 — resumo reabrível da corrida FINALIZADA, só para o motorista dela. */
+  async resumoComoMotorista(corridaId: string, userId: string): Promise<ResumoMotorista> {
+    const motorista = await this.resolveMotoristaPeloUsuario(userId);
+    const corrida = await this.findOne(corridaId);
+    if (corrida.motoristaId !== motorista.id) throw new ForbiddenException('Você só vê o resumo das suas corridas');
+    if (corrida.status !== CorridaStatus.FINALIZADA) throw new BadRequestException('O resumo existe só para corrida finalizada.');
+    return montarResumoMotorista(corrida);
   }
 
   /** RN-064 — corrida em dinheiro que o passageiro não pagou (ainda não regularizada). */

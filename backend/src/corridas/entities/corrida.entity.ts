@@ -188,6 +188,15 @@ export class Corrida {
   @Column({ name: 'criterio_valor_final', type: 'varchar', length: 20, nullable: true })
   criterioValorFinal: string | null;
 
+  // TELA-32 / F6-07 (Etapa 6) — percentual da comissão e modelo de cobrança
+  // aplicados no fechamento (RN-065: ex. COMMISSION, DAILY_FEE, ou
+  // DEFAULT:DIARIA_NAO_PAGA quando o plano não estava em dia).
+  @Column({ name: 'comissao_percentual', type: 'decimal', precision: 6, scale: 2, nullable: true, transformer: decimalTransformer })
+  comissaoPercentual: number | null;
+
+  @Column({ name: 'modelo_cobranca', type: 'varchar', length: 50, nullable: true })
+  modeloCobranca: string | null;
+
   @Column({ name: 'comissao_plataforma', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
   comissaoPlataforma: number;
 

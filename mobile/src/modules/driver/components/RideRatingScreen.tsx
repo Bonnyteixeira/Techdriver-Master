@@ -4,7 +4,8 @@ import { CheckCircle2, Route, Clock, Wallet, ChevronRight } from 'lucide-react-n
 import { spacing, radius, typography, shadows, useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { ScreenBackground, LOGO_SAFE_TOP, ServiceIcon as RealServiceIcon } from '@shared/components';
 import Input from '@shared/components/Input';
-import { CorridaRaw } from '../services/rideLifecycle.service';
+import { CorridaRaw, ResumoMotorista } from '../services/rideLifecycle.service';
+import RideSummaryBreakdown from './RideSummaryBreakdown';
 import { RideAcceptedDto } from '../types/rideAccepted.types';
 import { alternarTag, filtrarTagsDaNota, tagsParaNota } from '@modules/shared/ratings/ratingTags';
 
@@ -32,10 +33,12 @@ const PAGAMENTO_LABEL: Record<string, string> = {
 };
 
 export default function RideRatingScreen({
-  ride, corrida, enviando, onAvaliar, onPular,
+  ride, corrida, resumo, enviando, onAvaliar, onPular,
 }: {
   ride: RideAcceptedDto;
   corrida: CorridaRaw;
+  // TELA-32 — resumo do servidor (GET /corridas/:id/resumo-motorista).
+  resumo?: ResumoMotorista | null;
   enviando: boolean;
   onAvaliar: (score: number, comentario?: string, tags?: string[]) => void;
   onPular: () => void;
@@ -47,10 +50,10 @@ export default function RideRatingScreen({
   const [tags, setTags] = useState<string[]>([]);
 
   const formaPagamentoLabel = corrida.pagamentoMetodo ? (PAGAMENTO_LABEL[corrida.pagamentoMetodo] ?? corrida.pagamentoMetodo) : 'Não informado';
-  const servicosPersonalizados = ride.financeiro.servicosPersonalizados ?? 0;
-  const taxasAdicionais = ride.financeiro.taxasAdicionais ?? 0;
-  const pedagios = corrida.pedagios ?? 0;
-  const taxaEspera = corrida.taxaEspera ?? 0;
+  // TELA-32 — o ganho é o do servidor (resumo), não "Você recebeu" com a
+  // estimativa do aceite: em dinheiro o motorista recebeu o TOTAL em mãos e
+  // deve a comissão; o destaque é sempre o ganho líquido.
+  const ganho = resumo ? resumo.ganhoMotorista : corrida.valorMotorista;
 
   return (
     <View style={styles.backdrop} pointerEvents="box-none">
@@ -66,8 +69,8 @@ export default function RideRatingScreen({
 
             {/* ── Destaque: ganho real do motorista ── */}
             <View style={styles.earningsBlock}>
-              <Text style={styles.earningsLabel}>VOCÊ RECEBEU</Text>
-              <Text style={styles.earningsValue}>{formatBRL(corrida.valorMotorista)}</Text>
+              <Text style={styles.earningsLabel}>SEU GANHO NESTA CORRIDA</Text>
+              <Text style={styles.earningsValue}>{formatBRL(ganho)}</Text>
             </View>
 
             {/* ── Trajeto (origem → paradas → destino) ── */}
@@ -131,27 +134,21 @@ export default function RideRatingScreen({
               </View>
             )}
 
-            {/* ── Recibo financeiro completo ── */}
+            {/* ── Recibo financeiro (TELA-32 / F6-07) ── */}
+            {resumo ? (
+              <RideSummaryBreakdown resumo={resumo} />
+            ) : null}
             <View style={styles.receiptCard}>
-              <Text style={styles.sectionTitle}>Recibo</Text>
-              <View style={styles.receiptRow}><Text style={styles.receiptLabel}>Tarifa</Text><Text style={styles.receiptValue}>{formatBRL(corrida.tarifaBase)}</Text></View>
-              {servicosPersonalizados > 0 && (
-                <View style={styles.receiptRow}><Text style={styles.receiptLabel}>Serviços</Text><Text style={styles.receiptValue}>{formatBRL(servicosPersonalizados)}</Text></View>
+              {!resumo && (
+                <>
+                  {/* Sem o resumo do servidor (falha de rede): só os totais gravados no fechamento — nunca a estimativa do aceite. */}
+                  <Text style={styles.sectionTitle}>Recibo</Text>
+                  <View style={styles.receiptRow}><Text style={styles.receiptLabelStrong}>Total da corrida</Text><Text style={styles.receiptValueStrong}>{formatBRL(corrida.valorTotal)}</Text></View>
+                  <View style={styles.receiptRow}><Text style={styles.receiptLabel}>Comissão da franquia</Text><Text style={styles.receiptValueMuted}>– {formatBRL(corrida.comissaoPlataforma)}</Text></View>
+                  <View style={styles.receiptDivider} />
+                  <View style={styles.receiptRow}><Text style={styles.receiptLabelStrong}>Seu ganho</Text><Text style={styles.receiptValueHighlight}>{formatBRL(corrida.valorMotorista)}</Text></View>
+                </>
               )}
-              {taxasAdicionais > 0 && (
-                <View style={styles.receiptRow}><Text style={styles.receiptLabel}>Taxas adicionais</Text><Text style={styles.receiptValue}>{formatBRL(taxasAdicionais)}</Text></View>
-              )}
-              {pedagios > 0 && (
-                <View style={styles.receiptRow}><Text style={styles.receiptLabel}>Pedágio</Text><Text style={styles.receiptValue}>{formatBRL(pedagios)}</Text></View>
-              )}
-              {taxaEspera > 0 && (
-                <View style={styles.receiptRow}><Text style={styles.receiptLabel}>Taxa de espera</Text><Text style={styles.receiptValue}>{formatBRL(taxaEspera)}</Text></View>
-              )}
-              <View style={styles.receiptDivider} />
-              <View style={styles.receiptRow}><Text style={styles.receiptLabelStrong}>Total da corrida</Text><Text style={styles.receiptValueStrong}>{formatBRL(corrida.valorTotal)}</Text></View>
-              <View style={styles.receiptRow}><Text style={styles.receiptLabel}>Comissão da plataforma</Text><Text style={styles.receiptValueMuted}>– {formatBRL(corrida.comissaoPlataforma)}</Text></View>
-              <View style={styles.receiptDivider} />
-              <View style={styles.receiptRow}><Text style={styles.receiptLabelStrong}>Você recebeu</Text><Text style={styles.receiptValueHighlight}>{formatBRL(corrida.valorMotorista)}</Text></View>
               <View style={styles.paymentRow}>
                 <Text style={styles.receiptLabel}>Forma de pagamento</Text>
                 <View style={styles.paymentBadge}>

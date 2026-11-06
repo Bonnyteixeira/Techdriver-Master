@@ -55,6 +55,67 @@ export function trocoPrevisto(total: number | null | undefined, recebido: number
   return Math.round((r - t) * 100) / 100;
 }
 
+// TELA-32 / F6-07 — resumo da corrida montado pelo servidor só do que o
+// fechamento gravou: as linhas somam o total; total − comissão = ganho.
+export interface ResumoMotorista {
+  corridaId: string;
+  finalizadoAt: string | null;
+  itens: { codigo: string; descricao: string; valor: number }[];
+  total: number;
+  cupom: { codigo: string | null; desconto: number; absorvidoPor: 'FRANQUIA' } | null;
+  comissao: { valor: number; percentual: number | null; modelo: string | null };
+  ganhoMotorista: number;
+  pagamento: {
+    metodo: string | null;
+    dinheiro: { status: string | null; recebidoEmMaos: number; valorEntregue: number | null; troco: number | null; devidoAFranquia: number } | null;
+  };
+  trajeto: { distanciaKm: number | null; duracaoMinutos: number | null; fonteDistancia: string | null; criterioValorFinal: string | null; valorCotado: number | null };
+}
+
+/**
+ * F6-01 — 409 de finalizar() numa corrida que JÁ fechou (a resposta do 1º
+ * envio se perdeu, toque duplo): é sucesso — o app reabre o resumo.
+ */
+export function finalizarJaConcluido(err: unknown): boolean {
+  const r = (err as { response?: { status?: number; data?: { code?: string; message?: unknown } } })?.response;
+  if (r?.status !== 409) return false;
+  return r.data?.code === 'CORRIDA_JA_FINALIZADA' || /já.{0,8}finaliz/i.test(String(r.data?.message ?? ''));
+}
+
+/**
+ * F6-01 — depois do 409 do retry não há a Corrida da resposta perdida: os
+ * campos que o recibo/recebimento usam vêm do resumo do servidor.
+ */
+export function corridaDoResumo(r: ResumoMotorista, ride: { origemEndereco: string; destinoEndereco: string }): CorridaRaw {
+  const item = (codigo: string) => r.itens.find((i) => i.codigo === codigo)?.valor ?? null;
+  return {
+    id: r.corridaId, status: 'FINALIZADA',
+    tarifaBase: item('TARIFA_BASE'), valorTotal: r.total, comissaoPlataforma: r.comissao.valor, valorMotorista: r.ganhoMotorista,
+    pedagios: item('PEDAGIOS'), taxaEspera: item('TAXA_ESPERA'),
+    distanciaKm: r.trajeto.distanciaKm, duracaoMinutos: r.trajeto.duracaoMinutos,
+    origemEndereco: ride.origemEndereco, destinoEndereco: ride.destinoEndereco,
+    pagamentoMetodo: r.pagamento.metodo,
+    dinheiroStatus: (r.pagamento.dinheiro?.status as CorridaRaw['dinheiroStatus']) ?? null,
+    dinheiroValorRecebido: r.pagamento.dinheiro?.valorEntregue ?? null,
+    dinheiroTroco: r.pagamento.dinheiro?.troco ?? null,
+  };
+}
+
+const MODELO_LABEL: Record<string, string> = {
+  COMMISSION: 'Comissão', HYBRID: 'Híbrido', DAILY_FEE: 'Diária', MONTHLY_SUBSCRIPTION: 'Assinatura', DEFAULT: 'Regra da franquia',
+};
+const MOTIVO_LABEL: Record<string, string> = {
+  DIARIA_NAO_PAGA: 'diária não paga', ASSINATURA_EM_ATRASO: 'assinatura em atraso', SEM_PLANO: 'sem plano',
+};
+
+/** Rótulo do modelo de cobrança aplicado ("Comissão 20%", "Diária 0%", "Regra da franquia 20% (diária não paga)"). */
+export function rotuloModelo(c: ResumoMotorista['comissao']): string {
+  const [tipo, motivo] = (c.modelo ?? '').split(':');
+  const base = MODELO_LABEL[tipo] ?? 'Comissão';
+  const pct = c.percentual != null ? ` ${String(c.percentual).replace('.', ',')}%` : '';
+  return `${base}${pct}${motivo && MOTIVO_LABEL[motivo] ? ` (${MOTIVO_LABEL[motivo]})` : ''}`;
+}
+
 /** RN-064 — a corrida finalizada em dinheiro ainda espera o motorista registrar o recebimento? */
 export function precisaConfirmarDinheiro(corrida: CorridaRaw | null | undefined): boolean {
   return !!corrida && corrida.pagamentoMetodo === 'DINHEIRO' && corrida.dinheiroStatus === 'PENDENTE';
@@ -93,6 +154,12 @@ export const rideLifecycleService = {
   // Estado 09 — Finalização.
   async finalizar(corridaId: string, payload: FinalizarCorridaPayload): Promise<CorridaRaw> {
     const { data } = await api.patch(Endpoints.CORRIDA_FINALIZAR(corridaId), payload);
+    return data.data;
+  },
+
+  // TELA-32 / F6-01 — resumo reabrível (depois do 409 do retry, ou pelo histórico).
+  async resumoMotorista(corridaId: string): Promise<ResumoMotorista> {
+    const { data } = await api.get(Endpoints.CORRIDA_RESUMO_MOTORISTA(corridaId));
     return data.data;
   },
 

@@ -508,6 +508,17 @@ export class CorridasController {
     return { success: true, data };
   }
 
+  // TELA-32 / F6-01 — resumo reabrível da corrida finalizada para o motorista
+  // (linhas que somam o total, cupom, % e modelo de cobrança, dinheiro/troco).
+  // Motorista pelo JWT; só a própria corrida.
+  @Get(':id/resumo-motorista')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Resumo financeiro da corrida finalizada, para o motorista dela' })
+  async resumoMotorista(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: { sub: string }) {
+    const data = await this.corrService.resumoComoMotorista(id, user.sub);
+    return { success: true, data };
+  }
+
   // POST /corridas/estimar (e /estimar/lote) vivem em CotacaoController
   // (corridas/cotacao/) — a estimativa passou a emitir cotação travada (RN-041).
 

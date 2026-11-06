@@ -2221,9 +2221,12 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       await expect(service.finalizar('corrida-1', 5, 10, 100)).rejects.toThrow(BadRequestException);
     });
 
-    it('lança BadRequestException para corrida já finalizada', async () => {
+    it('F6-01 — corrida já finalizada (retry) → 409 CORRIDA_JA_FINALIZADA, que o app trata como sucesso', async () => {
       mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.FINALIZADA));
-      await expect(service.finalizar('corrida-1', 5, 10, 100)).rejects.toThrow(BadRequestException);
+      await expect(service.finalizar('corrida-1', 5, 10, 100)).rejects.toMatchObject({
+        status: 409, response: expect.objectContaining({ code: 'CORRIDA_JA_FINALIZADA', corridaId: 'corrida-1' }),
+      });
+      expect(mockCorridasRepo.manager.transaction).not.toHaveBeenCalled();
     });
   });
 
@@ -2652,6 +2655,16 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       it('passageiro com corrida em dinheiro não paga não solicita outra (409 DIVIDA_CORRIDA_DINHEIRO)', async () => {
         mockCorridasRepo.manager.query.mockResolvedValueOnce([{ id: 'corrida-velha', valor_total: '47.50' }]);
         await expect(service.dividaDinheiroDoPassageiro('pass-1')).resolves.toEqual({ id: 'corrida-velha', valorTotal: 47.5 });
+      });
+
+      it('TELA-32 — resumo reabrível só do motorista da corrida e só FINALIZADA', async () => {
+        mockCorridasRepo.findOne.mockResolvedValue(finalizadaDinheiro({ tarifaBase: 47.5, tarifaDinamicaMultiplicador: 1, comissaoPercentual: 20, modeloCobranca: 'COMMISSION' }));
+        const r = await service.resumoComoMotorista('corrida-1', 'user-mot');
+        expect(r).toMatchObject({ total: 47.5, ganhoMotorista: 38, comissao: { valor: 9.5, percentual: 20, modelo: 'COMMISSION' } });
+        mockCorridasRepo.findOne.mockResolvedValue(finalizadaDinheiro({ motoristaId: 'outro' }));
+        await expect(service.resumoComoMotorista('corrida-1', 'user-mot')).rejects.toThrow(ForbiddenException);
+        mockCorridasRepo.findOne.mockResolvedValue(finalizadaDinheiro({ status: CorridaStatus.EM_ANDAMENTO }));
+        await expect(service.resumoComoMotorista('corrida-1', 'user-mot')).rejects.toThrow(BadRequestException);
       });
 
       it('regularizar: só a partir de NAO_PAGO, no tenant do operador', async () => {

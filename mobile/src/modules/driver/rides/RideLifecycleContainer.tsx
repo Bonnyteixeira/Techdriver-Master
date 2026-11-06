@@ -17,7 +17,9 @@ import RideRatingScreen from '../components/RideRatingScreen';
 import DriverCashCollectionScreen from '../components/DriverCashCollectionScreen';
 import RideQuickActionsSheets from '../components/RideQuickActionsSheets';
 import { RideAcceptedDto } from '../types/rideAccepted.types';
-import { rideLifecycleService, CorridaRaw, montarPayloadFinalizar, precisaConfirmarDinheiro } from '../services/rideLifecycle.service';
+import {
+  rideLifecycleService, CorridaRaw, montarPayloadFinalizar, precisaConfirmarDinheiro, finalizarJaConcluido, corridaDoResumo, ResumoMotorista,
+} from '../services/rideLifecycle.service';
 import { driverLocationService, DriverCoords } from '../services/driverLocation.service';
 import { useDriverLocationTracking } from './useDriverLocationTracking';
 import { useRideSocket, RideCancelledEvent } from './useRideSocket';
@@ -63,6 +65,7 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
   const [finalizedCorrida, setFinalizedCorrida] = useState<CorridaRaw | null>(null);
   // RN-064 / TELA-31 — confirmação do recebimento em dinheiro.
   const [registrandoDinheiro, setRegistrandoDinheiro] = useState(false);
+  const [resumo, setResumo] = useState<ResumoMotorista | null>(null);
   const [dinheiroErro, setDinheiroErro] = useState<string | null>(null);
   const [confirmandoChegada, setConfirmandoChegada] = useState(false);
   const [confirmandoParada, setConfirmandoParada] = useState(false);
@@ -196,7 +199,17 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
       // distância/duração reais; agora o servidor mede o trajeto.
       const corrida = await rideLifecycleService.finalizar(ride.corridaId, montarPayloadFinalizar(pedagios));
       setFinalizedCorrida(corrida);
+      void carregarResumo();
     } catch (err) {
+      // F6-01 — 409 "já finalizada" no retry (a 1ª resposta se perdeu) é
+      // SUCESSO: reabre o resumo do servidor em vez de mostrar erro.
+      if (finalizarJaConcluido(err)) {
+        const r = await carregarResumo();
+        if (r) {
+          setFinalizedCorrida(corridaDoResumo(r, ride));
+          return;
+        }
+      }
       // Achado real em teste de dispositivo real (2026-09) — `valorTotal` era
       // enviado aqui mas o DTO real (FinalizarCorridaDto, C-09) o proíbe
       // explicitamente (`class-validator` com whitelist) desde que o backend
@@ -212,6 +225,17 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
     }
   };
 
+  // TELA-32 — resumo montado pelo servidor (linhas que somam o total).
+  const carregarResumo = async (): Promise<ResumoMotorista | null> => {
+    try {
+      const r = await rideLifecycleService.resumoMotorista(ride.corridaId);
+      setResumo(r);
+      return r;
+    } catch {
+      return null; // a tela cai nos totais gravados (corrida), nunca na estimativa
+    }
+  };
+
   const handleConfirmarDinheiro = async (payload: { recebido: boolean; valorRecebido?: number }) => {
     if (!finalizedCorrida) return;
     setRegistrandoDinheiro(true);
@@ -219,6 +243,7 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
     try {
       const atualizada = await rideLifecycleService.confirmarDinheiro(ride.corridaId, payload);
       setFinalizedCorrida((c) => ({ ...(c as CorridaRaw), ...atualizada }));
+      void carregarResumo();
     } catch (err) {
       const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
       setDinheiroErro(typeof message === 'string' ? message : 'Não foi possível registrar o recebimento. Tente novamente.');
@@ -257,7 +282,7 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
 
   if (phase === 'rating' || finalizedCorrida) {
     return (
-      <RideRatingScreen ride={ride} corrida={finalizedCorrida!} enviando={avaliando} onAvaliar={handleAvaliar} onPular={finish} />
+      <RideRatingScreen ride={ride} corrida={finalizedCorrida!} resumo={resumo} enviando={avaliando} onAvaliar={handleAvaliar} onPular={finish} />
     );
   }
 

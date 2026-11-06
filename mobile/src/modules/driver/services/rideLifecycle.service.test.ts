@@ -3,7 +3,47 @@ jest.mock('@core/api/axios', () => ({ api: { patch: jest.fn(), get: jest.fn(), p
 import { api } from '@core/api/axios';
 import {
   rideLifecycleService, montarPayloadFinalizar, precisaConfirmarDinheiro, trocoPrevisto, lerValorDigitado, CorridaRaw,
+  finalizarJaConcluido, rotuloModelo, corridaDoResumo, ResumoMotorista,
 } from './rideLifecycle.service';
+
+describe('TELA-32 / F6-01 — resumo reabrível e 409 do retry como sucesso', () => {
+  beforeEach(() => jest.clearAllMocks());
+  const resumo: ResumoMotorista = {
+    corridaId: 'c1', finalizadoAt: null,
+    itens: [{ codigo: 'TARIFA_BASE', descricao: 'Tarifa', valor: 40 }, { codigo: 'PEDAGIOS', descricao: 'Pedágios', valor: 5 }, { codigo: 'DESCONTO_CUPOM', descricao: 'Cupom', valor: -3 }],
+    total: 42, cupom: { codigo: 'X', desconto: 3, absorvidoPor: 'FRANQUIA' },
+    comissao: { valor: 8.4, percentual: 20, modelo: 'COMMISSION' }, ganhoMotorista: 33.6,
+    pagamento: { metodo: 'PIX', dinheiro: null },
+    trajeto: { distanciaKm: 6, duracaoMinutos: 18, fonteDistancia: 'TRILHA_GPS', criterioValorFinal: 'COTACAO', valorCotado: 42 },
+  };
+
+  it('409 CORRIDA_JA_FINALIZADA (ou mensagem "já finalizada") é sucesso; outros erros não', () => {
+    expect(finalizarJaConcluido({ response: { status: 409, data: { code: 'CORRIDA_JA_FINALIZADA' } } })).toBe(true);
+    expect(finalizarJaConcluido({ response: { status: 409, data: { message: 'outra requisição já a finalizou' } } })).toBe(true);
+    expect(finalizarJaConcluido({ response: { status: 409, data: { code: 'OUTRO' } } })).toBe(false);
+    expect(finalizarJaConcluido({ response: { status: 400, data: { code: 'CORRIDA_JA_FINALIZADA' } } })).toBe(false);
+    expect(finalizarJaConcluido(new Error('rede'))).toBe(false);
+  });
+
+  it('GET /corridas/:id/resumo-motorista; as linhas do servidor somam o total', async () => {
+    (api.get as jest.Mock).mockResolvedValue({ data: { data: resumo } });
+    const r = await rideLifecycleService.resumoMotorista('c1');
+    expect(api.get).toHaveBeenCalledWith('/corridas/c1/resumo-motorista');
+    expect(r.itens.reduce((a, i) => a + i.valor, 0)).toBe(r.total);
+    expect(+(r.total - r.comissao.valor).toFixed(2)).toBe(r.ganhoMotorista);
+  });
+
+  it('rótulo do modelo com % e motivo quando o plano não estava em dia', () => {
+    expect(rotuloModelo({ valor: 8.4, percentual: 20, modelo: 'COMMISSION' })).toBe('Comissão 20%');
+    expect(rotuloModelo({ valor: 0, percentual: 0, modelo: 'DAILY_FEE' })).toBe('Diária 0%');
+    expect(rotuloModelo({ valor: 20, percentual: 20, modelo: 'DEFAULT:DIARIA_NAO_PAGA' })).toBe('Regra da franquia 20% (diária não paga)');
+  });
+
+  it('corridaDoResumo reconstrói a corrida para o recibo depois do 409 (valores do servidor)', () => {
+    const c = corridaDoResumo(resumo, { origemEndereco: 'A', destinoEndereco: 'B' });
+    expect(c).toMatchObject({ id: 'c1', status: 'FINALIZADA', valorTotal: 42, valorMotorista: 33.6, comissaoPlataforma: 8.4, pedagios: 5, pagamentoMetodo: 'PIX' });
+  });
+});
 
 describe('RN-064 / TELA-31 — recebimento em dinheiro', () => {
   beforeEach(() => jest.clearAllMocks());

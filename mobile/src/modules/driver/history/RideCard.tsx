@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { ChevronDown, ArrowRight, Clock, Gauge, CreditCard, Hash, Tag, CalendarClock, MessageSquareWarning } from 'lucide-react-native';
+import { ChevronDown, ArrowRight, Clock, Gauge, CreditCard, Hash, Tag, CalendarClock, MessageSquareWarning, Receipt } from 'lucide-react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { ServiceIcon } from '@shared/components';
 import RouteMiniMap from './RouteMiniMap';
@@ -25,6 +25,8 @@ interface Props {
   onToggle: (id: string) => void;
   // F7-08 / TELA-38 — abre a reclamação já ligada a esta corrida.
   onReportar?: (id: string) => void;
+  // TELA-32 — abre o resumo financeiro da corrida finalizada.
+  onVerResumo?: (id: string) => void;
 }
 
 // Extrato corporativo — NENHUM container próprio (sem Card, sem fundo, sem
@@ -34,7 +36,7 @@ interface Props {
 // o próprio retângulo com sombra já lia como caixa). Hierarquia vem só de
 // tipografia/peso/cor; separação entre linhas vem só de espaçamento
 // (marginBottom no HistoryScreen), nunca de contorno.
-function RideCard({ ride, isExpanded, onToggle, onReportar }: Props) {
+function RideCard({ ride, isExpanded, onToggle, onReportar, onVerResumo }: Props) {
   const { colors } = useTheme();
   const s = createStyles(colors);
   const cancelada = ride.status === 'CANCELADA';
@@ -136,6 +138,14 @@ function RideCard({ ride, isExpanded, onToggle, onReportar }: Props) {
 
           {ride.comentarioPassageiro && (
             <Text style={s.commentText}>"{ride.comentarioPassageiro}"</Text>
+          )}
+
+          {/* TELA-32 — resumo financeiro reabrível (DRIVER_RIDE_SUMMARY). */}
+          {!cancelada && onVerResumo && (
+            <TouchableOpacity style={s.reportBtn} onPress={() => onVerResumo(ride.id)} activeOpacity={0.7}>
+              <Receipt size={14} color={colors.primary} />
+              <Text style={[s.reportText, { color: colors.primary }]}>Ver resumo da corrida</Text>
+            </TouchableOpacity>
           )}
 
           {onReportar && (
