@@ -2061,6 +2061,10 @@ export class CorridasService {
     if (userIds.length === 0) return;
     const users = await this.usersRepository.find({ where: { id: In(userIds) }, select: { id: true, newRideSoundId: true } });
     const soundByUserId = new Map(users.map((u) => [u.id, u.newRideSoundId]));
+    // COMP-F4-03 — aviso em tempo real na sala pessoal do motorista (antes o
+    // app só descobria a oferta no polling de 5 s). Só o id: o app busca a
+    // oferta no endpoint de sempre, que é quem valida a janela e a posse.
+    for (const userId of userIds) this.eventsGateway.notifyUser(userId, 'ride.offer', { corridaId: rideId });
     await Promise.all(
       motoristas
         .filter((m) => m.fcmToken && m.userId)

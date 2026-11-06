@@ -208,7 +208,7 @@ const mockNotificationsService = {
   create: jest.fn().mockResolvedValue({ id: 'notif-1' }),
 };
 const mockTrackingService = { getDriverPositions: jest.fn() };
-const mockEventsGateway = { broadcastToRide: jest.fn() };
+const mockEventsGateway = { broadcastToRide: jest.fn(), notifyUser: jest.fn() };
 const mockRideEventsService = { registrar: jest.fn().mockResolvedValue(undefined), listByRide: jest.fn().mockResolvedValue([]) };
 const mockWalletsService = {
   creditSettlement: jest.fn().mockResolvedValue(null), registrarRoyalty: jest.fn().mockResolvedValue(null),
@@ -557,6 +557,25 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
 
       expect(mockNotificationsService.notifyNewRideOffer).toHaveBeenCalledTimes(1);
       expect(mockNotificationsService.notifyNewRideOffer).toHaveBeenCalledWith('token-1', 'user-1', 'tenant-A', 'new-1', 'crystal');
+    });
+
+    it('COMP-F4-03 — avisa cada convocado por WS na sala pessoal (inclusive sem token de push)', async () => {
+      const dto = { tenantId: 'tenant-A', passageiroId: 'pass-1', origemEndereco: 'A', destinoEndereco: 'B' } as any;
+      const saved = { ...dto, id: 'new-1', status: CorridaStatus.SOLICITADA };
+      mockCorridasRepo.create.mockReturnValue(saved);
+      mockCorridasRepo.save.mockResolvedValue(saved);
+      mockCorridasRepo.findOne.mockResolvedValue(saved);
+      mockDispatchService.resolve.mockResolvedValue({ metodo: 'OFERTA_ABERTA', convocados: ['driver-1', 'driver-2'] });
+      mockMotoristasRepo.find.mockResolvedValue([
+        { id: 'driver-1', userId: 'user-1', fcmToken: 'token-1' },
+        { id: 'driver-2', userId: 'user-2', fcmToken: null },
+      ]);
+      mockUsersRepo.find.mockResolvedValue([]);
+
+      await service.create(dto);
+
+      expect(mockEventsGateway.notifyUser).toHaveBeenCalledWith('user-1', 'ride.offer', { corridaId: 'new-1' });
+      expect(mockEventsGateway.notifyUser).toHaveBeenCalledWith('user-2', 'ride.offer', { corridaId: 'new-1' });
     });
 
     it('não derruba a criação da corrida se o Dispatch Engine falhar', async () => {

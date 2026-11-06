@@ -1,16 +1,15 @@
 import { useEffect, useRef } from 'react';
 import { useAppStore } from '@store/app.store';
+import { getSocket, connectSocket } from '@core/api/socket';
 import { useDriverStore } from '../store/driver.store';
 import { rideOfferService } from '../services/rideOffer.service';
+import { POLL_FALLBACK_MS, assinarOfertasEmTempoReal } from './ofertaTempoReal';
 
-const POLL_INTERVAL_MS = 5000;
-
-// Split 2 — Card de Oferta de Corrida. Sem WebSocket/push em tempo real
-// ligado no app ainda (ver backend/src/dispatch — mesma honestidade: "não
-// existe app mobile mandando ping real" já documentada lá), então a
-// descoberta de uma nova oferta é por polling curto, só enquanto o
-// motorista está Online. Pausa enquanto já existe uma oferta em tela — sem
-// sentido buscar de novo enquanto o motorista está decidindo essa.
+// Split 2 — Card de Oferta de Corrida, só enquanto o motorista está Online.
+// COMP-F4-03 — a oferta chega em tempo real por WS (`ride.offer`, ver
+// ofertaTempoReal.ts); o polling continua como rede de segurança (socket
+// caído, evento perdido), mais espaçado. Pausa enquanto já existe uma oferta
+// em tela — sem sentido buscar de novo enquanto o motorista está decidindo.
 export function useIncomingRideOffer() {
   const isOnline = useAppStore((s) => s.isOnline);
   const incomingRide = useDriverStore((s) => s.incomingRideOffer);
@@ -34,10 +33,13 @@ export function useIncomingRideOffer() {
       }
     };
 
+    connectSocket();
+    const pararWs = assinarOfertasEmTempoReal(getSocket(), () => { void poll(); });
     void poll();
-    const interval = setInterval(poll, POLL_INTERVAL_MS);
+    const interval = setInterval(poll, POLL_FALLBACK_MS);
     return () => {
       active = false;
+      pararWs();
       clearInterval(interval);
     };
   }, [isOnline, incomingRide, setIncomingRide]);
