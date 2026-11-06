@@ -12,6 +12,7 @@ import PassengerLiveMap from './PassengerLiveMap';
 import { EventoPosicaoMotorista, aplicarEventoPosicao, posicaoVelha } from './posicaoAoVivo';
 import { rotaDaCorridaPassageiro } from './rotaDaCorrida';
 import { descricaoVeiculo, fotoDoMotorista } from './dadosMotorista';
+import { ETA_INTERVALO_MS, EtaCorrida, textoEta } from './etaCorrida';
 import { situacaoEspera, textoEsperaPassageiro } from '@modules/shared/ride-wait/esperaCorrida';
 import CancelarCorridaModal from '@modules/shared/ride-cancel/CancelarCorridaModal';
 
@@ -99,6 +100,7 @@ export default function RideActiveScreen() {
   const [posicao, setPosicao] = useState<PosicaoMotoristaDto | null>(null);
   const [sheetHeight, setSheetHeight] = useState(360);
   const [agora, setAgora] = useState(() => Date.now());
+  const [eta, setEta] = useState<EtaCorrida | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const navigatedRef = useRef(false);
 
@@ -202,6 +204,16 @@ export default function RideActiveScreen() {
     return () => clearInterval(t);
   }, [statusTick]);
 
+  // F5-02 — ETA real enquanto o motorista vem ou a viagem segue.
+  useEffect(() => {
+    if (!corridaId || statusTick === 'MOTORISTA_CHEGOU') { setEta(null); return undefined; }
+    let vivo = true;
+    const buscar = () => rideRequestService.getEta(corridaId).then((e) => vivo && setEta(e)).catch(() => {});
+    void buscar();
+    const t = setInterval(buscar, ETA_INTERVALO_MS);
+    return () => { vivo = false; clearInterval(t); };
+  }, [corridaId, statusTick]);
+
   // RN-058 — o poll viu a chegada: recarrega a visão para ter o início da
   // espera aberto pelo servidor.
   useEffect(() => {
@@ -268,6 +280,7 @@ export default function RideActiveScreen() {
   const destino = ponto(view?.destinoLat, view?.destinoLng);
   const paradas = (view?.paradas ?? []).map((p) => ponto(p.lat, p.lng)).filter((p): p is { lat: number; lng: number } => !!p);
   const semSinal = !!posicao && posicaoVelha(posicao, agora);
+  const linhaEta = motoristaNoLocal ? null : textoEta(eta);
   const textoEspera = motoristaNoLocal && view?.waitingStartedAt
     ? textoEsperaPassageiro(situacaoEspera(view.waitingStartedAt, agora, view.espera), view.espera)
     : null;
@@ -288,6 +301,7 @@ export default function RideActiveScreen() {
         </View>
         {semSinal && <Text style={s.semSinal}>Sem sinal do motorista no momento — a posição pode estar desatualizada.</Text>}
         {textoEspera && <Text style={s.semSinal}>{textoEspera}</Text>}
+        {linhaEta && !semSinal && <Text style={s.semSinal}>{linhaEta}</Text>}
       </SafeAreaView>
 
       <View style={s.sheet} onLayout={(e) => setSheetHeight(e.nativeEvent.layout.height)}>

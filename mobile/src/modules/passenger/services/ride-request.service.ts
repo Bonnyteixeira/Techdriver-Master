@@ -1,4 +1,5 @@
 import type { EsperaEmbarque } from '@modules/shared/ride-wait/esperaCorrida';
+import type { EtaCorrida } from '../rides/etaCorrida';
 import { api } from '@core/api/axios';
 import { Endpoints } from '@core/api/endpoints';
 import {
@@ -189,6 +190,12 @@ export const rideRequestService = {
   // P0-18 — posição inicial do motorista no mapa (null = sem ping recente).
   async getPosicaoMotorista(id: string): Promise<PosicaoMotoristaDto | null> {
     const { data } = await api.get(Endpoints.CORRIDA_MOTORISTA_POSICAO(id));
+    return data.data ?? null;
+  },
+
+  // F5-02 — null sem posição recente do motorista ou com ele no local.
+  async getEta(id: string): Promise<EtaCorrida | null> {
+    const { data } = await api.get(Endpoints.CORRIDA_ETA(id));
     return data.data ?? null;
   },
 };
