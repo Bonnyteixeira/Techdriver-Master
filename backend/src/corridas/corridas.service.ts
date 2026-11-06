@@ -2895,29 +2895,9 @@ export class CorridasService {
         });
     }
 
-    // Captura da reserva da Carteira (Confirmação e Pagamento reservou
-    // carteiraReservaValor na criação, via bloquearSaldoInterno — nunca
-    // capturou de vez antes da corrida). Libera a reserva inteira de volta
-    // pro saldo disponível e só então debita o valor FINAL real (pode
-    // diferir do estimado reservado) — se o final for maior que a reserva,
-    // debitSettlement só terá sucesso se o saldo total (já com a reserva
-    // liberada) cobrir a diferença. Best-effort/não-bloqueante, mesma
-    // filosofia de liquidarRepasses acima: a corrida já foi marcada
-    // FINALIZADA antes disso, uma falha de saldo insuficiente não desfaz a
-    // corrida, fica visível no log pra cobrança manual/reconciliação.
-    if (corrida.pagamentoMetodo === PagamentoMetodo.CARTEIRA_DIGITAL) {
-      void (async () => {
-        if (corrida.carteiraReservaValor) {
-          await this.walletsService.liberarSaldoInterno(corrida.passageiroId, Number(corrida.carteiraReservaValor), `Captura da corrida ${corrida.id}`, corrida.tenantId);
-        }
-        await this.walletsService.debitSettlement({
-          ownerId: corrida.passageiroId, tenantId: corrida.tenantId, amount: valorFinal,
-          referenceId: corrida.id, description: `Pagamento da corrida ${corrida.id} via Carteira`,
-        });
-      })().catch((err) =>
-        this.logger.warn(`Captura de carteira falhou pra corrida ${id}: ${(err as Error).message}`),
-      );
-    }
+    // F6-04 — a captura da Carteira (reserva da confirmação → valor final)
+    // saiu daqui: roda dentro de liquidarRepasses, ou seja, no caminho rápido
+    // E no worker do outbox (retry com recuo + DLQ), atômica e idempotente.
 
     // Reconciliação do registro de pagamento (Sprint de Hardening do Dashboard
     // — Etapa 3). Garante 1 linha em `payments` com o valor FINAL e status
@@ -3015,6 +2995,17 @@ export class CorridasService {
     // com valorFinal em mãos − devido = valorMotorista. A franquia continua
     // recebendo a retenção exatamente como em Pix/cartão (blocos abaixo) — só
     // muda de onde o dinheiro sai.
+    // F6-04 — corrida paga com a Carteira: primeiro cobra o passageiro (libera
+    // a reserva e debita o valor final, atômico e idempotente). Falha aqui
+    // aborta a liquidação, que o outbox repete — nunca repassa ao motorista
+    // uma corrida cuja carteira não foi cobrada.
+    if (corrida.pagamentoMetodo === PagamentoMetodo.CARTEIRA_DIGITAL && Number(corrida.valorTotal) > 0) {
+      await this.walletsService.capturarReservaCorrida({
+        passageiroId: corrida.passageiroId, tenantId: corrida.tenantId, corridaId: corrida.id,
+        reserva: Number(corrida.carteiraReservaValor) || 0, valorFinal: Number(corrida.valorTotal),
+      });
+    }
+
     const pagoEmDinheiro = corrida.pagamentoMetodo === PagamentoMetodo.DINHEIRO;
     if (pagoEmDinheiro) {
       const devidoPeloMotorista = +(Math.max(0, comissaoPlataforma) + Math.max(0, valorFranquiaServicos)).toFixed(2);

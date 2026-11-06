@@ -211,6 +211,7 @@ const mockWalletsService = {
   creditSettlement: jest.fn().mockResolvedValue(null), registrarRoyalty: jest.fn().mockResolvedValue(null),
   debitarComissaoCorridaDinheiro: jest.fn().mockResolvedValue(null),
   liberarSaldoInterno: jest.fn().mockResolvedValue(undefined),
+  capturarReservaCorrida: jest.fn().mockResolvedValue(null),
   // Missão Enterprise Gold (achado C2 — aplicarMulta)
   debitarSaldoInterno: jest.fn().mockResolvedValue(0),
 };
@@ -2675,6 +2676,46 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
 
       expect(mockSettlementOutboxRepo.update).toHaveBeenCalledWith('outbox-1', expect.objectContaining({ status: 'FALHA_PERMANENTE', tentativas: 5 }));
       expect(mockAuditLogsService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'SETTLEMENT_OUTBOX_DLQ' }));
+    });
+
+    // F6-04 — captura da Carteira dentro da liquidação: o outbox repete.
+    it('F6-04 — corrida paga com a Carteira: a liquidação captura a reserva pelo valor final antes de repassar', async () => {
+      mockSettlementOutboxRepo.manager.query.mockResolvedValueOnce([[
+        { id: 'outbox-1', tenant_id: 'tenant-A', corrida_id: 'corrida-1', tentativas: 0,
+          payload: { comissaoPlataforma: 5, valorMotorista: 20, valorFranquiaServicos: 0, splitsServicosPersonalizados: [] } },
+      ], 1]);
+      mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.FINALIZADA, {
+        motoristaId: 'motorista-1', pagamentoMetodo: PagamentoMetodo.CARTEIRA_DIGITAL, valorTotal: 25, carteiraReservaValor: 30,
+      }));
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1' });
+      const ordem: string[] = [];
+      mockWalletsService.capturarReservaCorrida.mockImplementationOnce(async () => { ordem.push('captura'); return null; });
+      mockWalletsService.creditSettlement.mockImplementation(async (p: any) => { ordem.push(`credito:${p.ownerId}`); return null; });
+
+      await service.processarLiquidacoesPendentes(10);
+
+      expect(mockWalletsService.capturarReservaCorrida).toHaveBeenCalledWith({
+        passageiroId: 'pass-1', tenantId: 'tenant-A', corridaId: 'corrida-1', reserva: 30, valorFinal: 25,
+      });
+      expect(ordem[0]).toBe('captura');
+      mockWalletsService.creditSettlement.mockResolvedValue(null);
+    });
+
+    it('F6-04 — falha na captura da Carteira não repassa e reagenda o evento (retry com recuo)', async () => {
+      mockSettlementOutboxRepo.manager.query.mockResolvedValueOnce([[
+        { id: 'outbox-1', tenant_id: 'tenant-A', corrida_id: 'corrida-1', tentativas: 0,
+          payload: { comissaoPlataforma: 5, valorMotorista: 20, valorFranquiaServicos: 0, splitsServicosPersonalizados: [] } },
+      ], 1]);
+      mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.FINALIZADA, {
+        motoristaId: 'motorista-1', pagamentoMetodo: PagamentoMetodo.CARTEIRA_DIGITAL, valorTotal: 25, carteiraReservaValor: 30,
+      }));
+      mockWalletsService.capturarReservaCorrida.mockRejectedValueOnce(new Error('deadlock'));
+
+      const r = await service.processarLiquidacoesPendentes(10);
+
+      expect(r).toEqual({ processados: 0, falharam: 1 });
+      expect(mockWalletsService.creditSettlement).not.toHaveBeenCalled();
+      expect(mockSettlementOutboxRepo.update).toHaveBeenCalledWith('outbox-1', expect.objectContaining({ status: 'PENDENTE', tentativas: 1 }));
     });
 
     it('sem nada pendente, não faz nada', async () => {

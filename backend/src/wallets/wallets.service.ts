@@ -806,6 +806,60 @@ export class WalletsService {
     });
   }
 
+  // F6-04 (Etapa 6) — captura da corrida paga com a Carteira, ATÔMICA e
+  // IDEMPOTENTE: numa transação com lock na carteira, libera a reserva da
+  // confirmação e debita o valor FINAL (DEBITO com referenceId = corrida).
+  // Antes eram duas chamadas soltas (liberarSaldoInterno + debitSettlement)
+  // fire-and-forget e sem retry: um erro entre as duas liberava a reserva sem
+  // cobrar, e saldo insuficiente para um final maior que a reserva perdia a
+  // cobrança. Agora roda dentro da liquidação (outbox com retry/DLQ) — repetir
+  // nunca libera nem debita duas vezes. Final maior que o saldo deixa a
+  // carteira do passageiro NEGATIVA (dívida real, registrada em auditoria);
+  // saldo negativo impede nova reserva de corrida pela carteira.
+  async capturarReservaCorrida(params: {
+    passageiroId: string; tenantId: string; corridaId: string; reserva: number; valorFinal: number;
+  }): Promise<WalletTransaction | null> {
+    const valorFinal = +Number(params.valorFinal).toFixed(2);
+    const reserva = Math.max(0, +Number(params.reserva || 0).toFixed(2));
+    return this.walletRepo.manager.transaction(async (manager) => {
+      const walletRepo = manager.getRepository(Wallet);
+      const txRepo = manager.getRepository(WalletTransaction);
+      const wallet = await walletRepo.findOne({ where: { ownerId: params.passageiroId }, lock: { mode: 'pessimistic_write' } });
+      if (!wallet) throw new NotFoundException('Carteira do passageiro não encontrada');
+      if (wallet.tenantId !== params.tenantId) throw new ForbiddenException('Carteira não pertence a esta operação');
+
+      const ja = await txRepo.findOne({ where: { walletId: wallet.id, referenceId: params.corridaId, type: TransactionType.DEBITO } });
+      if (ja) return ja;
+
+      const liberar = Math.min(reserva, Number(wallet.balanceBlocked));
+      const saldoLiberado = +(Number(wallet.balance) + liberar).toFixed(2);
+      const balanceAfter = +(saldoLiberado - valorFinal).toFixed(2);
+      return this.withSettlementSavepoint(
+        manager,
+        async () => {
+          await walletRepo.update(wallet.id, {
+            balance: balanceAfter, balanceBlocked: +(Number(wallet.balanceBlocked) - liberar).toFixed(2),
+          });
+          const tx = valorFinal > 0
+            ? await txRepo.save(txRepo.create({
+              walletId: wallet.id, tenantId: params.tenantId, type: TransactionType.DEBITO, amount: valorFinal, balanceAfter,
+              status: TransactionStatus.CONCLUIDO, referenceId: params.corridaId,
+              description: `Pagamento da corrida ${params.corridaId} via Carteira`,
+            }))
+            : null;
+          if (balanceAfter < 0) {
+            void this.auditLogsService.log({
+              tenantId: params.tenantId, userId: params.passageiroId, action: 'WALLET_SALDO_NEGATIVO_CORRIDA', resource: 'wallets',
+              resourceId: wallet.id, metadata: { corridaId: params.corridaId, reserva: liberar, valorFinal, divida: -balanceAfter },
+            });
+          }
+          return tx as WalletTransaction;
+        },
+        () => txRepo.findOne({ where: { walletId: wallet.id, referenceId: params.corridaId, type: TransactionType.DEBITO } }),
+      );
+    });
+  }
+
   // Missão Enterprise Gold (Serviços Personalizados, achado C2 — Regras
   // Operacionais, `aplicarMulta`) — débito real de multa de cancelamento.
   // Best-effort por natureza (chamado fire-and-forget de
