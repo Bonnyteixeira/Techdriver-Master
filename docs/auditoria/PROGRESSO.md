@@ -133,7 +133,7 @@ Leitura pela Etapa 6: `WHERE ride_id = :corridaId AND tenant_id = :tenantId ORDE
 | P1-14 | A | Push de aprovação, documentos e saque; job de vencimento; reenvio reabre a análise | 8 | P1 | 7 | ✅ | RN-071, PUSH-05, PUSH-06, PUSH-07 | 2aeb1c0, d3c0dc4, 8474266, aec2440 | filhos RN-071, PUSH-05, PUSH-06, PUSH-07 ✅ |
 | P1-15 | A | Pin de embarque arrastável; agendamento pelo passageiro; ETA real por categoria | 1/2 | P1 | 3 | ✅ | TELA-12, RN-078, F2-07 | ↪ filhos | ↪ TELA-12, RN-078, F2-07 |
 | P1-16 | A | Dinâmica geográfica na estimativa; filtro `serviceType`; erros de estimativa visíveis | 2 | P1 | 3 | ✅ | F2-05, F2-06, F2-08 | ↪ filhos | ↪ F2-05, F2-06, F2-08 |
-| P1-17 | A | Modo offline (NetInfo, fila para chegar/iniciar/finalizar; 409 de finalizar tratado como sucesso) | T | P1 | 5 | ⬜ | T-03, F6-01 | | |
+| P1-17 | A | Modo offline (NetInfo, fila para chegar/iniciar/finalizar; 409 de finalizar tratado como sucesso) | T | P1 | 5 | 🔄 T-03 ✅ (inclui 409 do retry = sucesso); falta F6-01 (resumo ao reabrir — Etapa 6) | T-03, F6-01 | d78e1a78 | filho T-03 ✅; F6-01 é da Etapa 6 |
 
 ## P2 — evolução (9 linhas do plano)
 
@@ -498,7 +498,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 |---|---|---|---|---|---|---|---|---|
 | T-01 | C | Escopo DRIVER/PASSENGER pelo JWT (🟡): categorias de suporte e plano de cobrança sem checagem de tenant (`support.service.ts:393,476,523`) | P1 | 1 | ✅ | P2-09, F7-08 | 609ed42 | backend/src/support/support.service.spec.ts › T-01 (3); backend/src/billing-plans/billing-plans.service.spec.ts › T-01; backend/test/e2e/etapa1-acesso.e2e-spec.ts › T-01 |
 | T-02 | C | Erros, estado vazio e carregamento (🟡): separar erro de vazio (`driver/wallet/WalletScreen.tsx:132-133`, `RideLifecycleContainer.tsx:122-174`) | P1 | 5 | ✅ | COMP-F8-02 | 2421690b | `m/shared/utils/falhaDeCarga.test.ts` › T-02 (2) |
-| T-03 | C | Offline (❌): NetInfo, fila idempotente para chegar/iniciar/finalizar | P1 | 5 | ⬜ | P1-17 | | |
+| T-03 | C | Offline (❌): NetInfo, fila idempotente para chegar/iniciar/finalizar | P1 | 5 | ✅ | P1-17 | d78e1a78 | `m/modules/driver/offline/filaAcoesCorrida.test.ts` › T-03 (4: classificação, sem duplicar, ordem/409/para no sem rede, recusa sai da fila) |
 | T-04 | D | Idempotência da criação de corrida (🟡): `Idempotency-Key` | P1 | 2 | ✅ (↪ RN-051) | ↪ RN-051 | 489ac82 | ↪ |
 | T-05 | C | Valores nunca do cliente (🟡): distância, duração, pedágio e espera ainda vêm do cliente | P0 | 6 | ⬜ | P0-10, F6-02, RN-058 | | |
 | T-09 | D | Idempotência no gateway (❌): failover sem chave → cobrança dupla | P1 | 2 | ✅ (↪ RN-051) | ↪ RN-051 | 489ac82 | ↪ |
@@ -524,7 +524,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | COMP-F3-03 | C | Carteira inexistente gera erro engolido na reserva | P1 | 2 | ✅ | — | dc9aca4 | backend/src/corridas/corridas.service.spec.ts › COMP-F3-03 — carteira inexistente não é engolida: recusa clara e a corrida é cancelada |
 | COMP-F4-01 | C | Filtro de elegibilidade ignora `online_status` | P0 | 4 | ✅ | P0-16 | 115ebf0 | backend/src/dispatch/dispatch.service.spec.ts › COMP-F4-01 — estado online do servidor (motoristas.online_status) (4) |
 | COMP-F4-02 | D | Sem motorista: estorno que falha fica ESTORNADO | P0 | 2 | ✅ (↪ P0-05) | ↪ P0-05 | 489ac82 | ↪ |
-| COMP-F4-03 | C | Descoberta da oferta por polling a cada 5 s (sem WS) | P1 | 5 | ⬜ | P0-17 | | |
+| COMP-F4-03 | C | Descoberta da oferta por polling a cada 5 s (sem WS) | P1 | 5 | ✅ | P0-17 | b74dec50 | `b/corridas/corridas.service.spec.ts` › COMP-F4-03 — avisa cada convocado por WS; `m/modules/driver/home/ofertaTempoReal.test.ts` › COMP-F4-03 |
 | COMP-F5-01 | C | Botão SOS flutuante (PRD §16) | P2 | 5 | ⬜ | EST-08 | | |
 | COMP-F8-01 | C | Central de ajuda: chat com o suporte | P2 | 7 | ✅ | — | d49b6c3 | backend/src/support/support.service.spec.ts › COMP-F8-01 — chat com o suporte (5); mobile/src/modules/shared/faq/supportChat.service.test.ts (3) |
 | COMP-F8-02 | D | Extrato: erro aparece como vazio | P1 | 5 | ⬜ | ↪ T-02 | | |
