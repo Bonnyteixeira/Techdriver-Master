@@ -197,6 +197,7 @@ const mockDynamicFaresService: any = {
 const mockNotificationsService = {
   notifyRideAccepted: jest.fn(),
   notifyDriverArrived: jest.fn(),
+  notifyDriverEnRoute: jest.fn().mockResolvedValue(undefined),
   notifyRideStarted: jest.fn(),
   notifyRideFinished: jest.fn(),
   notifyRideCancelled: jest.fn(),
@@ -3336,6 +3337,20 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       await new Promise((resolve) => setImmediate(resolve)); // notificarPassageiroChegada roda em background (void)
 
       expect(mockNotificationsService.notifyDriverArrived).toHaveBeenCalledWith('token-pass-1', 'user-pass-1', 'tenant-A', 'corrida-1');
+    });
+
+    it('PUSH-01 — motorista a caminho avisa o passageiro (conta do passageiro, primeiro nome do motorista)', async () => {
+      const corrida = makeCorrida(CorridaStatus.MOTORISTA_ACEITO, { motoristaId: 'motorista-1' });
+      mockCorridasRepo.findOne
+        .mockResolvedValueOnce(corrida)
+        .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.MOTORISTA_A_CAMINHO });
+      mockPassageirosRepo.findOne.mockResolvedValue({ id: 'pass-1', userId: 'user-pass-1', fcmToken: 'token-pass-1' });
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', name: 'Carlos Souza' });
+
+      await service.atualizarStatus('corrida-1', CorridaStatus.MOTORISTA_A_CAMINHO, tenantAdmin);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(mockNotificationsService.notifyDriverEnRoute).toHaveBeenCalledWith('token-pass-1', 'user-pass-1', 'tenant-A', 'corrida-1', 'Carlos');
     });
 
     it('Estado 03 — MOTORISTA_ACEITO → MOTORISTA_A_CAMINHO emite DRIVER_EN_ROUTE', async () => {

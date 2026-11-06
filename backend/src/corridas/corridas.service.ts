@@ -2136,6 +2136,20 @@ export class CorridasService {
     );
   }
 
+  // PUSH-01 — antes só o aceite e a chegada avisavam o passageiro; a saída
+  // do motorista para o embarque não gerava push (conta do passageiro,
+  // userId — mesmo padrão do P0-21).
+  private async notificarPassageiroACaminho(corrida: Corrida): Promise<void> {
+    const [passageiro, motorista] = await Promise.all([
+      this.passageirosRepository.findOne({ where: { id: corrida.passageiroId } }),
+      corrida.motoristaId ? this.motoristasRepository.findOne({ where: { id: corrida.motoristaId } }) : Promise.resolve(null),
+    ]);
+    if (!passageiro?.userId) return;
+    await this.notificationsService.notifyDriverEnRoute(
+      passageiro.fcmToken ?? undefined, passageiro.userId, corrida.tenantId, corrida.id, motorista?.name?.split(' ')[0] ?? 'Seu motorista',
+    );
+  }
+
   private async notificarPassageiroChegada(corrida: Corrida): Promise<void> {
     const passageiro = await this.passageirosRepository.findOne({ where: { id: corrida.passageiroId } });
     if (!passageiro?.userId) return;
@@ -3608,6 +3622,9 @@ export class CorridasService {
 
     if (status === CorridaStatus.MOTORISTA_A_CAMINHO) {
       void this.rideEventsService.registrar({ rideId: id, tenantId: corrida.tenantId, event: 'DRIVER_EN_ROUTE' });
+      void this.notificarPassageiroACaminho(corrida).catch((err) =>
+        this.logger.warn(`Notificação de motorista a caminho falhou (corrida ${id}): ${(err as Error).message}`),
+      );
     } else if (status === CorridaStatus.MOTORISTA_CHEGOU) {
       void this.rideEventsService.registrar({
         rideId: id, tenantId: corrida.tenantId, event: 'DRIVER_ARRIVED',

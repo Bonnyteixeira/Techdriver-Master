@@ -101,6 +101,11 @@ export class NotificationsService {
     await this.sendPush(passengerId, tenantId, 'Motorista Encontrado!', `${driverName} aceitou sua corrida`, passengerFcmToken, { rideId, type: 'RIDE_ACCEPTED' }, this.MEDIA_PRIORIDADE);
   }
 
+  // PUSH-01 — motorista saiu para o embarque (MOTORISTA_A_CAMINHO).
+  async notifyDriverEnRoute(passengerFcmToken: string | undefined, passengerUserId: string, tenantId: string, rideId: string, driverName: string): Promise<void> {
+    await this.sendPush(passengerUserId, tenantId, 'Motorista a Caminho', `${driverName} está a caminho do local de embarque`, passengerFcmToken, { rideId, type: 'DRIVER_EN_ROUTE' }, this.MEDIA_PRIORIDADE);
+  }
+
   async notifyDriverArrived(passengerFcmToken: string, passengerId: string, tenantId: string, rideId: string): Promise<void> {
     await this.sendPush(passengerId, tenantId, 'Motorista Chegou!', 'Seu motorista está aguardando', passengerFcmToken, { rideId, type: 'DRIVER_ARRIVED' }, this.MEDIA_PRIORIDADE);
   }
