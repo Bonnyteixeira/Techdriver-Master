@@ -1,5 +1,6 @@
 import { Role } from '../roles/roles.enum';
 import { CancelamentoMotivo, CorridaStatus } from './entities/corrida.entity';
+import { haversineKm } from '../common/utils/haversine.util';
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Etapa 5 — regras puras do cancelamento, do no-show e da espera (RN-055..058).
@@ -115,4 +116,27 @@ export function calcularTaxaEspera(p: {
   const max = Math.max(0, Number(p.maxMinutos) || 0);
   if (max > 0) minutos = Math.min(minutos, max);
   return { minutosCobrados: minutos, valor: arred(minutos * porMin) };
+}
+
+// RN-059 — "Cheguei" só perto do embarque. Vale a zona de chegada já marcada
+// pelo rastreamento do servidor (arrival_zone_entered_at, 100 m, pelos pings
+// do GPS) ou a posição enviada no próprio "Cheguei" a até RAIO_CHEGADA_KM da
+// origem (margem para o erro do GPS). O "Iniciar" exige MOTORISTA_CHEGOU, então
+// herda a mesma prova de proximidade. Sem coordenadas de origem não há como
+// medir — não bloqueia.
+export const RAIO_CHEGADA_KM = 0.2;
+
+export function chegadaNoEmbarque(p: {
+  origemLat: unknown; origemLng: unknown;
+  lat?: number | null; lng?: number | null;
+  arrivalZoneEnteredAt?: Date | null;
+}): { permitido: boolean; distanciaKm: number | null } {
+  if (p.arrivalZoneEnteredAt) return { permitido: true, distanciaKm: null };
+  const oLat = Number(p.origemLat); const oLng = Number(p.origemLng);
+  if (!Number.isFinite(oLat) || !Number.isFinite(oLng) || (p.origemLat == null || p.origemLng == null)) return { permitido: true, distanciaKm: null };
+  if (p.lat == null || p.lng == null || !Number.isFinite(Number(p.lat)) || !Number.isFinite(Number(p.lng))) {
+    return { permitido: false, distanciaKm: null };
+  }
+  const d = haversineKm(oLat, oLng, Number(p.lat), Number(p.lng));
+  return { permitido: d <= RAIO_CHEGADA_KM, distanciaKm: Math.round(d * 1000) / 1000 };
 }

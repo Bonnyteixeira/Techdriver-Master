@@ -5,17 +5,17 @@ import { RideAcceptedDto } from '../types/rideAccepted.types';
 
 // Estado 03 — Deslocamento até embarque. Mapa fica por conta do container
 // (RideLifecycleContainer); este é só o card inferior com a ação principal.
-// O botão "CHEGUEI" fica sempre habilitado (o motorista decide quando
-// chegou) — a detecção de zona de 100m/50m (TrackingService no backend) só
-// prepara o dado (arrivalZoneEnteredAt/readyForArrivalAt), nunca substitui a
-// confirmação humana.
+// O "CHEGUEI" continua sendo uma confirmação humana, mas o servidor só a
+// aceita perto do embarque (RN-059: zona de chegada do rastreamento ou
+// posição a até 200 m); a recusa chega em `erro` com a distância.
 export default function EnRouteCard({
-  ride, confirmando, pertoDoEmbarque, onChegar,
+  ride, confirmando, pertoDoEmbarque, onChegar, erro,
 }: {
   ride: RideAcceptedDto;
   confirmando: boolean;
   pertoDoEmbarque: boolean;
   onChegar: () => void;
+  erro?: string | null;
 }) {
   const colors = rideFlowColors;
   const s = createStyles(colors);
@@ -30,6 +30,7 @@ export default function EnRouteCard({
         {pertoDoEmbarque ? 'Você está perto do local de embarque' : `${ride.passageiro.name.split(' ')[0]} está aguardando`}
       </Text>
 
+      {!!erro && <Text style={s.erro}>{erro}</Text>}
       <TouchableOpacity
         style={[s.primaryBtn, pertoDoEmbarque && s.primaryBtnHighlight]}
         onPress={onChegar}
@@ -62,5 +63,6 @@ function createStyles(c: ThemeColors) {
     primaryBtnHighlight: { backgroundColor: c.primary, borderColor: c.primary },
     primaryBtnText: { fontSize: typography.fontSize.sm, fontWeight: typography.fontWeight.extraBold, color: c.text, letterSpacing: 0.5 },
     primaryBtnTextHighlight: { color: c.textInverse },
+    erro: { fontSize: 11.5, color: c.error, marginBottom: spacing.xs, textAlign: 'center' },
   });
 }

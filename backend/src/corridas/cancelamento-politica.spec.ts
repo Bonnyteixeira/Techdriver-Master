@@ -9,7 +9,7 @@ import { EventsGateway } from '../events/events.gateway';
 import { RideEventsService } from '../ride-events/ride-events.service';
 import { DispatchService } from '../dispatch/dispatch.service';
 import { Role } from '../roles/roles.enum';
-import { calcularTaxaCancelamento, calcularTaxaEspera, deveRedespachar, motivosPermitidos } from './cancelamento-politica';
+import { calcularTaxaCancelamento, calcularTaxaEspera, chegadaNoEmbarque, deveRedespachar, motivosPermitidos } from './cancelamento-politica';
 import { ServiceCategory } from '../service-categories/entities/service-category.entity';
 import { WalletsService } from '../wallets/wallets.service';
 import { SettingsService } from '../settings/settings.service';
@@ -195,5 +195,32 @@ describe('RN-058 — taxa de espera no servidor', () => {
     await servico.iniciar('c1', motorista);
     const [, patch] = repo.update.mock.calls.find(([w]: any[]) => w.status === CorridaStatus.MOTORISTA_CHEGOU)!;
     expect(patch).toMatchObject({ status: CorridaStatus.EM_ANDAMENTO, taxaEspera: 4.8 });
+  });
+});
+
+describe('RN-059 — "Cheguei" por proximidade', () => {
+  const origem = { origemLat: -21.1, origemLng: -48.9 };
+
+  it('regra pura: zona marcada pelo rastreamento ou posição a até 200 m', () => {
+    expect(chegadaNoEmbarque({ ...origem, arrivalZoneEnteredAt: new Date() }).permitido).toBe(true);
+    expect(chegadaNoEmbarque({ ...origem, lat: -21.1005, lng: -48.9 }).permitido).toBe(true); // ~55 m
+    expect(chegadaNoEmbarque({ ...origem, lat: -21.11, lng: -48.9 })).toMatchObject({ permitido: false, distanciaKm: expect.any(Number) }); // ~1,1 km
+    expect(chegadaNoEmbarque({ ...origem }).permitido).toBe(false); // sem posição e sem zona
+    expect(chegadaNoEmbarque({ origemLat: null, origemLng: null }).permitido).toBe(true);
+  });
+
+  it('motorista longe do embarque não marca chegada (antes: aceito de qualquer lugar)', async () => {
+    const { servico, repo } = await montar();
+    repo.findOne.mockResolvedValue(corrida({ status: CorridaStatus.MOTORISTA_A_CAMINHO, arrivalZoneEnteredAt: null }));
+    await expect(servico.atualizarStatus('c1', CorridaStatus.MOTORISTA_CHEGOU, motorista, -21.11, -48.9))
+      .rejects.toThrow(/do local de embarque/);
+    expect(repo.update).not.toHaveBeenCalled();
+  });
+
+  it('perto do embarque marca chegada e abre a espera', async () => {
+    const { servico, repo } = await montar();
+    repo.findOne.mockResolvedValue(corrida({ status: CorridaStatus.MOTORISTA_A_CAMINHO, arrivalZoneEnteredAt: null }));
+    await servico.atualizarStatus('c1', CorridaStatus.MOTORISTA_CHEGOU, motorista, -21.1005, -48.9);
+    expect(repo.update.mock.calls[0][1]).toMatchObject({ status: CorridaStatus.MOTORISTA_CHEGOU, waitingStartedAt: expect.any(Date) });
   });
 });

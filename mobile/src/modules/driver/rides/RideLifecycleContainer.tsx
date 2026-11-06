@@ -63,6 +63,7 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
   const [driverPos, setDriverPos] = useState<DriverCoords | null>(null);
   const [finalizedCorrida, setFinalizedCorrida] = useState<CorridaRaw | null>(null);
   const [confirmandoChegada, setConfirmandoChegada] = useState(false);
+  const [chegarError, setChegarError] = useState<string | null>(null);
   const [confirmandoParada, setConfirmandoParada] = useState(false);
   const [iniciando, setIniciando] = useState(false);
   // Missão Enterprise Gold Final (achado M) — antes, um 400 em iniciar()
@@ -114,6 +115,7 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
 
   const handleChegar = async () => {
     setConfirmandoChegada(true);
+    setChegarError(null);
     try {
       const coords = await driverLocationService.getCurrentPositionSafe();
       await rideLifecycleService.chegar(ride.corridaId, coords?.latitude, coords?.longitude);
@@ -122,8 +124,11 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
         arrivedAt: new Date().toISOString(), waitingStartedAt: new Date().toISOString(),
       }));
       setJustArrived(true);
-    } catch {
-      // Falha isolada de rede — o motorista pode tentar de novo, sem travar a tela.
+    } catch (err) {
+      // RN-059 — recusa do servidor (longe do embarque / sem GPS) visível; o
+      // motorista pode tentar de novo, sem travar a tela.
+      const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setChegarError(typeof message === 'string' ? message : 'Não foi possível confirmar a chegada agora. Tente novamente.');
     } finally {
       setConfirmandoChegada(false);
     }
@@ -300,7 +305,7 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
           </TouchableOpacity>
         )}
         {phase === 'en_route' && (
-          <EnRouteCard ride={ride} confirmando={confirmandoChegada} pertoDoEmbarque={nearPickup} onChegar={handleChegar} />
+          <EnRouteCard ride={ride} confirmando={confirmandoChegada} pertoDoEmbarque={nearPickup} onChegar={handleChegar} erro={chegarError} />
         )}
         {phase === 'arrived' && <ArrivedCard ride={ride} />}
         {phase === 'waiting' && (

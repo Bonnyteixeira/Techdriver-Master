@@ -9,7 +9,7 @@ import { janelaBuscaSeg, ondaDevida, particionarConvocados, raioDaOnda, segundos
 import { Corrida, CorridaStatus, CancelamentoMotivo, PagamentoMetodo, PagamentoStatus } from './entities/corrida.entity';
 import {
   STATUS_REDESPACHO, TaxaCancelamento, calcularTaxaCancelamento, calcularTaxaEspera, deveRedespachar, motivosPermitidos,
-  noShowLiberadoEm, toleranciaEsperaMin,
+  noShowLiberadoEm, toleranciaEsperaMin, chegadaNoEmbarque,
 } from './cancelamento-politica';
 import { CorridaMensagem, CorridaMensagemTexto, CORRIDA_MENSAGEM_LABEL } from './entities/corrida-mensagem.entity';
 import { CreateCorridaDto } from './dto/create-corrida.dto';
@@ -3574,6 +3574,20 @@ export class CorridasService {
     // Estado 04 — Cheguei ao Local: além do status, persiste o momento/posição
     // reais da chegada e já abre a janela de espera (Estado 05 não tem status
     // próprio — é o mesmo MOTORISTA_CHEGOU com waitingStartedAt preenchido).
+    // RN-059 — antes o "Cheguei" valia de qualquer lugar (o app só
+    // destacava o botão perto do embarque). O motorista precisa estar na zona
+    // de chegada; a operação (admin) pode registrar sem a prova.
+    if (status === CorridaStatus.MOTORISTA_CHEGOU && requester.role === Role.DRIVER) {
+      const chegada = chegadaNoEmbarque({
+        origemLat: corrida.origemLat, origemLng: corrida.origemLng, lat, lng,
+        arrivalZoneEnteredAt: corrida.arrivalZoneEnteredAt ?? null,
+      });
+      if (!chegada.permitido) {
+        throw new BadRequestException(chegada.distanciaKm != null
+          ? `Você ainda está a ${Math.round(chegada.distanciaKm * 1000)} m do local de embarque — chegue mais perto para confirmar a chegada`
+          : 'Não foi possível confirmar sua localização. Ative o GPS e tente de novo perto do local de embarque.');
+      }
+    }
     const extra: Partial<Corrida> = {};
     if (status === CorridaStatus.MOTORISTA_CHEGOU) {
       extra.arrivedAt = new Date();
