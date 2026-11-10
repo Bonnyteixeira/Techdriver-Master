@@ -13,7 +13,6 @@ export interface RidePassengerViewMotoristaDto {
   fotoUrl: string | null;
   rating: number;
   totalRides: number;
-  phone: string | null;
 }
 
 export interface RidePassengerViewVeiculoDto {
@@ -56,6 +55,8 @@ export interface RidePassengerViewFinancialsDto {
 export interface RidePassengerViewDto {
   // RN-058 — contador e taxa de espera visíveis ao passageiro.
   espera: EsperaEmbarqueDto;
+  // RN-061 — telefone real fora do DTO; ligação só por número mascarado.
+  ligacaoMascaradaDisponivel: boolean;
   corridaId: string;
   tenantId: string;
   status: string;

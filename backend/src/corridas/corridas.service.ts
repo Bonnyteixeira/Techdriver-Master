@@ -1,4 +1,5 @@
-import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException, ConflictException, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException, ConflictException, Optional } from '@nestjs/common';
+import { VOICE_PROXY_PROVIDER, VoiceProxyProvider } from './voz/voice-proxy.provider';
 import { TenantReadinessService } from '../tenants/tenant-readiness.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { InjectQueue } from '@nestjs/bullmq';
@@ -320,6 +321,8 @@ export class CorridasService {
     @Optional() private readonly metodosCorrida?: MetodosCorridaService,
     // P1-08 — idem: recibo por e-mail ao passageiro no fechamento.
     @Optional() private readonly reciboCorridaService?: ReciboCorridaService,
+    // RN-061 — proxy de voz (Noop até B-04); opcional pelos testes antigos.
+    @Optional() @Inject(VOICE_PROXY_PROVIDER) private readonly voiceProxy?: VoiceProxyProvider,
   ) {}
 
   // Estados 02 e 05 — lê CORRIDAS_CONFIG do tenant de uma vez só (mesma
@@ -4083,8 +4086,10 @@ export class CorridasService {
         fotoUrl: passageiro.profilePhotoUrl ?? null,
         rating: Number(passageiro.rating),
         totalRides: passageiro.totalRides,
-        phone: passageiro.phone ?? null,
       },
+      // RN-061 — o telefone real do passageiro não vai mais ao app do
+      // motorista: contato pelo chat (F5-05) ou ligação mascarada (proxy).
+      ligacaoMascaradaDisponivel: this.voiceProxy?.disponivel(corrida.tenantId) ?? false,
       categoria: categoria
         ? { id: categoria.id, name: categoria.name, iconUrl: categoria.iconUrl ?? null }
         : { id: '', name: 'Não especificada', iconUrl: null },
@@ -4160,8 +4165,9 @@ export class CorridasService {
         fotoUrl: motorista.profilePhotoUrl ?? null,
         rating: Number(motorista.rating),
         totalRides: motorista.totalRides,
-        phone: motorista.phone ?? null,
       },
+      // RN-061 — idem na direção contrária: sem o telefone real do motorista.
+      ligacaoMascaradaDisponivel: this.voiceProxy?.disponivel(corrida.tenantId) ?? false,
       veiculo: veiculo ? {
         id: veiculo.id, marca: veiculo.marca, modelo: veiculo.modelo, cor: veiculo.cor, placa: veiculo.placa,
         fotoUrl: veiculo.fotoUrl ?? null,

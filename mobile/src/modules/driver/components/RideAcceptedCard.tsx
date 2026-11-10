@@ -109,7 +109,7 @@ export default function RideAcceptedCard({ ride, qa }: { ride: RideAcceptedDto; 
         <TouchableOpacity style={s.actionBtn} onPress={() => qa.setSheet('mensagens')} activeOpacity={0.8}>
           <Text style={s.actionBtnText}>💬 Chat</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={[s.actionBtn, !ride.passageiro.phone && s.actionBtnDisabled]} onPress={qa.handleLigar} disabled={!ride.passageiro.phone} activeOpacity={0.8}>
+        <TouchableOpacity style={[s.actionBtn, !qa.podeLigar && s.actionBtnDisabled]} onPress={qa.handleLigar} disabled={!qa.podeLigar} activeOpacity={0.8}>
           <Text style={s.actionBtnText}>📞 Ligar</Text>
         </TouchableOpacity>
         <TouchableOpacity style={s.actionBtn} onPress={() => qa.setSheet('mensagens')} activeOpacity={0.8}>

@@ -1569,7 +1569,10 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
 
       expect(aceita).not.toBeNull();
       expect(aceita!.status).toBe(CorridaStatus.MOTORISTA_ACEITO);
-      expect(aceita!.passageiro).toEqual(expect.objectContaining({ name: 'Carlos Silva', phone: '11999998888' }));
+      expect(aceita!.passageiro).toEqual(expect.objectContaining({ name: 'Carlos Silva' }));
+      // RN-061 — o telefone real do passageiro nunca vai ao app do motorista.
+      expect(aceita!.passageiro).not.toHaveProperty('phone');
+      expect(aceita!.ligacaoMascaradaDisponivel).toBe(false);
       expect(aceita!.origemLat).toBe(-21.1376);
       expect(aceita!.financeiro.tarifaBase).toBe(28);
       expect(aceita!.tempoEsperaGratuitoMinutos).toBe(5); // sem CORRIDAS_CONFIG salvo, cai no padrão

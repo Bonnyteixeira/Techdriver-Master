@@ -10,7 +10,6 @@ export interface RideAcceptedPassengerDto {
   fotoUrl: string | null;
   rating: number;
   totalRides: number;
-  phone: string | null;
 }
 
 export interface RideAcceptedCategoryDto {
@@ -82,6 +81,9 @@ export interface RideAcceptedDto {
   // Estado 02 — tempo (seg) que o Card de Corrida Aceita fica visível antes
   // de recolher sozinho, configurado pela franquia (ver RideAcceptedContainer.tsx).
   tempoCardAceitoSegundos: number;
+  // RN-061 — sem telefone real no DTO; a ligação só sai por número mascarado
+  // (false enquanto não há provedor de voz — B-04; o contato é pelo chat).
+  ligacaoMascaradaDisponivel?: boolean;
   passageiro: RideAcceptedPassengerDto;
   categoria: RideAcceptedCategoryDto;
   servicos: RideAcceptedServiceDto[];

@@ -11,7 +11,6 @@ export interface RideAcceptedPassengerDto {
   fotoUrl: string | null;
   rating: number;
   totalRides: number;
-  phone: string | null;
 }
 
 export interface RideAcceptedCategoryDto {
@@ -89,6 +88,8 @@ export interface RideAcceptedDto {
   // valor diferente (ver getConfiguracoesCorridas em CorridasService).
   tempoEsperaGratuitoMinutos: number;
   espera: EsperaEmbarqueDto;
+  // RN-061 — telefone real fora do DTO; ligação só por número mascarado.
+  ligacaoMascaradaDisponivel: boolean;
   // Estado 02 — tempo (seg) que o Card de Corrida Aceita fica visível antes
   // de recolher sozinho (RideAcceptedContainer.tsx) — mesma configuração por
   // tenant, chave CORRIDAS_CONFIG.tempoCardAceitoSegundos. Antes fixo em

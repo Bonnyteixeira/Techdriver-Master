@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, MoreThanOrEqual, Repository } from 'typeorm';
 import { Location } from '../tracking/entities/location.entity';
@@ -10,6 +10,7 @@ import { Corrida, CorridaStatus } from './entities/corrida.entity';
 import { FonteRota, RotaEstimativaService } from './cotacao/rota-estimativa.service';
 import { CHAT_TEXTO_MAX, CorridaChatMensagem, PapelChat } from './entities/corrida-chat-mensagem.entity';
 import { EventsGateway } from '../events/events.gateway';
+import { SessaoLigacao, VOICE_PROXY_PROVIDER, VoiceProxyProvider } from './voz/voice-proxy.provider';
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Etapa 5 — corrida em andamento, em tempo real.
@@ -64,7 +65,33 @@ export class CorridaAoVivoService {
     @InjectRepository(Passageiro) private readonly passageiroRepo: Repository<Passageiro>,
     @InjectRepository(CorridaChatMensagem) private readonly chatRepo: Repository<CorridaChatMensagem>,
     private readonly eventsGateway: EventsGateway,
+    @Inject(VOICE_PROXY_PROVIDER) private readonly voiceProxy: VoiceProxyProvider,
   ) {}
+
+  // RN-061 — ligação entre as partes sem expor o telefone real: o servidor
+  // busca os dois números e pede ao proxy um número intermediário. Sem
+  // provedor (B-04) responde 503 e o app oferece o chat.
+  async abrirLigacao(corridaId: string, requester: RequestingUser & { sub?: string }): Promise<SessaoLigacao> {
+    if (requester.role !== Role.PASSENGER && requester.role !== Role.DRIVER) {
+      throw new ForbiddenException('Só o passageiro e o motorista da corrida ligam um para o outro');
+    }
+    const corrida = await this.corridasService.assertCorridaVisivelPor(corridaId, requester);
+    if (!STATUS_AO_VIVO.includes(corrida.status) || !corrida.motoristaId) {
+      throw new BadRequestException('A ligação fica disponível do aceite até o fim da viagem');
+    }
+    if (!this.voiceProxy.disponivel(corrida.tenantId)) {
+      throw new ServiceUnavailableException('Ligação mascarada indisponível nesta cidade — use o chat da corrida.');
+    }
+    const [motorista, passageiro] = await Promise.all([
+      this.motoristaRepo.findOne({ where: { id: corrida.motoristaId, tenantId: corrida.tenantId }, select: { id: true, phone: true } }),
+      this.passageiroRepo.findOne({ where: { id: corrida.passageiroId, tenantId: corrida.tenantId }, select: { id: true, phone: true } }),
+    ]);
+    const souMotorista = requester.role === Role.DRIVER;
+    const origem = souMotorista ? motorista?.phone : passageiro?.phone;
+    const destino = souMotorista ? passageiro?.phone : motorista?.phone;
+    if (!origem || !destino) throw new BadRequestException('Telefone não cadastrado para a ligação — use o chat da corrida.');
+    return this.voiceProxy.abrirSessao({ tenantId: corrida.tenantId, corridaId: corrida.id, telefoneOrigem: origem, telefoneDestino: destino });
+  }
 
   // F5-05 — conversa da corrida (passageiro ↔ motorista). Lê quem vê a corrida
   // (as duas partes e o admin do tenant, pela mesma checagem do detalhe).

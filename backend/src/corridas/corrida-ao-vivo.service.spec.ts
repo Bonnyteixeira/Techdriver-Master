@@ -10,6 +10,7 @@ import { Role } from '../roles/roles.enum';
 import { RotaEstimativaService } from './cotacao/rota-estimativa.service';
 import { CorridaChatMensagem } from './entities/corrida-chat-mensagem.entity';
 import { EventsGateway } from '../events/events.gateway';
+import { VOICE_PROXY_PROVIDER } from './voz/voice-proxy.provider';
 
 describe('P0-18 — CorridaAoVivoService.posicaoDoMotorista', () => {
   const passageiro = { role: Role.PASSENGER, sub: 'u-pas', tenantId: 't1' };
@@ -169,5 +170,40 @@ describe('F5-05 — chat da corrida nos dois sentidos', () => {
     chat.find.mockResolvedValue([{ id: 'x', corridaId: 'c1', autorPapel: 'MOTORISTA', texto: 'oi', createdAt: new Date('2026-11-05T10:00:00Z') }]);
     expect(await servico.listarChat('c1', passageiro)).toEqual([{ id: 'x', corridaId: 'c1', autorPapel: 'MOTORISTA', texto: 'oi', createdAt: '2026-11-05T10:00:00.000Z' }]);
     expect(chat.find.mock.calls[0][0].where).toEqual({ corridaId: 'c1', tenantId: 't1' });
+  });
+});
+
+describe('RN-061 — ligação mascarada (telefone real nunca vai ao app)', () => {
+  const passageiro = { role: Role.PASSENGER, sub: 'u-pas', tenantId: 't1' };
+  const motorista = { role: Role.DRIVER, sub: 'u-mot', tenantId: 't1' };
+
+  async function montar(status: CorridaStatus = CorridaStatus.MOTORISTA_A_CAMINHO, disponivel = true) {
+    const { servico, mock } = await montarComMocks(CorridaAoVivoService);
+    mock(CorridasService).assertCorridaVisivelPor.mockResolvedValue({ id: 'c1', tenantId: 't1', motoristaId: 'm1', passageiroId: 'p1', status });
+    mock(getRepositoryToken(Motorista)).findOne.mockResolvedValue({ id: 'm1', phone: '+5517900000001' });
+    mock(getRepositoryToken(Passageiro)).findOne.mockResolvedValue({ id: 'p1', phone: '+5517900000002' });
+    const voz = mock(VOICE_PROXY_PROVIDER);
+    voz.disponivel.mockReturnValue(disponivel);
+    voz.abrirSessao.mockResolvedValue({ numeroMascarado: '+5511300000000', expiraEm: '2026-11-10T12:00:00.000Z' });
+    return { servico, voz, motoristas: mock(getRepositoryToken(Motorista)) };
+  }
+
+  it('devolve só o número mascarado; origem/destino conforme quem liga, escopado pelo tenant', async () => {
+    const { servico, voz, motoristas } = await montar();
+    expect(await servico.abrirLigacao('c1', motorista)).toEqual({ numeroMascarado: '+5511300000000', expiraEm: '2026-11-10T12:00:00.000Z' });
+    expect(voz.abrirSessao).toHaveBeenLastCalledWith({ tenantId: 't1', corridaId: 'c1', telefoneOrigem: '+5517900000001', telefoneDestino: '+5517900000002' });
+    expect(motoristas.findOne.mock.calls[0][0].where).toEqual({ id: 'm1', tenantId: 't1' });
+    await servico.abrirLigacao('c1', passageiro);
+    expect(voz.abrirSessao).toHaveBeenLastCalledWith(expect.objectContaining({ telefoneOrigem: '+5517900000002', telefoneDestino: '+5517900000001' }));
+  });
+
+  it('sem provedor (B-04) → 503; admin e corrida fora do trecho ao vivo recusados', async () => {
+    const sem = await montar(CorridaStatus.MOTORISTA_A_CAMINHO, false);
+    await expect(sem.servico.abrirLigacao('c1', passageiro)).rejects.toThrow(/indisponível/);
+    expect(sem.voz.abrirSessao).not.toHaveBeenCalled();
+    const { servico } = await montar();
+    await expect(servico.abrirLigacao('c1', { role: Role.TENANT_ADMIN, sub: 'a', tenantId: 't1' } as any)).rejects.toThrow(/passageiro e o motorista/);
+    const fim = await montar(CorridaStatus.FINALIZADA);
+    await expect(fim.servico.abrirLigacao('c1', passageiro)).rejects.toThrow(/aceite até o fim/);
   });
 });

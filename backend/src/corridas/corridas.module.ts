@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { Corrida } from './entities/corrida.entity';
 import { CorridaMensagem } from './entities/corrida-mensagem.entity';
 import { CorridaChatMensagem } from './entities/corrida-chat-mensagem.entity';
+import { NoopVoiceProxyProvider, VOICE_PROXY_PROVIDER } from './voz/voice-proxy.provider';
 import { CorridaAgendada } from './entities/corrida-agendada.entity';
 import { SettlementOutbox } from './entities/settlement-outbox.entity';
 import { Ocorrencia } from './entities/ocorrencia.entity';
@@ -91,7 +92,12 @@ import { CobrancasMotoristaModule } from '../cobrancas-motorista/cobrancas-motor
   // devolvia 400 "uuid is expected"), deixando as duas listagens inacessíveis.
   // Falhava fechado (sem vazamento), mas as telas não carregavam.
   controllers: [CorridasAgendadasController, OcorrenciasController, CorridaAoVivoController, CotacaoController, CorridasController],
-  providers: [CorridasService, CorridaAoVivoService, ReciboCorridaService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService, DispatchFollowUpProcessor, SettlementOutboxWorkerService, CotacaoService, RotaEstimativaService, PagamentosWorkerService],
+  providers: [
+    CorridasService, CorridaAoVivoService,
+    // RN-061 / D5 — sem provedor de voz real ainda (B-04): Noop.
+    { provide: VOICE_PROXY_PROVIDER, useClass: NoopVoiceProxyProvider },
+    ReciboCorridaService, CorridasAgendadasService, CorridasAgendadasSchedulerService, CorridasAgendadasProcessor, OcorrenciasService, DispatchFollowUpProcessor, SettlementOutboxWorkerService, CotacaoService, RotaEstimativaService, PagamentosWorkerService,
+  ],
   // CorridasAgendadasService exportado para a Central de Atendimento orquestrar
   // o fluxo "Nova Solicitação" (imediata ou agendada) num único endpoint.
   exports: [CorridasService, CorridasAgendadasService],

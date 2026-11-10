@@ -436,7 +436,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F5-02 | C | ETA (❌): ETA real via Directions | P1 | 5 | ✅ (rota real depende da chave habilitada — B-07; fallback declarado em fonte) | B-07 | 4d0ce25, 5889b69 | `b/corridas/corrida-ao-vivo.service.spec.ts` › F5-02 (2: embarque pela rota real; parada/destino/no local); `m/modules/passenger/rides/etaCorrida.test.ts` › F5-02 (2) |
 | F5-03 | D | Botão "Cheguei" (🟡): validar proximidade | P1 | 5 | ⬜ | ↪ RN-059 | | |
 | F5-04 | D | Contador de espera (🟡) | P1 | 5 | ⬜ | ↪ RN-058 | | |
-| F5-05 | C | Chat por corrida nos dois sentidos (❌) | P2 | 5 | ⬜ | P2-01, TELA-25 | | |
+| F5-05 | C | Chat por corrida nos dois sentidos (❌) | P2 | 5 | ✅ (migration 1700000262000) | P2-01, TELA-25 | 7847930a | `b/corridas/corrida-ao-vivo.service.spec.ts` › F5-05 (3: duas partes escrevem + WS, admin/fora do trecho/vazio recusados, lista por tenant); `m/modules/shared/ride-chat/chatCorrida.test.ts` › F5-05 (2) |
 | F5-06 | D | PIN de embarque, backend (🟡): exposto ao motorista | P0 | 5 | ✅ (↪ P0-20) | ↪ P0-20 | aa9401e | |
 | F5-07 | D | Ligação mascarada (🟡) | P2 | 5 | ⏸ (B-04) | ↪ RN-061 | | |
 | F5-08 | C | Navegação até embarque (🟡): navegação até paradas e destino; rota no mapa | P1 | 5 | ✅ | — | 309b93d5 | `m/modules/driver/rides/navegacao.test.ts` › F5-08 (3: alvo por fase, URLs, decodificação da polyline); `b/corridas/corrida-ao-vivo.service.spec.ts` › F5-02 (polyline no ETA) |
@@ -525,7 +525,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | COMP-F4-01 | C | Filtro de elegibilidade ignora `online_status` | P0 | 4 | ✅ | P0-16 | 115ebf0 | backend/src/dispatch/dispatch.service.spec.ts › COMP-F4-01 — estado online do servidor (motoristas.online_status) (4) |
 | COMP-F4-02 | D | Sem motorista: estorno que falha fica ESTORNADO | P0 | 2 | ✅ (↪ P0-05) | ↪ P0-05 | 489ac82 | ↪ |
 | COMP-F4-03 | C | Descoberta da oferta por polling a cada 5 s (sem WS) | P1 | 5 | ✅ | P0-17 | b74dec50 | `b/corridas/corridas.service.spec.ts` › COMP-F4-03 — avisa cada convocado por WS; `m/modules/driver/home/ofertaTempoReal.test.ts` › COMP-F4-03 |
-| COMP-F5-01 | C | Botão SOS flutuante (PRD §16) | P2 | 5 | ⬜ | EST-08 | | |
+| COMP-F5-01 | C | Botão SOS flutuante (PRD §16) | P2 | 5 | ✅ (botão; a interrupção da viagem é o EST-08) | EST-08 | 0fdbde07 | `m/modules/shared/sos/sosFlutuante.test.ts` › COMP-F5-01 |
 | COMP-F8-01 | C | Central de ajuda: chat com o suporte | P2 | 7 | ✅ | — | d49b6c3 | backend/src/support/support.service.spec.ts › COMP-F8-01 — chat com o suporte (5); mobile/src/modules/shared/faq/supportChat.service.test.ts (3) |
 | COMP-F8-02 | D | Extrato: erro aparece como vazio | P1 | 5 | ⬜ | ↪ T-02 | | |
 | COMP-F8-03 | D | Push de saque | P1 | 7 | ✅ (↪ PUSH-07) | ↪ PUSH-07 | 8474266 | ver PUSH-07 |
@@ -545,7 +545,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | DOC-08 | C | `FINANCIAL_RULES.md`: sem comprovante por transação | P2 | 8 | ⬜ | P1-08 | | |
 | DOC-09 | C | `mobile/docs/FLOW.md` descreve fluxos mockados | P2 | 8 | ⬜ | — | | |
 | DOC-10 | C | `mobile/docs/API.md` cita `/rides/*`, `/drivers/me*`, cadastro multipart | P2 | 8 | ⬜ | DOC-11 | | |
-| DOC-11 | C | Código: `m/modules/driver/services/driver.service.ts` referencia rotas inexistentes (remover/corrigir) | P2 | 5 | ⬜ | DOC-10 | | |
+| DOC-11 | C | Código: `m/modules/driver/services/driver.service.ts` referencia rotas inexistentes (remover/corrigir) | P2 | 5 | ✅ | DOC-10 | 4166d626 | `m/modules/driver/services/driver.service.test.ts` › DOC-11 |
 | DOC-12 | C | PRD mobile: motorista "não escolhe" modelo de cobrança (no código escolhe) | P2 | 8 | ⬜ | — | | |
 | DOC-13 | C | PRD mobile: status "Aprovado" não existe (= ATIVO) | P2 | 8 | ⬜ | — | | |
 | DOC-14 | C | PRD mobile: push de aprovação só in-app; cidade por GPS e indicador "fora da área" não implementados (atualizar após Etapas 1, 3, 7) | P2 | 8 | ⬜ | PUSH-05, COMP-F0-01, P0-13 | | |

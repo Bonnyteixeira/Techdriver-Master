@@ -253,7 +253,7 @@ export default function RideAcceptedContainer({
         <SafeAreaView style={s.floatingSafe} pointerEvents="box-none">
           <View style={s.floatingCol}>
             <FloatingButton icon="💬" onPress={() => qa.setSheet('mensagens')} colors={colors} />
-            <FloatingButton icon="📞" onPress={qa.handleLigar} disabled={!ride.passageiro.phone} colors={colors} />
+            <FloatingButton icon="📞" onPress={qa.handleLigar} disabled={!qa.podeLigar} colors={colors} />
             <SosButton onPress={() => navigation.navigate(Routes.DRIVER_SOS)} />
             <FloatingButton icon="🎯" onPress={handleCenterMap} disabled={!driverPos} colors={colors} />
             {advanceFailed && <FloatingButton icon="🔄" onPress={handleRetryAdvance} colors={colors} />}

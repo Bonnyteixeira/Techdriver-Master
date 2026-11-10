@@ -220,6 +220,8 @@ export const Endpoints = {
   CORRIDA_MOTORISTA_POSICAO: (id: string) => `/corridas/${id}/motorista/posicao`,
   // F5-02 — ETA real (rota) até embarque / parada / destino.
   CORRIDA_ETA: (id: string) => `/corridas/${id}/eta`,
+  // RN-061 — ligação mascarada (o telefone real da outra parte nunca vem ao app).
+  CORRIDA_LIGAR: (id: string) => `/corridas/${id}/ligar`,
   // F5-05 — chat da corrida (passageiro ↔ motorista).
   CORRIDA_CHAT: (id: string) => `/corridas/${id}/chat`,
 

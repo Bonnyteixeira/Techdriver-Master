@@ -364,7 +364,7 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
           {/* F5-05 — chat nos dois sentidos; as mensagens rápidas seguem no ⚡ */}
           <FloatingButton icon="💬" onPress={() => navigation.navigate(Routes.DRIVER_RIDE_CHAT, { corridaId: ride.corridaId })} colors={colors} />
           <FloatingButton icon="⚡" onPress={() => qa.setSheet('mensagens')} colors={colors} />
-          <FloatingButton icon="📞" onPress={qa.handleLigar} disabled={!ride.passageiro.phone} colors={colors} />
+          <FloatingButton icon="📞" onPress={qa.handleLigar} disabled={!qa.podeLigar} colors={colors} />
           <SosButton onPress={() => navigation.navigate(Routes.DRIVER_SOS)} />
           <FloatingButton icon="🧭" onPress={() => qa.setSheet('navegar')} colors={colors} />
         </View>

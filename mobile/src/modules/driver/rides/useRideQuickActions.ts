@@ -16,9 +16,17 @@ export function useRideQuickActions(ride: RideAcceptedDto | null) {
   const [enviando, setEnviando] = useState<CorridaMensagemTexto | null>(null);
   const [enviado, setEnviado] = useState<CorridaMensagemTexto | null>(null);
 
-  const handleLigar = () => {
-    if (!ride?.passageiro.phone) return;
-    Linking.openURL(`tel:${ride.passageiro.phone}`).catch(() => {});
+  // RN-061 — o número discado é o mascarado devolvido pelo servidor, nunca o
+  // telefone real do passageiro (que não vem mais no DTO).
+  const podeLigar = !!ride?.ligacaoMascaradaDisponivel;
+  const handleLigar = async () => {
+    if (!ride || !podeLigar) return;
+    try {
+      const { numeroMascarado } = await rideAcceptedService.abrirLigacao(ride.corridaId);
+      await Linking.openURL(`tel:${numeroMascarado.replace(/[^\d+]/g, '')}`);
+    } catch {
+      // 503 sem provedor / falha de rede — o motorista usa o chat da corrida.
+    }
   };
 
   const handleEnviarMensagem = async (texto: CorridaMensagemTexto) => {
@@ -43,7 +51,7 @@ export function useRideQuickActions(ride: RideAcceptedDto | null) {
     setSheet(null);
   };
 
-  return { sheet, setSheet, enviando, enviado, handleLigar, handleEnviarMensagem, handleNavegar, alvoNavegacao: alvo };
+  return { sheet, setSheet, enviando, enviado, podeLigar, handleLigar, handleEnviarMensagem, handleNavegar, alvoNavegacao: alvo };
 }
 
 export type RideQuickActions = ReturnType<typeof useRideQuickActions>;

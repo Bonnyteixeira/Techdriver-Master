@@ -73,6 +73,16 @@ export class CorridaAoVivoController {
     return { success: true, data };
   }
 
+  // RN-061 — número mascarado para ligar à outra parte (503 sem provedor, B-04).
+  @Post(':id/ligar')
+  @Roles(Role.PASSENGER, Role.DRIVER)
+  @Throttle({ default: { limit: 6, ttl: 60000 } })
+  @ApiOperation({ summary: 'Abre uma ligação mascarada com a outra parte da corrida (nunca expõe o telefone real)' })
+  async ligar(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.aoVivo.abrirLigacao(id, user);
+    return { success: true, data };
+  }
+
   // F5-02 — ETA real do motorista até o embarque / próxima parada / destino.
   @Get(':id/eta')
   @Roles(Role.PASSENGER, Role.DRIVER, Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
