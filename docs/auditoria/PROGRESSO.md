@@ -139,7 +139,7 @@ Leitura pela Etapa 6: `WHERE ride_id = :corridaId AND tenant_id = :tenantId ORDE
 
 | ID | Tipo | Descrição | Fase | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|---|
-| P2-01 | A | Chat da corrida nos dois sentidos e ligação mascarada | 5 | P2 | 5 | ⬜ | F5-05, RN-061 | | |
+| P2-01 | A | Chat da corrida nos dois sentidos e ligação mascarada | 5 | P2 | 5 | ✅ (chat; ligação com interface + Noop, adapter real ⏸ B-04) | F5-05, RN-061 | 7847930a, 2628bf44 | ver F5-05 e RN-061 |
 | P2-02 | D | Alteração de destino com novo preço | 5 | P2 | 5 | ⬜ | ↪ RN-062 | | |
 | P2-03 | C | Compartilhar viagem (link público com token, sem PII além do necessário, expira no fim da corrida) | 5 | P2 | 5 | ⬜ | F5-16, TELA-29 | | |
 | P2-04 | A | Gorjeta e tags de avaliação; fonte única da nota do passageiro | 7 | P2 | 7 | ⏸ | RN-067, F7-03, F7-05 | 108f971, 5dd6b64, 4bd824a | filhos F7-03 ✅, F7-05 ✅, RN-067 ⏸ (Pix/cartão da gorjeta) |
@@ -180,7 +180,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | RN-058 | C | Taxa de espera calculada no servidor (`waitingStartedAt`, tempo grátis, valor/min da categoria); contador visível ao passageiro | 5 | P1 | 5 | ✅ | P1-04, F5-04 | 03b7506 | `b/corridas/cancelamento-politica.spec.ts` › RN-058 (2: minutos além da tolerância com teto; iniciar grava a taxa); `b/corridas/corridas.service.spec.ts` › taxa de espera do servidor (999 do app ignorado); `m/modules/shared/ride-wait/esperaCorrida.test.ts` › RN-058 (3) |
 | RN-059 | C | "Cheguei" e "Iniciar" só dentro do raio de embarque (`readyForArrivalAt`) | 5 | P1 | 5 | ✅ | P1-04, F5-03 | 2d2c68c | `b/corridas/cancelamento-politica.spec.ts` › RN-059 (3: regra pura, longe → 400, perto marca chegada) |
 | RN-060 | D | PIN de embarque visível só ao passageiro, digitado pelo motorista | 5 | P0 | 5 | ✅ (↪ P0-20) | ↪ P0-20 | aa9401e | |
-| RN-061 | C | Privacidade de contato: telefone mascarado (proxy) — interface `VoiceProxyProvider` + pendência (D5); até lá, não expor telefone real em DTO | 5 | P2 | 5 | ⏸ adapter real (B-04) | P2-01, F5-07 | | |
+| RN-061 | C | Privacidade de contato: telefone mascarado (proxy) — interface `VoiceProxyProvider` + pendência (D5); até lá, não expor telefone real em DTO | 5 | P2 | 5 | ✅ (interface + Noop + `POST /corridas/:id/ligar`, telefone fora dos DTOs; adapter real ⏸ B-04) | P2-01, F5-07 | 2628bf44 | `b/corridas/corrida-ao-vivo.service.spec.ts` › RN-061 (2); `b/corridas/corridas.service.spec.ts` › getCorridaAceita sem `phone` |
 | RN-062 | C | Alteração de destino com novo preço e aceite do motorista (endpoint, preço, interface) | 5 | P2 | 5 | ⬜ | P2-02, F5-13, TELA-28 | | |
 | RN-063 | D | Fechamento atômico | 6 | P0 | 6 | ⬜ | ↪ P0-09 | | |
 | RN-064 | C | Corrida em dinheiro: confirmação de recebimento, troco, "não pagou", limite de dívida do motorista e bloqueio | 6 | P1 | 6 | ⬜ | P1-05, F6-05, TELA-31 | | |
@@ -227,7 +227,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | TELA-22 | D | `PASSENGER_RIDE_MAP_LIVE` | Passageiro | P0 | 5 | ✅ (↪ P0-18) | ↪ P0-18 | e6f7db0 | |
 | TELA-23 | C | `PASSENGER_CANCEL_RIDE_SHEET` (motivo, taxa da API, confirmação) | Passageiro | P1 | 5 | ✅ | RN-055, RN-056, F5-17 | 903d0d5 | `m/modules/shared/ride-cancel/CancelarCorridaModal.test.tsx` › passageiro vê a taxa do servidor e cancela com o motivo |
 | TELA-24 | C | `DRIVER_CANCEL_RIDE_SHEET` | Motorista | P1 | 5 | ✅ | RN-056, F5-19 | 7dc61e1 | `m/modules/shared/ride-cancel/CancelarCorridaModal.test.tsx` › falha do servidor fica visível (papel MOTORISTA, texto de redespacho) |
-| TELA-25 | D | `RIDE_CHAT` | Ambos | P2 | 5 | ⬜ | ↪ F5-05 | | |
+| TELA-25 | D | `RIDE_CHAT` | Ambos | P2 | 5 | ✅ (↪ F5-05) | ↪ F5-05 | 7847930a | ↪ |
 | TELA-26 | D | `PASSENGER_BOARDING_PIN` | Passageiro | P0 | 5 | ✅ (↪ P0-20) | ↪ P0-20 | aa9401e | |
 | TELA-27 | D | `DRIVER_BOARDING_PIN_INPUT` | Motorista | P0 | 5 | ✅ (↪ P0-20) | ↪ P0-20 | aa9401e | |
 | TELA-28 | D | `PASSENGER_CHANGE_DESTINATION` | Passageiro | P2 | 5 | ⬜ | ↪ RN-062 | | |
