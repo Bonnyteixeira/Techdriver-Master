@@ -7,7 +7,6 @@ import { TenantReadinessService } from '../tenants/tenant-readiness.service';
 import { CotacaoService } from './cotacao/cotacao.service';
 import { RotaEstimativaService, estimativaLinhaReta } from './cotacao/rota-estimativa.service';
 import { DISPATCH_FOLLOWUP_QUEUE } from '../queue/queue.module';
-import { deterministicUuid } from '../common/utils/deterministic-uuid.util';
 import { Corrida, CorridaStatus, CancelamentoMotivo, PagamentoMetodo, PagamentoStatus } from './entities/corrida.entity';
 import { CorridaMensagem, CorridaMensagemTexto } from './entities/corrida-mensagem.entity';
 import { Motorista, MotoristaSatus } from '../motoristas/entities/motorista.entity';
