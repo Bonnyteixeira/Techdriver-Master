@@ -41,6 +41,8 @@ Exceções:
 - Configurações Globais
 - Logs Globais
 
+**Implementação real (D9).** Schema único (não há schema por tenant), acesso por **TypeORM** com migrations versionadas (`synchronize: false`) e isolamento em duas camadas: escopo por `tenant_id` no código e **Row-Level Security** no Postgres pelas GUCs da transação (`app.current_tenant` e afins). Concorrência resolvida no Postgres (UPDATE condicional, advisory lock, `SKIP LOCKED`), sem trava em Redis. Detalhes, incluindo a busca de proximidade com GIST (fallback `cube`+`earthdistance` enquanto não houver PostGIS — B-06): `doc/ARCHITECTURE.md` §4.1 e ADR-0001.
+
 ---
 
 ## 4. PADRÕES OBRIGATÓRIOS
