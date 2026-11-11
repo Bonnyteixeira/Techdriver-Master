@@ -5,7 +5,8 @@ export enum PhoneVerificationPurpose {
   CADASTRO_MOTORISTA = 'CADASTRO_MOTORISTA',
 }
 
-// RN-038 — um código OTP enviado por SMS. Só o hash do código é guardado.
+// RN-038 — um código OTP enviado ao telefone (WhatsApp por padrão; SMS
+// opcional). Só o hash do código é guardado.
 @Entity('phone_verifications')
 export class PhoneVerification {
   @PrimaryGeneratedColumn('uuid')
