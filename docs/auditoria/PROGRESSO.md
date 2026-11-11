@@ -535,11 +535,11 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 
 | ID | Tipo | Descrição | Prior. | Etapa | Status | Rel. | Commit | Teste |
 |---|---|---|---|---|---|---|---|---|
-| DOC-01 | C | Catálogo RN consolidado em `doc/BUSINESS_RULES.md` (RN-001..035 citadas no código, famílias RN-MON e RN-IA, RN-036..078); RN-MON-001/002 documentadas | P1 | 8 | ⬜ | todas as RN | | |
-| DOC-02 | C | `BUSINESS_RULES.md`: dinâmica por **Demanda** não existe no código | P2 | 8 | ⬜ | F2-12 | | |
-| DOC-03 | C | `BUSINESS_RULES.md`: modos VIP, Específico e Favorito não existem | P2 | 8 | ⬜ | F4-03 | | |
-| DOC-04 | C | `BUSINESS_RULES.md`: cancelar "em qualquer estado" × bloqueio em EM_ANDAMENTO | P2 | 8 | ⬜ | EST-01 | | |
-| DOC-05 | C | `BUSINESS_RULES.md`: "não pular estados" × aceite | P2 | 8 | ⬜ | EST-02 | | |
+| DOC-01 | C | Catálogo RN consolidado em `doc/BUSINESS_RULES.md` (RN-001..035 citadas no código, famílias RN-MON e RN-IA, RN-036..078); RN-MON-001/002 documentadas | P1 | 8 | ✅ | todas as RN | d5061ca | n/a (doc) — doc/BUSINESS_RULES.md §38 conferido contra `grep -rhoE "RN-…" backend/src mobile/src frontend/src` (todo RN citado no código está no catálogo); RN-061 §35 e RN-070 §37 novas |
+| DOC-02 | C | `BUSINESS_RULES.md`: dinâmica por **Demanda** não existe no código | P2 | 8 | ✅ | F2-12 | f857eb0 | n/a (doc) — §13 conferido contra `b/dynamic-fares/entities` (demanda_minima, geo_escopo, modo_combinacao) |
+| DOC-03 | C | `BUSINESS_RULES.md`: modos VIP, Específico e Favorito não existem | P2 | 8 | ✅ | F4-03 | f857eb0 | n/a (doc) — §9/§10 conferidos contra `METODOS_VALIDOS` e `DispatchService` (INTELIGENTE 0,6/0,4; FAVORITO/ESPECIFICO sem fluxo); comportamento coberto por dispatch.service.spec.ts › F4-03 |
+| DOC-04 | C | `BUSINESS_RULES.md`: cancelar "em qualquer estado" × bloqueio em EM_ANDAMENTO | P2 | 8 | ✅ | EST-01 | f857eb0 | n/a (doc) — §8; comportamento coberto por `b/corridas/cancelamento-politica.spec.ts` › EST-01 |
+| DOC-05 | C | `BUSINESS_RULES.md`: "não pular estados" × aceite | P2 | 8 | ✅ | EST-02 | f857eb0 | n/a (doc) — §8; comportamento coberto por corridas.service.spec.ts › aceitar › EST-02 |
 | DOC-06 | C | `FINANCIAL_RULES.md`: Matriz e royalty por corrida — alinhar a D1 | P1 | 8 | ⬜ | D1 | | |
 | DOC-07 | C | `FINANCIAL_RULES.md`: cita Boleto e Link de Pagamento; código usa Dinheiro e Carteira | P2 | 8 | ⬜ | — | | |
 | DOC-08 | C | `FINANCIAL_RULES.md`: sem comprovante por transação | P2 | 8 | ⬜ | P1-08 | | |
@@ -553,8 +553,8 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | DOC-16 | C | Comentário desatualizado "dados vão direto pro gateway" (`AddCardSheet.tsx:48-52`) | P2 | 8 | ⬜ | P0-01 | | |
 | DOC-17 | C | Comentário "Passageiro não tem app" (`svc:3330-3332`) | P2 | 8 | ⬜ | — | | |
 | DOC-18 | C | Comentário "sem push" (`useIncomingRideOffer.ts:8-12`) | P2 | 8 | ⬜ | — | | |
-| DOC-19 | C | Premissa "RN-027 / 409 `TENANT_NOT_PRODUCTION_READY`" não existe — documentar o equivalente real (RN-036) | P2 | 8 | ⬜ | RN-036 | | |
-| DOC-20 | C | Premissa "RN-001 (modelo de cobrança)" inexistente no doc; código cita RN-MON-001/002 | P2 | 8 | ⬜ | DOC-01 | | |
+| DOC-19 | C | Premissa "RN-027 / 409 `TENANT_NOT_PRODUCTION_READY`" não existe — documentar o equivalente real (RN-036) | P2 | 8 | ✅ | RN-036 | d5061ca | n/a (doc) — §38.1 (RN-027 não existe → RN-036; homologação continua em getActivationReadiness/activate 400) |
+| DOC-20 | C | Premissa "RN-001 (modelo de cobrança)" inexistente no doc; código cita RN-MON-001/002 | P2 | 8 | ✅ | DOC-01 | d5061ca | n/a (doc) — §38.1/§38.2 (RN-001 não existe; RN-MON-001/002/004/007 documentadas) |
 | DOC-21 | C | D9: documentar arquitetura oficial (TypeORM + `tenant_id` + RLS, dispatch PostGIS/fallback) em `doc/` e corrigir menções a Prisma / schema-per-tenant / Redis SETNX / raio 5→10→15 | P1 | 8 | ⬜ | D9, B-06 | | |
 | DOC-22 | C | Novos `FLOW`/`API`/`FINANCIAL`/`REALTIME`/`EVENTS` refletindo o estado pós-Etapas 1–7 | P1 | 8 | ⬜ | — | | |
 | DOC-23 | D | Comentário "Nenhum fluxo do passageiro envia paradas" (`create-corrida.dto.ts:6-8`) | P0 | 3 | ✅ | ↪ P0-14 | ↪ | ↪ |
