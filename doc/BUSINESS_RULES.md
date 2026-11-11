@@ -300,13 +300,9 @@ Receitas possíveis:
 
 ## 19. PAGAMENTOS
 
-A plataforma suporta múltiplos gateways simultaneamente.
+A plataforma suporta múltiplos gateways simultaneamente, sempre pelo Motor de Roteamento (D2 — seção 34; nenhum código de negócio chama um gateway direto).
 
-Exemplos:
-
-- PIX
-- Cartão
-- Boleto
+Formas de pagamento da **corrida**: cartão de crédito/débito (Stripe é o primeiro adapter completo), Pix pós-pago (gateway da regra do tenant — D3), dinheiro e carteira. **Boleto não existe na corrida** — só na mensalidade do motorista (contexto `MENSALIDADE`, RN-080). Detalhes em `doc/FINANCIAL_RULES.md` §8.
 
 ---
 
@@ -436,7 +432,7 @@ Nenhuma funcionalidade poderá ser disponibilizada em produção sem:
 
 ## 31. ACESSO E CADASTRO DO APP (Etapa 1 — auditoria do fluxo de mobilidade)
 
-Regras novas numeradas pela auditoria (`docs/auditoria/AUDITORIA-FLUXO-MOBILIDADE.md`, seção 5). Consolidação final: DOC-01 (Etapa 8).
+Regras novas numeradas pela auditoria (`docs/auditoria/AUDITORIA-FLUXO-MOBILIDADE.md`, seção 5). Catálogo consolidado de todas as RN: seção 38.
 
 - **RN-036 — Prontidão do tenant para produção.** O app só cadastra, autentica (DRIVER/PASSENGER) e cria corrida numa operação pronta: não é a Holding; status ATIVO; cidade e estado; ≥1 categoria ativa com tarifa configurada pelo franqueado; para passageiro, gateway de pagamento ativo **ou** dinheiro habilitado (`enabled_payment_methods` nulo = sem filtro); para motorista, contrato de parceria publicado, tipos de documento e ≥1 modalidade de cobrança. FCM é recomendado (sem ele o push usa o projeto da Matriz) e não bloqueia. Sem prontidão: **409 `TENANT_NOT_PRODUCTION_READY`** com `details.pendencias`; o app abre "serviço indisponível" com troca de cidade. Admin da franquia (painel) não passa por esta checagem. Nenhum item exige preço definido pela Matriz. Consulta: `GET /franchisees/:tenantId/production-readiness`.
 - **RN-037 — Bloqueio por status do motorista.** Só motorista ATIVO entra no modo operacional (Home com Online e ofertas); os demais veem a situação da conta (`GET /motoristas/me/account-status`: status, motivo e pendências reais). O estado online vem sempre do servidor; suspender, bloquear ou reprovar força OFFLINE e fecha a sessão online (o despacho deve ignorar OFFLINE — COMP-F4-01, Etapa 4).
@@ -502,6 +498,7 @@ Regras da Fase 5 (corrida em andamento) da auditoria (`docs/auditoria/AUDITORIA-
 - **RN-057 — No-show validado no servidor.** `PASSAGEIRO_AUSENTE` só em MOTORISTA_CHEGOU e, para o motorista, depois da tolerância contada de `waiting_started_at` (aberta pelo servidor no "Cheguei"); a tolerância é `toleranceMinutes` da categoria quando > 0, senão o "tempo de espera gratuito" do tenant — a mesma que o card do app recebe em `tempoEsperaGratuitoMinutos`. A operação (admin) registra sem esperar. O no-show cobra a taxa de cancelamento da categoria (RN-055: com o motorista no local é cobrável) e o cobrado é repassado ao motorista.
 - **RN-058 — Taxa de espera calculada no servidor.** Fecha no embarque (`iniciar()`): minutos inteiros de `waiting_started_at` até o embarque além da tolerância (RN-057) × `waitFeePerMinute` da categoria, limitados a `maxWaitMinutes` (0 = sem limite), gravada em `corridas.taxa_espera`. O `finalizar()` usa esse valor e ignora o que o app mandar (antes o motorista digitava a taxa no card de finalização). Os DTOs do motorista e do passageiro trazem `espera` (tolerância, R$/min, teto, taxa fechada) para o contador ao vivo nos dois apps, com a mesma conta.
 - **RN-059 — "Cheguei" e "Iniciar" por proximidade.** O motorista só marca MOTORISTA_CHEGOU com a zona de chegada já registrada pelo rastreamento do servidor (`arrival_zone_entered_at`, 100 m pelos pings) ou com a posição enviada no próprio "Cheguei" a até 200 m da origem (`chegadaNoEmbarque`, margem do GPS); fora disso 400 com a distância. O "Iniciar" exige MOTORISTA_CHEGOU e herda a prova. A operação (admin) registra sem a prova; corrida sem coordenadas de origem não é bloqueada.
+- **RN-061 — Privacidade de contato.** O telefone real de uma parte nunca chega ao app da outra: os DTOs da corrida (oferta, corrida aceita, detalhe do motorista e do passageiro) não trazem `phone`. Para falar por voz, o app chama `POST /corridas/:id/ligar` (só PASSENGER/DRIVER da própria corrida, do aceite ao fim da viagem, 6/min): o servidor busca os dois números e pede um número intermediário ao `VoiceProxyProvider` (D5). Hoje o provedor é o Noop (adapter real pendente — B-04), então a rota responde 503 e o app oferece o chat da corrida (F5-05).
 - **F5-05 — Chat da corrida.** Passageiro e motorista da corrida conversam por texto (`GET/POST /corridas/:id/chat`, WS `ride.chat` na sala da corrida), do aceite ao fim da viagem; papel e autor vêm do JWT; texto até 500 caracteres, sem caracteres de controle. Tabela `corrida_chat_mensagens` com `tenant_id` e RLS de isolamento por tenant; o admin do tenant lê, não escreve. É a via de contato padrão enquanto não houver proxy de voz (RN-061).
 
 ## 36. FINALIZAÇÃO E FECHAMENTO FINANCEIRO (Etapa 6 — auditoria do fluxo de mobilidade)
@@ -520,15 +517,131 @@ Regras da Fase 5 (corrida em andamento) da auditoria (`docs/auditoria/AUDITORIA-
 
 ## 37. PÓS-CORRIDA, SUPORTE E TELAS DE APOIO (Etapa 7 — auditoria do fluxo de mobilidade)
 
-Regras da Fase 7 (pós-corrida) e Fase 8 (telas de apoio) da auditoria (`docs/auditoria/AUDITORIA-FLUXO-MOBILIDADE.md`, seção 5). Consolidação final: DOC-01 (Etapa 8).
+Regras da Fase 7 (pós-corrida) e Fase 8 (telas de apoio) da auditoria (`docs/auditoria/AUDITORIA-FLUXO-MOBILIDADE.md`, seção 5). Catálogo consolidado: seção 38.
 
 - **RN-066 — Avaliação.** Só corrida FINALIZADA e até 7 dias depois de `finalizado_at`; uma avaliação por corrida, autor e alvo (índice único `UQ_ratings_ride_from_target`, segundo envio = 409). A nota do motorista e a do passageiro saem só da tabela `ratings` (as colunas `corridas.rating_*` são espelho). Tags opcionais de um catálogo fechado por alvo (`ratings/rating-tags.ts`), no máximo 5; código fora do catálogo = 400.
 - **RN-069 — Recibo gerado pelo servidor.** `GET /corridas/:id/recibo` monta a composição do valor a partir do que o fechamento gravou (tarifa, dinâmica, serviços adicionais, pedágios, espera, cupom) e a soma dos itens fecha sempre com `valor_total`. Só existe para corrida FINALIZADA; passageiro e motorista só da própria corrida, administração no próprio tenant. No fechamento o recibo vai por e-mail ao passageiro (best-effort, não segura o fechamento); o passageiro pode pedir o reenvio (`POST /corridas/:id/recibo/email`, 3/min).
 - **RN-076 — Avaliação pendente (D7).** Avaliar é opcional e pulável. A corrida finalizada sem avaliação do usuário fica pendente até avaliar ou o prazo de RN-066 acabar (`GET /ratings/pendentes`, lado decidido pelo papel ativo do JWT). O passageiro recebe um lembrete na próxima abertura do app, uma vez por corrida; o motorista avalia o passageiro depois em "Avaliações pendentes" (`DRIVER_RATE_PASSENGER_LATER`).
 - **RN-068 — Contestação de valor.** O passageiro contesta o valor de uma corrida FINALIZADA com cobrança, até 7 dias depois de `finalizado_at`, uma vez por corrida (`UQ_contestacoes_corrida_corrida`). Estados: ABERTA → EM_ANALISE → PROCEDENTE | IMPROCEDENTE (transição atômica). Decide a Matriz (financeiro/suporte) ou a administração da franquia, travada no próprio tenant. Procedente: reembolso ≤ valor da corrida, creditado na carteira do passageiro e debitado de motorista e franquia na proporção do que cada um recebeu (a Matriz não participa — D1); lançamentos ESTORNO idempotentes por contestação, o saldo do motorista pode ficar negativo. Estorno no meio de pagamento original depende do estorno parcial do roteador (CAP-05). A decisão vai por push ao passageiro.
 - **RN-067 — Gorjeta.** O passageiro dá gorjeta ao motorista de uma corrida FINALIZADA com motorista, até 7 dias depois de `finalizado_at`, uma por corrida (`UQ_gorjetas_corrida_corrida`, segundo envio = 409). Valor de R$ 1,00 a R$ 200,00, conferido no servidor e por CHECK no banco (o app só sugere R$ 3/5/10). 100% vai para a carteira do motorista: não passa pela liquidação da corrida, não gera comissão da franquia e a Matriz não recebe nada (D1). Pela carteira do passageiro: débito no passageiro (saldo disponível = saldo − bloqueado), crédito no motorista e gorjeta PAGA numa transação só, lançamentos idempotentes por gorjeta (`reference_type = GORJETA_CORRIDA`); push ao motorista. Pix e cartão entram pelo roteador de pagamentos (D2/D3) quando a cobrança com cartão salvo e o webhook estiverem na interface (Etapa 2, CAP-01/03/04/08; chaves B-01) — até lá são recusados com 409, nunca simulados.
+- **RN-070 — Push em todas as transições.** Toda notificação ao usuário do app é gravada em `notifications` com o `users.id` da conta (nunca o `passageiros.id`/`motoristas.id`; passageiro sem conta não é notificado — P0-21) e enviada por push (FCM da franquia; sem ele, o projeto da Matriz), além do WS `notification.new`. Recebem push: passageiro — motorista aceitou, a caminho (PUSH-01), chegou, viagem iniciada/finalizada, cancelada pelo motorista ou sem motorista (PUSH-02/03), redespacho, pagamento recusado/estornado/Pix gerado, vencido ou pago (PUSH-04), decisão da contestação; motorista — oferta de corrida, corrida cancelada, cadastro aprovado/reprovado/bloqueado (PUSH-05), documento aprovado/reprovado e vencimento (PUSH-06, RN-071), saque processado (PUSH-07), gorjeta recebida.
 - **RN-071 — Vencimento de documentos do motorista.** Um job de hora em hora (`DocumentoVencimentoWorkerService`, contexto de rede, desligável com `DOCUMENTO_VENCIMENTO_DESLIGADO=true`) olha o envio mais recente APROVADO de cada (motorista, tipo) com validade e manda um push em cada marco: 30, 7 e 1 dia antes e no vencimento. O marco avisado fica no documento (`aviso_vencimento_dias`, UPDATE condicional) — cada aviso sai uma vez só, mesmo com várias réplicas. No vencimento de documento **obrigatório**, o motorista ATIVO sai de operação: status `DOCUMENTACAO_PENDENTE` com o motivo e OFFLINE na hora. O reenvio pelo motorista reabre a análise: `DOCUMENTACAO_PENDENTE`/`AGUARDANDO_CORRECAO` → `EM_ANALISE`.
 - **RN-074 — Desempenho do motorista.** `GET /corridas/minhas/desempenho` (só DRIVER, motorista e tenant pelo JWT), janela móvel de 30 dias. Taxa de aceitação = aceitas ÷ (aceitas + recusadas): aceitas são as corridas atribuídas ao motorista (`aceito_at` na janela, qualquer desfecho); recusadas, as ofertas que ele recusou explicitamente (`motoristas_recusaram`). Oferta expirada sem resposta ou pega por outro motorista não conta. Taxa de cancelamento = canceladas pelo motorista (`MOTORISTA_CANCELOU`) ÷ aceitas. Nota = média de `ratings` (F7-05). Sem dados no período a taxa/nota é `null` e o app mostra "—" — nunca 0% nem 100%. Tela `DRIVER_PERFORMANCE` ("Meu desempenho") mostra a fórmula.
 - **F7-09 — Objeto esquecido: taxa de devolução e consulta paginada.** Achado o objeto, o passageiro escolhe RETIRADA (sem taxa) ou ENTREGA (com a taxa de devolução da franquia). A taxa é preço da franquia: `settings.LOST_ITEM_DELIVERY_FEE_CENTS` do tenant, com o valor global da Matriz como default de rede; inteiro em centavos de 0 a 50.000 (valor inválido = sem taxa). O app só exibe a cotação (`taxaEntregaCents` no detalhe); o servidor grava no protocolo (`lost_item_delivery_fee_cents`) no momento da escolha. A taxa é paga ao motorista na entrega — 100% dele, fora da comissão; a plataforma não cobra nem retém e a Matriz não recebe (D1). As listas de protocolos do passageiro e do motorista são paginadas (`page`, `limit` ≤ 50; `meta` com `total`).
 - **COMP-F8-01 — Chat com o suporte.** A Central de Ajuda do app (passageiro e motorista) tem "Falar com o suporte". A conversa é um protocolo da Central de Suporte (tipo SOLICITACAO, subcategoria "Chat do app"), atendido pelo painel com as mesmas regras de SLA, RBAC e auditoria — não é um módulo paralelo. Usuário e franquia vêm sempre do JWT. Uma conversa aberta por usuário; depois de RESOLVIDO/FECHADO, a próxima mensagem abre outra. Resposta da equipe gera notificação ao usuário; mensagens internas nunca aparecem no app. Mensagem de 1 a 2.000 caracteres, até 20 por minuto.
 - **TELA-40 — Fotos do veículo pelo app.** O motorista vê e envia/substitui as fotos das posições da galeria definidas pela plataforma (`GET /veiculos/fotos/posicoes`), sempre do veículo vinculado a ele (`/veiculos/me/fotos`, nunca um id do cliente), com a mesma validação do painel (tipo real pelos bytes, 3 MB, antivírus) e auditoria. A foto principal do cadastro (`foto_url`) e a remoção de fotos ficam só com a administração.
+
+---
+
+## 38. CATÁLOGO CONSOLIDADO DE REGRAS (RN) — DOC-01
+
+Índice único de todo identificador `RN-…` citado no código (`backend/src`, `mobile/src`, `frontend/src`) ou criado pela auditoria do fluxo de mobilidade. Quando o código e este catálogo divergirem, vale o código (ver `CLAUDE.md`). Regra nova recebe o próximo número livre da faixa RN-0XX (hoje o maior em uso é **RN-081**) e entra aqui e na seção do tema.
+
+### 38.1 Numeração original (RN-001 … RN-035)
+
+A numeração original nunca foi publicada como catálogo. Só quatro números aparecem no código; os demais **não têm definição** e não devem ser reaproveitados com outro sentido.
+
+| ID | Regra | Onde |
+|---|---|---|
+| RN-001 | **Não existe** (DOC-20). O "modelo de cobrança do motorista" é RN-MON-001/002 (38.2), e as modalidades estão na seção 17 | — |
+| RN-002 | Isolamento multi-tenant: todo dado operacional pertence a um `tenant_id`; um tenant nunca lê nem escreve dado de outro (seção 3) | testes de `i18n` e `marketplace` |
+| RN-004 | Cidade criada pela Matriz; uma cidade = uma franquia (seção 4) | `POST /master/cities` |
+| RN-020 | Avaliação em escala de 1 a 5 (detalhes em RN-066) | `POST /ratings` |
+| RN-027 | **Não existe** (DOC-19). A prontidão do tenant com 409 `TENANT_NOT_PRODUCTION_READY` é a **RN-036**; a homologação da franquia continua em `getActivationReadiness` + `activate()` (cidade, estado, ≥1 categoria ativa — responde 400 com as pendências) | — |
+| RN-035 | Cidade é removida por soft delete (histórico preservado) | `b/cities/cities.controller.ts` |
+
+### 38.2 Família RN-MON (monetização)
+
+| ID | Regra | Onde |
+|---|---|---|
+| RN-MON-001 | Comissão padrão de 20% quando não há plano de cobrança. **Hoje vale só nas estimativas** (`BillingPlansService.calculateCommission`/`calculateCommissionForDriver`: ganho previsto no card da oferta, `platform_fee` da pré-autorização). No fechamento o fallback fixo foi removido: sem plano, ou com Diária/Assinatura fora do dia, vale o percentual da franquia na Regra Operacional (RN-065) | `b/billing-plans/billing-plans.service.ts` |
+| RN-MON-002 | Cada tenant define a própria estratégia de preço e de cobrança: `PricingRule` e categorias por tenant (`calculateFare` devolve `null` sem regra, nunca um default de rede); plano de cobrança do motorista por tenant | `pricing-rules`, `service-categories`, `billing-plans` |
+| RN-MON-004 | Royalty **mensal** da franquia à Matriz (percentual sobre o faturamento ou valor fixo, configurado em Franquias › Detalhes), calculado e auditado (RN-FRQ-004). É taxa da relação franquia × Matriz, não um corte por corrida (D1) | `b/franchisees` |
+| RN-MON-007 | Isolamento total dos planos entre tenants: plano de outro tenant nunca é aplicado a um motorista | `b/billing-plans` |
+
+RN-MON-003, RN-MON-005 e RN-MON-006 não são citados no código.
+
+### 38.3 Família RN-IA (IA & Insights)
+
+| ID | Regra | Onde |
+|---|---|---|
+| RN-IA-001 | Toda análise automatizada gera log obrigatório (`ai_logs`, gravado sem bloquear a resposta) | `b/ai/ai.service.ts` |
+| RN-IA-002 | Análise auditável: o resultado completo fica gravado e é consultável em `GET /ai/logs` | `b/ai` |
+| RN-IA-003 | Isolamento por tenant/cidade: a IA nunca lê dado de outro tenant | `fraud-detection`, `dynamic-pricing` |
+| RN-IA-005 | A IA não executa ação crítica, só recomenda (seção 22) | `fraud-detection.service.ts` |
+
+RN-IA-004 não é citada no código.
+
+### 38.4 Outras famílias citadas no código
+
+| ID | Regra | Onde |
+|---|---|---|
+| RN-FRQ-004 | Alteração da configuração de royalty é auditada | `b/franchisees` |
+| RN-LGPD-001 | Registro de consentimento | `b/lgpd` |
+| RN-LGPD-003 | Solicitações dos direitos do titular (fluxo com aprovação) | `b/lgpd` |
+| RN-LGPD-004 | Portabilidade: exportação dos dados do titular, só com solicitação APROVADA | `b/lgpd` |
+| RN-LGPD-005 | Exclusão por anonimização (mapa único de PII, transação única), só com solicitação APROVADA | `b/lgpd` |
+| RN-SEC-001 | Auditoria global da Matriz (`GET /master/audit`) | `b/master` |
+| RN-SEC-005 | MFA obrigatório no login dos papéis que o exigem (tempToken → QR → tokens finais) | `b/auth` |
+| RN-WL-001 | Branding do White Label servido por endpoint público (slug) | `b/branding` |
+| RN-WL-002 | Branding isolado por tenant | `b/branding` |
+| RN-WL-005 | Só o White Label altera a própria marca; alteração versionada pela auditoria | `b/branding` |
+| RN-PM-001 | Transferência de cidade entre tenants; motivo de suspensão é dado sensível | `b/cities` |
+| RN-BD-003 | Toda movimentação financeira é auditada | `b/audit-logs` |
+| RN-CANCEL-006 | "Cancelar por ausência" é motivo real (`PASSAGEIRO_AUSENTE`, ver RN-057) | migration `1700000067000` |
+| RN-QA-003 … RN-QA-012 | Regras de teste: fluxo crítico de corridas, testes financeiros, máquina de estados e isolamento multi-tenant por módulo (RH, Corporativo, Serviços Personalizados, Veículos/Cercas, Notificações) | `*.spec.ts` |
+
+### 38.5 Regras da auditoria do fluxo de mobilidade (RN-036 … RN-081)
+
+Estado: ✅ implementada · ⏸ parcial ou bloqueada (motivo em `docs/auditoria/PROGRESSO.md`) · ⬜ não implementada.
+
+| ID | Regra | Seção | Estado |
+|---|---|---|---|
+| RN-036 | Prontidão do tenant para produção (409 `TENANT_NOT_PRODUCTION_READY`) | 31 | ✅ |
+| RN-037 | Bloqueio por status do motorista; online vem do servidor | 31 | ✅ |
+| RN-038 | Telefone verificado por OTP (WhatsApp; SMS opcional) | 31 | ✅ (entrega real ⏸ B-03) |
+| RN-039 | CNH obrigatória no autocadastro | 31 | ✅ |
+| RN-040 | Termos versionados e consentimento LGPD | 31 | ✅ |
+| RN-041 | Cotação travada (`quoteId`, 300 s) | 33 | ✅ |
+| RN-042 | Distância e tempo por rota real (estimativa) e pelo trajeto real (fechamento) | 33, 36 | ✅ |
+| RN-043 | Cobertura obrigatória já na estimativa | 33 | ✅ |
+| RN-044 | Precedência de tarifa (categoria → PricingRule → 0) + cerca + dinâmica | 33 | ✅ |
+| RN-045 | Formas de pagamento por franquia | 34 | ✅ |
+| RN-046 | Pix com validade no servidor e devolução automática | 34 | ✅ |
+| RN-047 | Classificação de erro do gateway e failover | 34 | ✅ |
+| RN-048 | Ajuste estimativa → final no gateway | 36 | ✅ |
+| RN-049 | Produção sem dry-run nem sandbox | 34 | ✅ |
+| RN-050 | Gate de pagamento no aceite e nas transições | 34 | ✅ |
+| RN-051 | Idempotência de ponta a ponta | 34 | ✅ |
+| RN-052 | Estorno garantido (`ESTORNO_PENDENTE` com retry) | 34 | ✅ |
+| RN-053 | Janela de busca, timer por oferta, repasse e exclusão | 32 | ✅ |
+| RN-054 | Motorista ocupado não recebe nem aceita (409 `DRIVER_BUSY`) | 32 | ✅ |
+| RN-055 | Taxa de cancelamento do passageiro por categoria | 35 | ✅ |
+| RN-056 | Motivo de cancelamento por papel e redespacho | 35 | ✅ |
+| RN-057 | No-show validado no servidor | 35 | ✅ |
+| RN-058 | Taxa de espera calculada no servidor (fonte única, fechada no embarque) | 35 | ✅ |
+| RN-059 | "Cheguei" e "Iniciar" por proximidade | 35 | ✅ |
+| RN-060 | PIN de embarque | 35 | ✅ |
+| RN-061 | Privacidade de contato (telefone fora dos DTOs, ligação mascarada) | 35 | ✅ (proxy de voz real ⏸ B-04) |
+| RN-062 | Alteração de destino com novo preço e aceite do motorista | — | ⬜ (o destino não muda durante a corrida) |
+| RN-063 | Fechamento atômico | 36 | ✅ |
+| RN-064 | Corrida em dinheiro (recebimento, troco, "não pagou", limite de dívida) | 36 | ✅ |
+| RN-065 | Diária/Assinatura: 100% só em dia; diária paga como requisito do despacho | 32, 36 | ✅ |
+| RN-066 | Avaliação (prazo, unicidade, fonte única de nota, tags) | 37 | ✅ (P2-04 ⏸) |
+| RN-067 | Gorjeta 100% ao motorista | 37 | ⏸ parcial (só pela carteira; Pix e cartão recusados com 409) |
+| RN-068 | Contestação de valor | 37 | ✅ |
+| RN-069 | Recibo gerado pelo servidor + e-mail | 37 | ✅ |
+| RN-070 | Push em todas as transições; notificação gravada com `users.id` | 37 | ✅ |
+| RN-071 | Vencimento de documentos do motorista | 37 | ✅ |
+| RN-072 | Localização em segundo plano do motorista online | 35 | ✅ |
+| RN-073 | Retomada da corrida ativa | 35 | ✅ |
+| RN-074 | Desempenho do motorista (aceitação, cancelamento, nota) | 37 | ✅ |
+| RN-075 | Alternância de perfil (mesma conta, dois papéis — D8) | 31 | ✅ |
+| RN-076 | Avaliação pendente pulável, com lembrete (D7) | 37 | ✅ |
+| RN-077 | Atributos da categoria (capacidade, bagagem, pet) | 33 | ✅ |
+| RN-078 | Agendamento pelo passageiro | 33 | ✅ |
+| RN-079 | Pix de corrida em aberto bloqueia nova corrida (409 `PIX_PENDENTE`) | 34 | ✅ |
+| RN-080 | Mensalidade do motorista por parcela (boleto/Pix/crédito/débito) | 34 | ✅ |
+| RN-081 | Diária por Pix com liberação automática | 34 | ✅ |
+
+Regras sem número RN, mas com o mesmo peso, ficam nas seções 32–37 com o ID da auditoria: D1/DEC-01 (Matriz fora da corrida), CAP-13 (método × contexto), F2-12 (dinâmica por demanda), COMP-F2-02, F4-03 (VIP/Favorito/Específico), F5-05 (chat da corrida), F6-02, F6-04, F7-09, COMP-F8-01, TELA-32 e TELA-40.
