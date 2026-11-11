@@ -4400,8 +4400,11 @@ export class CorridasService {
     };
   }
 
-  // Card 02 — Mensagem Rápida (unidirecional — ver CreateCorridaMensagens).
-  // Só o motorista da própria corrida pode enviar (ForbiddenException senão,
+  // Card 02 — Mensagem Rápida pré-definida, unidirecional (motorista →
+  // passageiro). O comentário da migration CreateCorridaMensagens ("o
+  // Passageiro ainda não tem app") é histórico: o app do passageiro existe e
+  // conversa pelo chat da corrida (F5-05, `ride.chat`); esta mensagem sai por
+  // `ride.driver_message`, que ele não exibe. Só o motorista da própria corrida pode enviar (ForbiddenException senão,
   // mesma checagem de posse já usada nas outras ações pós-aceite do card).
   async enviarMensagemRapida(corridaId: string, userId: string, texto: CorridaMensagemTexto): Promise<CorridaMensagem> {
     const motorista = await this.motoristasRepository.findOne({ where: { userId } });

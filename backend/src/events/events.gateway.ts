@@ -224,6 +224,15 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   // ─────────────────────────────────────────────────────────────────────
+  // Handlers LEGADOS (DOC-15): driver.location.update, ride.request,
+  // ride.accept, ride.arrived, ride.complete e ride.cancel não têm consumidor
+  // nos apps — o estado real é REST (CorridasService) e a posição do motorista
+  // chega por POST /tracking/location (P0-18), que emite `driver.location`.
+  // Ficam só como espelho na sala, com checagem de participação e rate limit.
+  // Catálogo dos eventos emitidos: doc/EVENTS.md §1.1.
+  // ─────────────────────────────────────────────────────────────────────
+
+  // ─────────────────────────────────────────────────────────────────────
   // driver.location.update  ─  motorista envia posição em tempo real
   // Payload: { rideId, lat, lng, heading?, speed? }
   // Broadcast: ride room → 'driver.location'

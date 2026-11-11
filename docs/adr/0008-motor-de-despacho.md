@@ -17,8 +17,11 @@ mesma corrida.
    Não há um "tick" global varrendo todas as corridas abertas.
 2. **Aceite como compare-and-set no banco**:
    `UPDATE corridas SET status='MOTORISTA_ACEITO', motorista_id=$m … WHERE id=$c
-   AND status IN ('SOLICITADA','BUSCANDO_MOTORISTA')` — quem recebe
-   `affected = 1` venceu; os demais recebem erro. Sem lock distribuído.
+   AND status = 'BUSCANDO_MOTORISTA'` — quem recebe `affected = 1` venceu; os
+   demais recebem erro. Sem lock distribuído. (Até a Etapa 4 da auditoria de
+   mobilidade o WHERE aceitava também `SOLICITADA`; EST-02 tirou — o aceite
+   nunca pula estado. O mesmo motorista é serializado por
+   `pg_advisory_xact_lock` para não aceitar duas corridas — RN-054.)
 3. **Identidade do JWT**: o motorista que aceita é resolvido do token, nunca do
    corpo; convocação, status ATIVO, tenant e vínculo motorista × veículo são
    validados em todo caminho (inclusive quando a Matriz age pela operação).

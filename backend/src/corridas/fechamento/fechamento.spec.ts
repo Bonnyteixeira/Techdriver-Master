@@ -1,5 +1,5 @@
 import { distanciaDaTrilha, trilhaUtilizavel, tetoDistanciaKm, PontoTrilha } from './medicao-trajeto';
-import { trajetoDentroDaCotacao, dinamicaDaCotacao, taxaEsperaServidor, pedagioValidado } from './valor-final';
+import { trajetoDentroDaCotacao, dinamicaDaCotacao, pedagioValidado } from './valor-final';
 
 const t0 = Date.UTC(2026, 10, 5, 12, 0, 0);
 const p = (lat: number, lng: number, seg: number): PontoTrilha => ({ lat, lng, em: new Date(t0 + seg * 1000) });
@@ -68,16 +68,7 @@ describe('P0-10 — cotado × final (valor-final)', () => {
   });
 });
 
-describe('F6-02 — espera e pedágio validados no servidor', () => {
-  const embarque = new Date(t0);
-  it('espera: minutos além do gratuito × preço/min, com teto', () => {
-    expect(taxaEsperaServidor({ inicioEspera: new Date(t0 - 12 * 60_000), embarque, gratuitoMin: 5, precoMinuto: 0.5 })).toEqual({ minutosCobrados: 7, valor: 3.5 });
-    expect(taxaEsperaServidor({ inicioEspera: new Date(t0 - 4 * 60_000), embarque, gratuitoMin: 5, precoMinuto: 0.5 }).valor).toBe(0);
-    expect(taxaEsperaServidor({ inicioEspera: new Date(t0 - 300 * 60_000), embarque, gratuitoMin: 5, precoMinuto: 10 }).valor).toBe(200);
-    expect(taxaEsperaServidor({ inicioEspera: null, embarque, gratuitoMin: 5, precoMinuto: 1 }).valor).toBe(0);
-    expect(taxaEsperaServidor({ inicioEspera: new Date(t0 - 12 * 60_000), embarque, gratuitoMin: 5, precoMinuto: 0 }).valor).toBe(0);
-  });
-
+describe('F6-02 — pedágio validado no servidor', () => {
   it('pedágio: positivo, 2 casas, até o teto da franquia', () => {
     expect(pedagioValidado(12.345, 100)).toEqual({ valor: 12.35, limitado: false });
     expect(pedagioValidado(150, 100)).toEqual({ valor: 100, limitado: true });

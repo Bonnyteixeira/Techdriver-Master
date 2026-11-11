@@ -52,27 +52,9 @@ export function dinamicaDaCotacao(c: {
   return { percentual: base > 0 ? +((taxas / base) * 100).toFixed(4) : 0, fixo: 0 };
 }
 
-// ─── F6-02 — taxa de espera calculada no servidor ──────────────────────────
-// Antes vinha digitada pelo motorista. Agora: minutos entre o início da espera
-// no embarque (`waiting_started_at`, ou o "CHEGUEI" — `arrived_at`) e o início
-// da viagem (`iniciado_at`), menos o tempo de espera gratuito da franquia
-// (CORRIDAS_CONFIG.tempoMaximoEsperaMinutos), × preço por minuto da categoria
-// (preço do Franqueado). Sem preço por minuto na categoria = sem taxa.
-export const TAXA_ESPERA_MAX = 200;
-export const ESPERA_MAX_MINUTOS_COBRADOS = 60;
-
-export function taxaEsperaServidor(p: {
-  inicioEspera: Date | string | null | undefined; embarque: Date | string | null | undefined;
-  gratuitoMin: number; precoMinuto: number;
-}): { minutosCobrados: number; valor: number } {
-  const ini = p.inicioEspera ? new Date(p.inicioEspera).getTime() : NaN;
-  const fim = p.embarque ? new Date(p.embarque).getTime() : NaN;
-  const preco = Math.max(0, Number(p.precoMinuto) || 0);
-  if (!Number.isFinite(ini) || !Number.isFinite(fim) || fim <= ini || !(preco > 0)) return { minutosCobrados: 0, valor: 0 };
-  const esperados = (fim - ini) / 60_000;
-  const minutosCobrados = Math.min(ESPERA_MAX_MINUTOS_COBRADOS, Math.max(0, Math.floor(esperados - Math.max(0, Number(p.gratuitoMin) || 0))));
-  return { minutosCobrados, valor: Math.min(TAXA_ESPERA_MAX, +(minutosCobrados * preco).toFixed(2)) };
-}
+// A taxa de espera não é calculada aqui: a fonte única é a fechada pelo
+// servidor no embarque (RN-058 — `calcularTaxaEspera` em
+// cancelamento-politica.ts, chamada por iniciar()); o fechamento só a lê.
 
 // ─── F6-02 — pedágio declarado pelo motorista ──────────────────────────────
 // Não há fonte automática de pedágio: o motorista declara, o servidor valida

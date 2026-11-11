@@ -33,7 +33,7 @@ export const Routes = {
   // Auth — Passenger Register (wizard dinâmico, 7 etapas + conclusão)
   PASSENGER_REG_SELFIE: 'PassengerRegSelfie',
   PASSENGER_REG_PERSONAL: 'PassengerRegPersonal',
-  // RN-038 / TELA-03 — confirmação do telefone por SMS.
+  // RN-038 / TELA-03 — confirmação do telefone por código (WhatsApp; SMS opcional).
   PASSENGER_REG_PHONE_OTP: 'PassengerRegPhoneOtp',
   PASSENGER_REG_ADDRESS: 'PassengerRegAddress',
   PASSENGER_REG_CREDENTIALS: 'PassengerRegCredentials',
@@ -49,7 +49,7 @@ export const Routes = {
   // Auth — Driver Register (wizard dinâmico, 10 etapas)
   DRIVER_REG_PHOTO: 'DriverRegPhoto',
   DRIVER_REG_PERSONAL: 'DriverRegPersonal',
-  // RN-038 / TELA-04 — confirmação do telefone por SMS.
+  // RN-038 / TELA-04 — confirmação do telefone por código (WhatsApp; SMS opcional).
   DRIVER_REG_PHONE_OTP: 'DriverRegPhoneOtp',
   DRIVER_REG_ADDRESS: 'DriverRegAddress',
   DRIVER_REG_VEHICLE: 'DriverRegVehicle',

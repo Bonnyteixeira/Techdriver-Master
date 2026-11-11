@@ -1,10 +1,23 @@
 # PRD.md — TechDriver Mobile
 
 **Product Requirements Document**
-**Versão:** 2.0
+**Versão:** 2.1
 **Status:** Aprovado para Desenvolvimento
 
-> **Nota de rastreabilidade (julho/2026):** este documento é a especificação de produto e não foi alterado nesta atualização de documentação técnica. A implementação atual já diverge dele em alguns pontos (ex.: cadastro de motorista tem 6 etapas, não 5 — inclui uma etapa de Credenciais; os menus ganharam o item "Aparência" para troca de tema). Essas divergências estão detalhadas em [`ARCHITECTURE.md`](./ARCHITECTURE.md) e [`FLOW.md`](./FLOW.md); avaliar se devem virar uma revisão v2.1 deste PRD.
+> **Revisão v2.1 (novembro/2026 — Etapa 8 da auditoria do fluxo de mobilidade, DOC-12/13/14).** Alinhada ao app implementado nas Etapas 1–7; quando este PRD e o código divergirem, vale o código (`CLAUDE.md`). Fluxos reais em [`FLOW.md`](./FLOW.md), rotas em [`API.md`](./API.md), regras em `doc/BUSINESS_RULES.md` (§38).
+
+---
+
+## Changelog v2.0 → v2.1
+
+| # | Mudança | Motivo |
+|---|---------|--------|
+| 1 | O motorista **escolhe** a modalidade de cobrança entre as que a franquia oferece (Seções 4, 9, 20) | É o que o produto implementou: a franquia define as modalidades e os valores; o motorista escolhe a sua no cadastro e ela rege a comissão (`motoristas.billing_plan_id`) |
+| 2 | Status do motorista são os reais do sistema; "Aprovado" = `ATIVO` (Seção 8) | Não existe status "Aprovado" |
+| 3 | Push de cadastro/documentos aprovado ou reprovado é real; cidade sugerida por GPS no onboarding; estado "fora da área" na solicitação (Seções 5, 10, 17) | Implementados nas Etapas 1, 3 e 7 (PUSH-05/06, COMP-F0-01, RN-043) |
+| 4 | Não há cancelamento depois do embarque (Seção 14.1) | Decisão EST-01: EM_ANDAMENTO termina pelo fechamento ou pelo SOS |
+| 5 | Cadastros com etapas de OTP do telefone, endereço, credenciais e (motorista) CNH, veículo, serviços e modalidade (Seções 7 e 8) | Wizards reais (RN-038, RN-039) |
+| 6 | Forma de pagamento: Pix é pós-pago (gerado no fim da corrida) e há Dinheiro (Seção 14.1/15) | Decisões D2/D3 e RN-064 |
 
 ---
 
@@ -13,7 +26,7 @@
 | # | Mudança | Motivo |
 |---|---------|--------|
 | 1 | Hierarquia de configuração definida: **franquia = unidade operacional por cidade** | v1.0 não distinguia cidade de operador; uma cidade pode ter apenas uma franquia ativa, mas a franquia é a entidade que carrega a configuração |
-| 2 | Modelo de cobrança do motorista deixa de ser escolha do motorista | É definido e pode ser alterado exclusivamente pela franquia daquela cidade |
+| 2 | Modelo de cobrança do motorista deixa de ser escolha do motorista (**revertido na v2.1** — o motorista escolhe entre as modalidades da franquia) | É definido e pode ser alterado exclusivamente pela franquia daquela cidade |
 | 3 | Detecção automática de cidade por geolocalização | App nunca trava por o passageiro estar fora da cidade selecionada no onboarding |
 | 4 | Adicionado estado de "nenhum motorista disponível" | Lacuna do fluxo de corrida |
 | 5 | Cancelamento dividido em pré-match e pós-match | `cancellation_fee_brl` só se aplica pós-match |
@@ -86,9 +99,9 @@ O aplicativo será **único**. Não existirão aplicativos separados para passag
 Este é o conceito estrutural central do produto e substitui a ambiguidade da v1.0.
 
 - A **franquia** é a entidade operacional. Cada franquia atua em uma cidade.
-- Toda configuração relevante para o app — documentos exigidos no cadastro de motorista, modelo de cobrança vigente — é definida **pela franquia**, nunca pelo usuário final.
-- O motorista **não escolhe** seu modelo de cobrança. Ele opera sob a configuração vigente da franquia à qual está vinculado.
-- Se a franquia alterar a configuração (ex.: trocar de comissão para assinatura), a mudança é refletida no app do motorista na próxima sincronização, sem ação do usuário.
+- Toda configuração relevante para o app — documentos exigidos no cadastro de motorista, modalidades de cobrança oferecidas e seus valores, tarifas, formas de pagamento — é definida **pela franquia**.
+- O motorista **escolhe**, no cadastro, uma das modalidades de cobrança que a franquia oferece (comissão, diária, assinatura ou híbrido); é essa escolha que rege a comissão das corridas dele. Valores e regras da modalidade são sempre os do servidor.
+- Se a franquia alterar a configuração, a mudança é refletida no app do motorista na próxima sincronização, sem ação do usuário.
 - O app nunca armazena ou decide essas regras localmente — apenas exibe o que a API retorna para aquele contexto de franquia.
 
 ---
@@ -116,6 +129,8 @@ Após o onboarding, a cidade ativa do passageiro **não é fixa**. O app utiliza
 - A seleção manual da Tela 03 serve apenas como contexto inicial (ex.: para pré-carregar idioma/moeda); a cidade operacional real é sempre a detectada por GPS quando disponível.
 - Motorista **não** tem detecção automática de cidade — seu vínculo de franquia é fixo, definido na aprovação do cadastro (Seção 8).
 
+> **Implementado (v2.1):** a lista vem de `GET /public/franchise-locations` (só cidades com franquia `ATIVO`) e a cidade é **sugerida pelo GPS** no onboarding (COMP-F0-01), com confirmação do usuário. Depois do onboarding a troca de cidade é manual (`ChangeCity`) — não há troca automática de franquia pelo GPS em segundo plano. Cidade cuja operação não está pronta responde 409 `TENANT_NOT_PRODUCTION_READY` e o app mostra "serviço indisponível" com atalho para trocar de cidade (RN-036).
+
 ### Tela 04 — Escolha de Perfil
 **Objetivo:** Definir tipo de usuário.
 **Opções:** Passageiro (solicitar corridas) / Motorista (receber corridas).
@@ -141,6 +156,8 @@ Após o onboarding, a cidade ativa do passageiro **não é fixa**. O app utiliza
 
 **Resultado:** Conta criada, acesso imediato.
 
+> **Implementado (v2.1):** Selfie → Dados pessoais → Código do telefone (OTP por WhatsApp, SMS opcional — RN-038) → Endereço → Credenciais → Contato de emergência → Pagamento → Termos versionados com consentimento LGPD (RN-040). O passageiro sai `ATIVO`.
+
 ---
 
 ## 8. Cadastro de Motorista
@@ -157,17 +174,23 @@ Após o onboarding, a cidade ativa do passageiro **não é fixa**. O app utiliza
 
 **Resultado:** Conta enviada para análise.
 
-**Status possíveis:**
-- `Em análise`
-- `Aprovado` → vinculado à franquia da cidade selecionada, opera sob a configuração vigente dela (Seção 9)
-- `Reprovado` → ver fluxo de reenvio abaixo
+> **Implementado (v2.1):** Foto → Dados pessoais e CNH (número, categoria compatível com o veículo e validade — RN-039) → Código do telefone (OTP) → Endereço → Veículo e categoria → Documentos (lista da franquia) → Serviços → Dados bancários → Credenciais → Contrato → Modalidade de cobrança → Conclusão.
+
+**Status reais** (`MotoristaSatus`; não existe status "Aprovado" — o aprovado é `ATIVO`):
+- `PENDENTE` / `EM_ANALISE` — cadastro enviado, aguardando a franquia
+- `DOCUMENTACAO_PENDENTE` / `AGUARDANDO_CORRECAO` — falta ou precisa corrigir documento (inclusive documento obrigatório vencido — RN-071)
+- `ATIVO` → aprovado: vinculado à franquia da cidade, entra no modo operacional (Online e ofertas — RN-037), sob a modalidade que escolheu (Seção 9)
+- `REPROVADO` → ver fluxo de reenvio abaixo
+- `SUSPENSO` / `BLOQUEADO` / `INATIVO` — fora de operação por decisão da franquia
+
+Todo status diferente de `ATIVO` abre a tela de situação da conta, com o motivo e as pendências vindos da API (`GET /motoristas/me/account-status`). Aprovação, reprovação e bloqueio chegam por **push** (PUSH-05), além da notificação in-app; documento aprovado/reprovado também (PUSH-06).
 
 ### Fluxo de Reenvio (Reprovação)
 
 Quando o status é `Reprovado`, o app exibe:
 - O(s) motivo(s) da reprovação, por documento (campo retornado pela API, não inferido pelo client)
 - Opção de reenviar **apenas os documentos reprovados** (não é necessário refazer o cadastro completo)
-- Após reenvio, o status volta para `Em análise`
+- Após reenvio, o status volta para `EM_ANALISE`
 - Não há limite de tentativas definido neste documento — a regra de bloqueio após N reprovações, se existir, é responsabilidade do backend/Painel Master e é apenas refletida pelo app (ex.: mensagem de "cadastro bloqueado, contate o suporte").
 
 ---
@@ -176,10 +199,10 @@ Quando o status é `Reprovado`, o app exibe:
 
 Esta seção substitui a antiga "Regras de Operação por Cidade" da v1.0.
 
-- A franquia escolhe, para sua cidade, um entre três modelos: **Comissão**, **Assinatura** ou **Híbrido** (mensalidade reduzida + comissão reduzida).
-- **O motorista não escolhe e não troca seu modelo.** O app exibe o modelo vigente, mas o controle de qual modelo está ativo pertence exclusivamente à franquia.
-- Se a franquia alterar o modelo, o app reflete a mudança a partir da próxima sincronização — o motorista é notificado (Seção 17).
-- O app exibe, na Carteira/Ganhos do motorista, o modelo vigente e o detalhamento correspondente (percentual de comissão, valor de mensalidade, ou ambos no caso híbrido), sempre como dado vindo da API.
+- A franquia define, para sua cidade, quais modalidades oferece e com que valores: **Comissão**, **Diária**, **Assinatura** e **Híbrido** (parte fixa + comissão).
+- **O motorista escolhe a modalidade no cadastro**, entre as oferecidas (etapa "Modalidade"). A escolha fica no cadastro dele e rege a comissão das corridas; sem escolha, vale o plano principal da franquia.
+- Diária e Assinatura só dão 100% da corrida ao motorista **em dia** (diária paga hoje, assinatura sem parcela atrasada — RN-065); motorista de Diária/Híbrido sem a diária paga não fica online. A diária é paga por Pix no app (RN-081); a mensalidade, por parcela em boleto, Pix ou cartão (RN-080).
+- O app exibe, em "Meu plano e pagamentos", na Carteira e no resumo de cada corrida, a modalidade e o detalhamento (percentual aplicado, valores, parcelas), sempre como dado vindo da API.
 
 ---
 
@@ -195,7 +218,7 @@ Tela principal operacional, baseada em mapa.
 - Categorias de veículo
 - Solicitar corrida
 - Histórico recente
-- Indicador de "fora de área de cobertura", se aplicável
+- Indicador de "fora de área de cobertura", se aplicável — implementado na solicitação: embarque fora da área da franquia mostra "Fora da área de atendimento", com atalho para trocar o embarque, e não segue para a confirmação (RN-043)
 
 ---
 
@@ -208,7 +231,7 @@ Tela principal operacional, baseada em mapa (mesmo comportamento de exclusividad
 - Receber corridas
 - Navegação
 - Status operacional
-- Indicador do modelo de cobrança vigente (somente leitura)
+- Indicador da modalidade de cobrança (a escolhida no cadastro; valores somente leitura)
 
 ---
 
@@ -241,9 +264,9 @@ Motorista Aceita              Exibir estado de indisponibilidade
    ↓                          + opção de tentar novamente
 Mapa entra em modo full-screen exclusivo (a partir daqui)
    ↓
-Motorista a Caminho ──► [Cancelar] (pré-match: sem custo)
+Motorista a Caminho / Chegou ──► [Cancelar] (taxa da categoria fora da janela grátis — RN-055)
    ↓
-Em Viagem ──► [Cancelar] (pós-match: sujeito a cancellation_fee_brl, se aplicável)
+Em Viagem (sem cancelamento — termina no destino ou pelo SOS)
    ↓
 Finalizada
    ↓
@@ -252,13 +275,14 @@ Mapa sai do modo full-screen
 Avaliação
 ```
 
-**Escolha de forma de pagamento:** ocorre **antes** de solicitar a corrida, não depois. O passageiro confirma a forma de pagamento (cartão salvo, PIX, carteira) na tela de confirmação, antes do botão "Solicitar".
+**Escolha de forma de pagamento:** ocorre **antes** de solicitar a corrida, não depois. O passageiro confirma a forma de pagamento (cartão salvo, Pix, carteira ou dinheiro — as que a franquia liberou) na tela de confirmação, antes do botão "Solicitar". O cartão é pré-autorizado pelo valor cotado; o **Pix é pós-pago**: o QR é gerado no fim da corrida pelo valor final do servidor (D3).
 
 **Estado "Nenhum motorista disponível":** se a busca expirar sem aceite, o app exibe tela dedicada com opção de tentar novamente ou cancelar a solicitação. Esse estado não é um erro — é um resultado esperado do fluxo.
 
 **Cancelamento — dois fluxos distintos:**
-- **Pré-match** (durante "Buscar Motorista" ou "Motorista a Caminho" antes do motorista chegar): cancelamento livre, sem taxa.
-- **Pós-match com regra de taxa** (a partir do momento definido pela API como sujeito a taxa): exibe valor de `cancellation_fee_brl`, se configurado pela franquia, antes de confirmar o cancelamento.
+- **Pré-match** (durante "Buscar Motorista"): cancelamento livre, sem taxa.
+- **Pós-match** (motorista aceito, a caminho ou no local): grátis dentro da janela da categoria contada do aceite; fora dela, ou com o motorista no local, a taxa de cancelamento da categoria. O app mostra o valor de `GET /corridas/:id/taxa-cancelamento` antes de confirmar (RN-055).
+- **Depois do embarque não há cancelamento** (EST-01).
 - O app nunca calcula a taxa — apenas exibe o valor retornado pela API para aquele estado da corrida.
 
 ### 14.2 Fluxo do Motorista
@@ -289,8 +313,8 @@ O mapa ocupa 100% da tela **exclusivamente** durante corrida ativa (do momento d
 
 ## 15. Módulo Financeiro
 
-**Passageiro:** Cartões, PIX, Carteira.
-**Motorista:** Ganhos, Extrato, Repasses, Saques — todos exibindo o modelo de cobrança vigente da franquia (Seção 9) como contexto, nunca editável pelo motorista.
+**Passageiro:** Cartões (cadastrados pelo SDK do gateway — o app nunca vê número nem CVV), Pix, Carteira, Dinheiro.
+**Motorista:** Ganhos, Extrato, Repasses, Saques, Meu plano (mensalidade/diária) — todos exibindo a modalidade de cobrança do motorista (Seção 9) como contexto; valores e regras nunca editáveis pelo motorista.
 
 ---
 
@@ -309,7 +333,7 @@ O botão SOS permanece acessível como **overlay flutuante persistente**, sobrep
 
 **Eventos:** Corridas, Pagamentos, Aprovações de cadastro/documentos, Mudança de modelo de cobrança (motorista), Promoções, Alertas de Segurança.
 
-Push em tempo real.
+Push em tempo real. **Implementado (v2.1):** push FCM real para as transições da corrida e do pagamento, cadastro aprovado/reprovado/bloqueado (PUSH-05), documento aprovado/reprovado e vencimento (PUSH-06, RN-071), saque processado (PUSH-07) e gorjeta — toda notificação também fica na lista do app (RN-070).
 
 ---
 
@@ -333,7 +357,7 @@ O aplicativo consome uma única API central. **Nenhuma regra de negócio é proc
 |---|---|
 | Calcular valor de corrida ou tarifa | Exibir valor retornado pela API |
 | Calcular `cancellation_fee_brl` | Exibir valor retornado pela API para o estado atual da corrida |
-| Decidir se motorista pode trocar modelo de cobrança | App nem exibe essa opção — não existe no client |
+| Decidir quais modalidades de cobrança existem e seus valores | Exibir as modalidades da API (`/drivers/registration/billing-modalities`); o motorista só escolhe uma delas no cadastro |
 | Validar se documento enviado é o exigido | Exibir lista de documentos exigidos vinda da API; validação de conteúdo é 100% backend |
 | Decidir se franquia está ativa na cidade detectada | Consultar API a cada mudança relevante de localização |
 | Persistir regra de negócio em cache local além do necessário para UX offline-first | Cache apenas para leitura/exibição; toda escrita é validada pela API |
