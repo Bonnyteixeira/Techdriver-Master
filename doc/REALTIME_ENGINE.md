@@ -106,48 +106,41 @@ Motorista deve estar dentro da área permitida.
 
 Enviar a corrida para os motoristas elegíveis.
 
-**Modelos Suportados**
+**Modelos implementados** (`backend/src/dispatch`, ADR-0008)
 
-**Mais Próximo**
+**Leilão — `OFERTA_ABERTA` (padrão)**
 
-Envia para: motorista mais próximo
+Modelo: Aceitou Primeiro. Até `maxMotoristas` (padrão 10) elegíveis mais próximos recebem ao mesmo tempo; o primeiro aceite vence (UPDATE condicional no Postgres, sem trava em Redis).
 
-**Rodízio**
+**Mais Próximo — `PROXIMIDADE`**
 
-Envia seguindo ordem configurada.
+Um motorista por vez, do mais próximo ao mais distante.
 
-**Motorista Específico**
+**Rodízio — `FILA_ROTATIVA`**
 
-Corrida enviada diretamente.
+Um por vez, pelo critério configurado: mais tempo sem corrida (padrão), menos corridas no dia, ordem de entrada ou aleatório.
 
-**Leilão**
+**Híbrido — `INTELIGENTE`**
 
-Modelo: Aceitou Primeiro
+Um por vez, pela pontuação 0,6 × proximidade + 0,4 × nota.
 
-Todos recebem simultaneamente. Primeiro que aceitar recebe a corrida.
+**Não existem** (decisão F4-03): Motorista Específico, Favorito, VIP e Prioridade por nível. `FAVORITO`/`ESPECIFICO` ainda são aceitos na configuração, mas o motor convoca pelo método de fallback (`aposTempoEsgotado`) ou por Proximidade e registra o `algoritmoAplicado` real (`doc/BUSINESS_RULES.md` §9 e §32).
 
-**Prioridade**
+**Ciclo da busca (RN-053).** Começa quando a corrida entra em `BUSCANDO_MOTORISTA` (depois do pagamento garantido e da aprovação operacional). Cada corrida tem um job próprio de follow-up (BullMQ) que expande o raio — padrão 3 km, +1 km a cada 10 s, até 10 km — e convoca a próxima onda. Quem recusou ou deixou a oferta vencer não é reconvocado; com "Reencaminhar corridas recusadas" a recusa passa a corrida na hora ao próximo. Fim da janela sem aceite: `CANCELADA` com `MOTORISTA_NAO_ENCONTRADO` e estorno.
 
-Prioriza:
-
-- Motoristas VIP
-- Motoristas Preferenciais
-
-**Híbrido**
-
-Combinação de regras.
+**Proximidade no banco (D9).** O filtro de raio roda no Postgres com índice GIST — hoje pelo fallback `cube` + `earthdistance`, porque a imagem não tem PostGIS (B-06); a troca para `ST_DWithin` fica atrás da interface `BuscaProximidade` (`doc/ARCHITECTURE.md` §4.1).
 
 ---
 
 ## 6. CONFIGURAÇÃO POR CATEGORIA
 
-Cada categoria pode possuir modelo de despacho próprio.
+Cada categoria pode possuir método de despacho e raio próprios (Central de Despacho › Regras por Categoria); sem regra da categoria vale o método geral da franquia.
 
 Exemplo:
 
-- Comum → Leilão
-- Executivo → Mais Próximo
-- Black → Prioridade
+- Comum → `OFERTA_ABERTA`
+- Executivo → `PROXIMIDADE`
+- Black → `INTELIGENTE`
 
 ---
 
@@ -180,6 +173,8 @@ Configurável. Exemplo:
 - Precisão GPS
 - Timestamp
 
+**Implementação.** O app do motorista online envia a posição por `POST /tracking/location` — também em segundo plano (TaskManager com foreground service, RN-072). O servidor grava em `tracking_locations` (`ride_id` só quando a corrida é do motorista do JWT; ping sem corrida é associado à corrida ao vivo dele), repassa ao passageiro por WS `driver.location` na sala da corrida (P0-18) e marca a zona de chegada (100 m) do embarque e das paradas (`driver.near_pickup`/`driver.near_stop`, RN-059). Essa trilha é a fonte da distância do fechamento (RN-042). "Online" para o despacho = ping nos últimos 5 min.
+
 ---
 
 ## 8. LIVE OPERATIONS ENGINE
@@ -210,24 +205,18 @@ Tecnologias:
 - WebSocket
 - Socket.IO
 
-**Eventos — Motorista**
+Implementação: `backend/src/events/events.gateway.ts` (Socket.IO, JWT no handshake, salas `user:<id>`, `tenant:<id>`, `tenant:<id>:ops` e `ride:<id>`). O WS só avisa — toda mudança de estado é REST.
 
-- driver.connected
-- driver.disconnected
-- driver.location.updated
+**Eventos reais** (catálogo completo e salas em `doc/EVENTS.md` §1.1):
 
-**Eventos — Passageiro**
+- Motorista: `ride.offer` (convocação), `driver.near_pickup`, `driver.near_stop`, `RIDE_FINISHING`, `ride.cancelled`, `driver.diaria.confirmada`
+- Passageiro: `ride.accepted`, `driver.location`, `ride.pin_regenerated`, `ride.redispatched`, `ride.cancelled`, `ride.payment.updated`
+- Os dois: `ride.chat`, `notification.new`, `urban.updated`
+- Painel (sala `:ops`): linha do tempo da corrida em `ride_events` (`RIDE_ACCEPTED`, `DRIVER_EN_ROUTE`, `DRIVER_ARRIVED`, `RIDE_STARTED`, `RIDE_COMPLETED`, `RIDE_CANCELLED`, `DISPATCH_WAVE_EXPANDED`, `PAYMENT_CONFIRMED`…), `sos.*`, `cadastro.novo`
 
-- passenger.connected
-- passenger.disconnected
+Não existem: `driver.connected`/`disconnected`, `passenger.connected`/`disconnected`, `ride.created`, `ride.started`, `ride.finished`. Os handlers cliente→servidor `ride.request`, `ride.accept`, `ride.arrived`, `ride.complete`, `ride.cancel` e `driver.location.update` são legados, sem consumidor nos apps (só espelham na sala).
 
-**Eventos — Corridas**
-
-- ride.created
-- ride.accepted
-- ride.started
-- ride.finished
-- ride.cancelled
+**Reconexão (RN-073).** Ao reconectar, o app volta às salas `ride:<id>` das corridas acompanhadas e a corrida ativa é reaberta pela consulta ao servidor.
 
 ---
 
@@ -285,7 +274,7 @@ Garantir que o motorista perceba novas corridas.
 
 ## 12. TIMER DE ACEITAÇÃO
 
-Cada corrida possui tempo máximo de aceite.
+Cada **oferta** possui tempo máximo de aceite (`tempoAceiteSeg`, padrão 15 s), contado por motorista convocado (RN-053).
 
 Exemplo:
 
@@ -295,9 +284,11 @@ Exemplo:
 
 Ao expirar:
 
-- Próximo Motorista
-- Nova Rodada
-- Cancelamento
+- Próximo Motorista (a oferta vencida sai da lista do motorista; aceite fora do prazo → 409 `OFFER_EXPIRED`)
+- Nova Rodada (expansão do raio pelo job de follow-up)
+- Cancelamento (`MOTORISTA_NAO_ENCONTRADO` quando a janela inteira acaba sem aceite)
+
+Com o app em segundo plano a oferta toca como notificação de prioridade máxima repetida até abrir o app ou expirar (RN-072).
 
 ---
 
