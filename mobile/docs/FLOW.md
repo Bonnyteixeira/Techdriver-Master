@@ -1,233 +1,179 @@
 # FLOW.md — TechDriver Mobile
 
-> Atualizado em julho/2026 a partir do código real. Cada fluxo indica o **comportamento atual** (UI implementada, dados mockados, sem backend) e, quando relevante, o **comportamento alvo** descrito no PRD (para quando a API existir).
+> Atualizado em novembro/2026 (Etapa 8 da auditoria do fluxo de mobilidade, DOC-09/DOC-22) a partir do código real, depois das Etapas 1–7. Os fluxos abaixo falam com o backend de verdade (`EXPO_PUBLIC_API_URL`) — a versão anterior deste arquivo (julho/2026) descrevia telas com dados mockados e timers locais, que não existem mais. Regras de negócio citadas como RN-0XX estão em `doc/BUSINESS_RULES.md` (catálogo na §38); rotas em `mobile/docs/API.md`; eventos de tempo real em `doc/EVENTS.md` §1.1.
+
+Rotas de tela: `src/navigation/routes.ts`. Regra visual do projeto: nenhuma tela cobre a logo (`ScreenHeader` + `LOGO_SAFE_TOP`).
 
 ---
 
-## 1. Fluxo de Inicialização do App
+## 1. Inicialização do app
 
 ```
 App.tsx
-  └── AuthProvider
-        ├── isLoading = true
-        ├── Token no SecureStore?
-        │     ├── SIM → GET /auth/me
-        │     │           ├── OK  → user setado
-        │     │           └── 401 → limpar SecureStore, user = null
-        │     └── NÃO → user = null
-        ├── Timeout de segurança de 1.5s força isLoading = false de qualquer forma
-        └── AppNavigator decide a stack (ver ARCHITECTURE.md → seção Navegação):
-              1. __DEV__ && devHomeRole setado  → pula direto para Driver/PassengerNavigator (atalho de dev)
-              2. !onboardingDone                → OnboardingNavigator
-              3. !isAuthenticated                → AuthNavigator
-              4. role === 'driver'/'passenger'   → Driver/PassengerNavigator
+  └── AuthProvider — token no SecureStore? → GET /auth/me (401 → limpa a sessão)
+        └── AppNavigator (espera o auth e a reidratação do app.store)
+              1. __DEV__ && devHomeRole           → atalho de dev direto para a Home
+              2. !onboardingDone                   → OnboardingNavigator
+              3. !isAuthenticated                  → AuthNavigator
+              4. biometria ligada e não confirmada → BiometricGate
+              5. consulta de boot                  → AppBootGate (termos pendentes + primer)
+              6. termos com versão nova            → TermsReconsent (RN-040)
+              7. primer de permissões pendente     → PermissionsPrimer (TELA-06, uma vez por aparelho e perfil)
+              8. perfil ativo da sessão            → DriverNavigator | PassengerNavigator
+```
+
+- **Prontidão da cidade (RN-036).** Login, cadastro e criação de corrida numa operação não pronta respondem 409 `TENANT_NOT_PRODUCTION_READY`; o app abre `ServiceUnavailable` com atalho para `ChangeCity`.
+- **Retomada (RN-073).** Ao abrir, o app consulta `GET /corridas/minha-ativa` e reabre a tela da corrida em curso conforme o status; o socket, ao reconectar, volta às salas `ride:<id>`.
+- **Lembrete de avaliação (RN-076).** O passageiro com corrida finalizada sem avaliação recebe um lembrete na próxima abertura (uma vez por corrida).
+
+---
+
+## 2. Onboarding
+
+```
+Splash → Welcome → Country → ProfileSelection
+```
+
+- `Country`: país → estado → cidade vindos de `GET /public/franchise-locations` (só cidades com franquia `ATIVO`), já com o `tenantId` de cada cidade. A cidade pode ser sugerida pelo GPS (`cityByGps.ts`, COMP-F0-01); o usuário confirma ou troca.
+- `ProfileSelection`: passageiro ou motorista → `pendingRole` + `onboardingDone` → AuthNavigator (login ou cadastro do perfil escolhido).
+
+---
+
+## 3. Autenticação e cadastro
+
+**Login** (`POST /auth/login`): pode devolver tokens ou uma etapa intermediária com `tempToken` — MFA (`MfaVerify`), configuração obrigatória de MFA ou troca de senha obrigatória (`PasswordChangeRequired`) (P0-15). Recuperação de senha em `ForgotPassword`. Biometria opcional por aparelho.
+
+**Cadastro de passageiro** (wizard, sai `ATIVO`):
+
+```
+Selfie → Dados pessoais → Código do telefone (OTP) → Endereço → Credenciais → Contato de emergência → Pagamento → Termos
+```
+
+**Cadastro de motorista** (wizard, sai `PENDENTE`/`EM_ANALISE`):
+
+```
+Foto → Dados pessoais (com CNH — RN-039) → Código do telefone (OTP) → Endereço → Veículo e categoria
+  → Documentos → Serviços → Dados bancários → Credenciais → Contrato → Modalidade de cobrança → Conclusão
+```
+
+- **OTP (RN-038):** `POST /public/phone-verification/send` e `/verify`; o código sai por **WhatsApp** (padrão) ou SMS, e a tela mostra o canal informado pela resposta. O token do telefone verificado é consumido no cadastro.
+- **Envio:** JSON (`POST /passengers/register`, `POST /drivers/register`), com selfie e fotos em base64 — não é multipart. Tipos de documento, categorias, serviços, contrato e modalidades vêm do tenant (`/drivers/registration/*`), nada fixo no app.
+- **Termos (RN-040):** a versão vigente vem de `GET /public/legal-terms` e é aceita no cadastro, com o consentimento LGPD.
+- **Modalidade:** o motorista **escolhe** a modalidade de cobrança entre as oferecidas pela franquia (comissão, diária, assinatura, híbrido).
+- **Mesma conta, dois perfis (RN-075):** passageiro vira motorista pelo mesmo autocadastro (`POST /drivers/register/existing-account`); motorista cria o perfil de passageiro aceitando os termos; `SwitchProfile` troca o perfil ativo (reemite a sessão).
+
+---
+
+## 4. Corrida — passageiro
+
+```
+PassengerHome
+  └── destino → PassengerRideRequest
+        ├── busca de endereço (Places), embarque ajustável (PassengerPickupAdjust), até 3 paradas
+        ├── categorias com preço: POST /corridas/estimar/lote (servidor; fora da área → estado "Fora da área", RN-043)
+        ├── detalhe da categoria (PassengerCategoryDetail — capacidade, bagagem, pet, RN-077)
+        ├── agendar → PassengerScheduleRide (RN-078) · lista em PassengerScheduledRides
+        └── escolhe categoria → POST /corridas/estimar → cotação travada (quoteId, 300 s — RN-041)
+              └── PassengerRideConfirmPayment
+                    ├── formas liberadas: GET /passengers/me/payment-config (RN-045)
+                    ├── POST /corridas com quoteId + Idempotency-Key (RN-051)
+                    ├── cartão: AGUARDANDO_PAGAMENTO (pré-autorização) → recusado → PassengerPaymentFailed
+                    │     (nova tentativa na mesma corrida, outro cartão ou Pix)
+                    └── PassengerRideTracking (busca de motorista)
+                          ├── WS ride.accepted → PassengerRideActive
+                          ├── fim da janela sem aceite → PassengerNoDriverFound (RN-053)
+                          └── cancelar: taxa mostrada antes (GET /corridas/:id/taxa-cancelamento, RN-055)
+
+PassengerRideActive (MOTORISTA_ACEITO → A_CAMINHO → CHEGOU → EM_ANDAMENTO)
+  ├── mapa ao vivo: WS driver.location + GET /corridas/:id/motorista/posicao (P0-18); ETA real (F5-02)
+  ├── dados do motorista e do veículo; PIN de embarque visível só aqui (RN-060)
+  ├── contador de espera com a mesma conta do servidor (RN-058)
+  ├── chat da corrida (PassengerRideChat, F5-05) e ligação mascarada (POST /corridas/:id/ligar — 503 até B-04, RN-061)
+  ├── WS ride.redispatched → volta à busca (motorista desistiu, RN-056) · ride.cancelled → Home
+  └── SOS sempre visível → PassengerSOS
+        └── FINALIZADA → PassengerRideCompleted
+              ├── Pix (pós-pago, D3) → PassengerPixPayment (QR do valor final, validade do servidor;
+              │     confirmação por WS ride.payment.updated; vencido → reemitir — RN-079)
+              ├── avaliação pulável com tags (RN-066/RN-076) · gorjeta (PassengerTip, RN-067)
+              └── recibo do servidor (PassengerRideReceipt, RN-069) · contestação (PassengerFareDispute, RN-068)
+```
+
+Histórico (`PassengerHistory` → `PassengerRideDetail`): recibo, contestação, objeto esquecido (`PassengerLostFound`, F7-09).
+
+---
+
+## 5. Corrida — motorista
+
+```
+DriverHome
+  ├── conta não ATIVA → DriverAccountStatus (situação, motivo e pendências — RN-037)
+  ├── Online/Offline: POST /motoristas/:id/status — o servidor decide
+  │     (403 DIARIA_PENDENTE → CTA "Pagar diária via Pix"; 403 DIVIDA_LIMITE — RN-064/065)
+  ├── online: GPS também em segundo plano (POST /tracking/location, foreground service — RN-072)
+  └── oferta: WS ride.offer (+ polling de 15 s) → GET /corridas/oferta-pendente
+        → DriverRideOfferOverlay (timer próprio da oferta, som; em segundo plano, alerta MAX repetido)
+              ├── recusar → PATCH /corridas/:id/recusar
+              └── aceitar → PATCH /corridas/:id/aceitar (409 DRIVER_BUSY se já estiver em outra — RN-054)
+                    └── DriverRideActive
+                          ├── a caminho → "Cheguei" só perto do embarque (RN-059; WS driver.near_pickup)
+                          ├── chegou → espera ao vivo; no-show depois da tolerância (RN-057)
+                          ├── PIN digitado pelo motorista → PATCH /corridas/:id/iniciar (RN-060)
+                          ├── paradas: chegar/concluir; chat e ligação mascarada; desistir antes do embarque = redespacho
+                          └── finalizar → PATCH /corridas/:id/finalizar (servidor mede o trajeto — RN-042/RN-063)
+                                ├── dinheiro → "Receba em dinheiro" (recebi + troco | não pagou — RN-064)
+                                └── DriverRideSummary — "Seu ganho nesta corrida" (TELA-32)
+```
+
+Depois: avaliar o passageiro agora ou em `DriverRatePassengerLater` (RN-076). Histórico e ganhos (`DriverHistory`, `DriverEarnings`) reabrem o resumo da corrida; `DriverPerformance` mostra aceitação, cancelamento e nota com a fórmula (RN-074).
+
+`DriverRides` é só o simulador de oferta de desenvolvimento (`__DEV__`, `MOCK_RIDE_OFFERS`); a oferta real é o overlay.
+
+---
+
+## 6. Carteira, plano e recebimentos — motorista
+
+```
+DriverWallet — saldo e extrato reais (GET /wallets/me, /wallets/me/transactions), regra de repasse (GET /operational-rules/me)
+  └── DriverWithdraw — saque (POST /withdrawal-requests/minha; o valor fica bloqueado até PAGO)
+DriverPaymentMethods — contas bancárias e chaves Pix (uma principal de cada)
+DriverPlanAndPayments — modalidade, parcelas da mensalidade (boleto/Pix/cartão — RN-080) e Pix da diária de hoje
+  (WS driver.diaria.confirmada libera na hora com liberação automática — RN-081)
 ```
 
 ---
 
-## 2. Fluxo de Onboarding
+## 7. Veículo e documentos — motorista
 
-```
-SplashScreen
-    └── DevNavBar → próxima
-
-WelcomeScreen
-    ├── Imagem de fundo vem de assets[tema ativo].welcome (ThemeProvider)
-    ├── Botão "Vamos Começar!" → CountryScreen
-    └── DevNavBar ‹ / ›
-
-CountryScreen  ← tela ÚNICA e real de localização hoje
-    ├── Formulário com 3 dropdowns modais: País → Estado → Cidade
-    ├── Dados 100% estáticos (COUNTRIES, BR_STATES, CITIES — mapa fixo de +25 estados BR)
-    └── DevNavBar ‹ / › → ProfileSelectionScreen
-
-ProfileSelectionScreen
-    ├── Escolha Passageiro / Motorista
-    └── setPendingRole(role) + setOnboardingDone(true) → AuthNavigator (Login ou wizard de cadastro, conforme pendingRole)
-```
-
-> ⚠️ **Telas órfãs**: `onboarding/location/StateScreen.tsx` e `CityScreen.tsx` existem no código mas **não são referenciadas por nenhum fluxo de navegação atual** — `CountryScreen` já resolve país/estado/cidade sozinha em um único formulário. Provavelmente resquício de uma etapa anterior de refatoração; considerar removê-las ou finalizar a migração para telas separadas.
+- `DriverVehicle`: dados do veículo vinculado (`GET /veiculos/me`); `DriverVehiclePhotos`: fotos por posição definida pela plataforma (TELA-40).
+- `DriverDocuments` → `DriverDocumentDetails` / `DriverUploadDocument` / `DriverDocumentStatus`: lista dinâmica por tenant (`/motoristas/documentos/minhas`). Avisos de vencimento por push a 30/7/1 dia; documento obrigatório vencido tira o motorista de operação; o reenvio reabre a análise (RN-071).
 
 ---
 
-## 3. Fluxo de Autenticação e Cadastro
+## 8. Pagamentos — passageiro
 
-```
-AuthNavigator.initialRouteName = f(pendingRole)
-    pendingRole === 'driver'    → DriverSelfie
-    pendingRole === 'passenger' → PassengerSelfie
-    (nenhum)                    → Login
-```
-
-### Cadastro de Passageiro (4 telas)
-```
-PassengerSelfie → PassengerData → PassengerSecurity → PassengerTerms
-    └── register.store guarda o rascunho (PassengerDraft) entre as telas
-    └── register.service monta FormData multipart → POST /passengers/register
-```
-Campos reais coletados: selfie (obrigatória), nome/sobrenome/CPF/data de nascimento/telefone/e-mail, senha/confirmar senha, aceite de termos.
-
-### Cadastro de Motorista (6 telas — diverge do PRD, que descreve 5)
-```
-DriverSelfie → DriverData → DriverDocumentsRegister → DriverBankingRegister → DriverCredentials → DriverContract
-    └── register.store guarda o rascunho (DriverDraft), incl. setDriverDocument(tipo, uri)
-    └── register.service monta FormData multipart (documents[tipo] por arquivo) → POST /drivers/register
-```
-A etapa **Credenciais** (senha/confirmar senha) foi adicionada depois do PRD v2.0 ser escrito — documentar essa divergência ao revisar o PRD.
-
-`auth.schema.ts` valida localmente antes de avançar cada etapa (`validatePersonalData`, `validatePassword` — exige maiúscula/minúscula/número/8+ caracteres, `validateBanking`, etc.), mas a aprovação final do cadastro (status `under_review` → `approved`/`rejected`) depende do backend, que ainda não existe — essa parte do fluxo está apenas especificada no PRD, sem tela real de polling implementada nas fontes lidas.
+`PassengerPayments`: cartões cadastrados no **SDK do gateway** (Stripe PaymentSheet/SetupIntent com a chave pública do tenant — o app nunca vê PAN/CVV, P0-01), chaves Pix, preferência de dinheiro e forma padrão. `PassengerWallet`: saldo, extrato, recarga por Pix e cupons.
 
 ---
 
-## 4. Fluxo de Corrida — Passageiro
+## 9. Tema
 
-Sequência real de telas, conectadas via `passenger.store` (destination, selectedCategory, selectedPaymentMethod, activeRide, rideStatus):
-
-```
-HomeScreen
-    └── toca destino → RideRequestScreen (fase "search")
-
-RideRequestScreen
-    ├── fase "search"  → busca com sugestões estáticas de destino
-    └── fase "confirm" → mapa (MapRoadGrid) com rota, categoria (TechEco/TechConfort/TechPremium),
-                          forma de pagamento → "Solicitar" → RideTrackingScreen
-
-RideTrackingScreen — máquina de estados local com auto-avanço por setTimeout (demonstração, sem WebSocket real):
-    searching → matched → driver_en_route → driver_arrived
-    ├── Motorista mock, ETA mock
-    └── Botão SOS sempre visível → RideActiveScreen
-
-RideActiveScreen
-    ├── Progresso de corrida animado (0–100%) via setInterval
-    ├── Mapa com carro se movendo (MapRoadGrid + overlay)
-    ├── SOS sempre visível
-    └── Finalizar → RideCompletedScreen
-
-RideCompletedScreen
-    ├── Recibo, avaliação por estrelas, gorjeta, comentário
-    └── Confirmar → passenger.store.resetRide() → volta para HomeScreen
-```
-
-**Nota sobre o alvo do PRD:** a versão de produto prevê busca real via WebSocket (`ride.matched`, `ride.in_progress`, `ride.completed`), estado explícito de "nenhum motorista disponível", e taxa de cancelamento (`cancellation_fee_brl`) vinda da API por estado da corrida (pré-match sem taxa, pós-match com taxa exibida, nunca calculada no client). **Nenhuma dessas integrações existe hoje** — o fluxo atual é 100% timers locais para fins de demonstração de UI. Ao integrar o backend, essa é a lógica que precisa substituir os timers.
+`ThemeProvider` aplica o tema salvo (`light` | `dark` | `gold`; padrão `dark`). Em Aparência o usuário escolhe e confirma; a escolha vale na hora, fica no AsyncStorage e vai ao servidor (`PATCH /users/me/theme`, best-effort). "Seguir o aparelho" acompanha o esquema do sistema.
 
 ---
 
-## 5. Fluxo de Corrida — Motorista
+## 10. SOS, ajuda e suporte
 
-```
-HomeScreen
-    ├── Toggle Online/Offline — usa app.store.isOnline (não driver.store.isOnline; ver nota de duplicação em ARCHITECTURE.md)
-    └── "Deslizar para ficar online" → (mock) recebe corrida → RidesScreen
-
-RidesScreen  ← tela de SOLICITAÇÃO recebida, não é histórico
-    ├── Countdown de 20s para aceitar/recusar uma corrida mockada (MOCK_REQUEST)
-    ├── Expira ou recusa → volta a aguardar nova solicitação
-    └── Aceitar → navigation.replace(RideActiveScreen)
-
-RideActiveScreen — máquina de estados local:
-    to_pickup → arrived → in_progress → completed
-    ├── Bottom sheet contextual por fase (Cheguei / Iniciar / Encerrar)
-    ├── SOS sempre visível
-    └── "Ver resumo" → navigation.replace(RideCompletedScreen)
-
-RideCompletedScreen (componente DriverRideCompletedScreen)
-    ├── Resumo financeiro: tarifa bruta − taxa 15% = líquido (valores mockados)
-    ├── Resumo da viagem, avaliação do passageiro (1–5 estrelas + comentário)
-    ├── "Confirmar avaliação + Próxima corrida" → replace(RidesScreen)
-    └── "Voltar ao início" → replace(HomeScreen)
-```
-
-Todo o fluxo usa dados mockados (`MOCK_REQUEST`, `MOCK_RIDE`), sem chamada real a `rides.service.ts`.
+- **SOS** (`modules/shared/sos`): acionar (`POST /<perfil>/me/panic`), posição durante o alerta, contatos de emergência, ocorrências e dicas — a Central de Segurança do painel recebe em tempo real (`sos.*`). Durante a corrida o botão fica sempre visível.
+- **Central de Ajuda**: artigos e FAQ editados no painel; "Falar com o suporte" abre um protocolo da Central de Suporte (`/<perfil>/me/support-chat`, COMP-F8-01). Reclamações e objetos perdidos usam o mesmo motor de protocolos.
 
 ---
 
-## 6. Fluxo Bancário — Motorista
+## 11. Notificações
 
-```
-BankingScreen (hub)
-    ├── Saldo disponível + contas cadastradas (mock)
-    ├── "Sacar agora"              → WithdrawScreen
-    ├── "Adicionar chave Pix"      → PixScreen
-    └── "Adicionar conta bancária" → BankAccountScreen
-
-BankAccountScreen — formulário: banco (lista fixa de 8 bancos BR), tipo de conta, agência/conta/dígito → salva (delay simulado) → volta para Banking
-
-PixScreen — formulário: tipo de chave (CPF/telefone/e-mail/aleatória) com máscara e validação por tipo → volta para Banking
-
-WithdrawScreen — 3 fases: form (valor + conta destino) → confirm (saldo antes/depois) → done (sucesso)
-    Saldo fixo mockado: R$ 842,75
-```
+Push real: o app registra o token FCM (`POST /notifications/push-token`) e trata a notificação em primeiro e segundo plano; a lista (`/notifications`) atualiza também por WS `notification.new`. Toda transição relevante da corrida, do pagamento, do cadastro, dos documentos e do saque gera push (RN-070).
 
 ---
 
-## 7. Fluxo de Documentos — Motorista
+## 12. Idioma
 
-```
-DocumentsScreen — lista de 6 documentos mockados, separados em obrigatórios/opcionais, card de progresso
-    ├── item obrigatório → DocumentDetailsScreen
-    ├── item opcional    → UploadDocumentScreen (direto)
-    └── link "Status"    → DocumentStatusScreen
-
-DocumentDetailsScreen — recebe docId via params
-    ├── banner de status, motivo de reprovação (se houver), metadados, guidelines por tipo
-    └── enviar/reenviar → UploadDocumentScreen
-
-UploadDocumentScreen — 3 fases: select (câmera/galeria via expo-image-picker, real) → preview → done
-    └── upload simulado (setTimeout) → volta para DocumentsScreen
-
-DocumentStatusScreen — visão consolidada: status geral, stepper de 4 etapas do cadastro, stats, lista completa com badges
-```
-
-> ⚠️ Os dados mock dos 6 documentos são **duplicados de forma independente** em `DocumentsScreen`, `DocumentDetailsScreen` (como `DOC_CATALOG`, mais completo) e `DocumentStatusScreen` — três fontes de verdade diferentes para o mesmo conjunto de documentos. Ao integrar a API real (lista dinâmica por franquia, conforme PRD §8), consolidar em um único lugar (`documents.service.ts` + um store, hoje inexistente para essa finalidade).
-
----
-
-## 8. Fluxo de Tema (Theme Engine)
-
-```
-App inicia → ThemeProvider monta
-    ├── AsyncStorage.getItem('@techdriver:theme')
-    │     ├── valor salvo válido ('light'|'dark'|'gold') → aplica
-    │     └── nada salvo → mantém default 'dark'
-    ├── isThemeReady = true
-    └── Preload silencioso das 4 imagens do tema ativo (splash/welcome/location/profile)
-
-Usuário abre menu lateral (Driver ou Passenger) → "Aparência" → AparenciaScreen
-    └── Toca em Light / Dark Blue / Gold Premium → modal "Deseja aplicar este tema?" → confirma → setTheme(mode)
-          ├── Atualiza o estado (re-render imediato de toda a árvore via ThemeContext, fade cross-theme)
-          ├── AsyncStorage.setItem('@techdriver:theme', mode)  — fire-and-forget, offline-first
-          └── PATCH /users/me/theme (best-effort, não desfaz a escolha local se falhar)
-    └── Toggle "Seguir configuração do aparelho" → setAutoMode(true)
-          └── theme efetivo passa a seguir Appearance.getColorScheme() (nunca 'gold') até ser desligado
-```
-
----
-
-## 9. Fluxo SOS
-
-```
-SOSScreen (Driver ou Passenger) — implementação inline, não usa o componente compartilhado SosButton
-    ├── Botão pulsante de emergência (animação)
-    ├── Contatos: 190 / 192 / 193 / suporte
-    └── Dicas de segurança
-```
-
-Durante corrida ativa (`RideActiveScreen`, ambos os perfis), um botão/linha de SOS fica sempre visível na tela — comportamento consistente com o PRD §16 (overlay persistente), embora hoje seja parte do layout da tela de corrida, não um overlay flutuante separado sobre um mapa full-screen real (não há biblioteca de mapas integrada — `MapRoadGrid` é uma simulação visual).
-
----
-
-## 10. Fluxo de Notificações
-
-```
-NotificationsScreen (Driver ou Passenger)
-    ├── Lista mockada com filtros (todas/não lidas/corrida/pagamento)
-    └── Marcar como lida (estado local)
-```
-
-**Estado real:** `expo-notifications` está nas dependências do projeto, mas não há nenhum serviço de push implementado hoje — `notification.service.ts` (passageiro) e `notification.store.ts` foram **removidos** do código. A integração de push (registro de token, `POST /notifications/push-token`, handler de notificação em foreground/background) precisa ser recriada do zero quando o backend existir.
-
----
-
-## 11. Internacionalização
-
-O sistema em `src/localization/` (pt-BR/en-US/es-ES) está pronto estruturalmente mas **não conectado a nenhuma tela** — inclusive `LanguageScreen` (driver/passenger) apenas alterna um `useState` local sem trocar o idioma exibido de fato. Para ativar: substituir os textos hardcoded pelas chamadas `t(locale, 'chave')` e ligar `LanguageScreen` a um estado global (hoje não existe `language` persistido além do campo homônimo não utilizado em `app.store`).
+A lista de idiomas vem de `GET /languages/active` (cadastrados no painel) e a escolha é salva em `/users/me/language`. As traduções ficam embarcadas (`src/core/localization`, pt-BR como fonte das chaves e fallback); hoje só algumas telas (menu, Aparência, Idioma) usam o dicionário — o resto dos textos ainda é fixo em pt-BR.
