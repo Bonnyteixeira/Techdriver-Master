@@ -46,11 +46,23 @@ A Matriz não recebe:
 - Percentual de Serviços
 - Percentual do Marketplace
 
+**Decisão D1 (2026-11, implementada em DEC-01 — `b22f706`).** O código chegou a dar à Matriz uma fatia de cada corrida (lançamento `ROYALTY_RIDE_SPLIT` e "percentual Matriz" nas Regras Operacionais). Isso foi removido; vale o texto acima:
+
+- a comissão da corrida (definida pela modalidade do motorista, seção 4) fica **inteira com a franquia**; nenhuma corrida gera crédito ou débito em carteira que não seja do motorista, da franquia ou do passageiro;
+- nas Regras Operacionais (Gestão Operacional › Repasses) o rateio é motorista + franquia = 100% (padrão de fábrica 80/20); percentual da Matriz diferente de 0 é recusado (400). As regras gravadas antes da decisão tiveram a fatia da Matriz somada à da franquia (migration `1700000290000`);
+- gorjeta (100% do motorista), taxa de devolução de objeto esquecido (100% do motorista), serviços personalizados (motorista + franquia) e contestação procedente (estorno de motorista e franquia) também não envolvem a Matriz;
+- a Matriz recebe da franquia o **royalty mensal** (RN-MON-004: percentual sobre o faturamento do mês, valor fixo ou os dois — Franquias › Detalhes), a mensalidade e as taxas fixas — cobranças da relação franquia × Matriz, nunca um corte descontado da corrida;
+- lançamentos `ROYALTY_RIDE_SPLIT` antigos continuam no razão como histórico: Carteira Matriz, DRE da Matriz e o abatimento do royalty mensal (`RoyaltiesSchedulerService`) seguem lendo o que já aconteceu, mas nenhuma corrida nova gera esse lançamento.
+
 ---
 
 ## 4. MODELOS DE COBRANÇA DOS MOTORISTAS
 
-A cobrança é definida durante o cadastro da franquia.
+As modalidades oferecidas são criadas no cadastro da franquia (`driver_billing_plans`); o motorista **escolhe** a sua no autocadastro e pode consultá-la em "Meu plano" (`motoristas.billing_plan_id`). É essa escolha que rege a comissão; sem ela, vale o plano principal da franquia.
+
+**Em dia (RN-065).** Assinatura e Diária só dão 100% ao motorista com o pagamento em dia: diária `PAGA` para a data do início da viagem (fuso do tenant) e assinatura `ATIVO`, não vencida e sem parcela vencida há mais de 5 dias. Fora disso, e sem plano, a comissão da corrida é o percentual da franquia na Regra Operacional (padrão 20%), registrado na corrida (`comissao_percentual`, `modelo_cobranca`). Motorista de Diária/Híbrido sem a diária do dia paga nem fica online (403 `DIARIA_PENDENTE`).
+
+**Como o motorista paga a franquia.** Diária por Pix gerado no app (RN-081); mensalidade por parcela, em boleto, Pix, crédito ou débito conforme o plano (RN-080 — contexto `MENSALIDADE` do roteador); comissão da corrida em dinheiro debitada da carteira do motorista, com limite de dívida (RN-064).
 
 ### ASSINATURA
 
@@ -161,28 +173,36 @@ Toda corrida gera:
 - Evento Contábil
 - Analytics
 
+**Fechamento (RN-063, RN-042, RN-048).** O valor final é calculado só no servidor, pelo trajeto real (trilha de GPS; sem trilha útil, rota real; sem rota, linha reta × 1,3) ou pelo preço travado da cotação quando o trajeto fica dentro da tolerância. Taxa de espera = a fechada no embarque (RN-058); pedágio declarado pelo motorista, limitado ao teto da franquia. A corrida vira `FINALIZADA`, grava os valores e o evento de liquidação (`settlement_outbox`) numa transação única; o repasse motorista/franquia e a cobrança/ajuste no meio de pagamento rodam depois do commit, com retry pelo worker.
+
 ---
 
 ## 8. FORMAS DE PAGAMENTO
 
-Suportadas:
+Da **corrida** (`PaymentMethod`, filtradas por `Tenant.enabledPaymentMethods` e pelo que o roteador consegue cobrar — RN-045):
 
-- PIX
-- Cartão
-- Boleto
-- Link de Pagamento
+| Método | Como funciona |
+|---|---|
+| Cartão de crédito / débito | Cadastrado no aparelho pelo SDK do gateway (Stripe é o primeiro adapter completo: SetupIntent/PaymentSheet); o backend guarda só id, bandeira e 4 últimos — PAN e CVV nunca chegam. Pré-autorização pelo valor cotado na solicitação (`AGUARDANDO_PAGAMENTO`), captura no fechamento; diferença por captura parcial, complemento ou estorno parcial (RN-048) |
+| Pix | **Pós-pago** (D3): gerado no fechamento pelo valor final, pelo gateway que a regra do tenant definir; validade no servidor (`pix_expira_em`, padrão 15 min); confirmação só por webhook assinado ou consulta ao gateway. Pix vencido em aberto bloqueia nova corrida (RN-079) |
+| Dinheiro | Só com "aceito pagar em dinheiro" do passageiro. O motorista confirma o recebimento (troco calculado no servidor) ou registra "não pagou" (RN-064) |
+| Carteira | Saldo do passageiro reservado na confirmação e debitado pelo valor final na liquidação (F6-04) |
+
+**Boleto não existe na corrida** (CAP-13 — erro explícito). Boleto só na **mensalidade do motorista** (contexto `MENSALIDADE`, RN-080), junto com Pix, crédito e débito. **Link de pagamento não existe** no código.
 
 ---
 
 ## 9. MÚLTIPLOS GATEWAYS
 
-A plataforma suporta vários gateways simultaneamente.
+A plataforma suporta vários gateways simultaneamente, sempre pelo **Motor de Roteamento** (D2 — `PaymentRouterService` + `IPaymentProvider`; nenhum código de negócio chama um gateway direto). A regra de roteamento é por tenant + contexto (`CORRIDA`; `MENSALIDADE`, que cobre também a diária por Pix; `SAQUE` para o repasse ao motorista) + método, com cadeia de até 4 gateways; `tenant_id NULL` é o padrão da Matriz. Sem regra para o par contexto/método a operação é recusada ("nenhum gateway configurado"), nunca cai num gateway fixo.
 
 Exemplo:
 
-- Gateway A → PIX
-- Gateway B → Cartão
-- Gateway C → Boleto
+- CORRIDA / CARTAO_CREDITO → Stripe
+- CORRIDA / PIX → gateway Pix da regra (Mercado Pago, Asaas, Efí, Pagar.me, PagBank ou Stripe)
+- MENSALIDADE / BOLETO → gateway com boleto
+
+Falha do gateway segue RN-047: recusa do meio de pagamento → `RECUSADO`, sem tentar outro; erro de configuração anterior ao envio → próximo da cadeia; resultado incerto → `PROCESSANDO` + conciliação, nunca failover. Em produção, sem credencial ou com gateway de sandbox a operação é recusada (RN-049). Toda operação leva chave de idempotência e todo webhook é deduplicado (`webhook_events`, RN-051).
 
 ---
 
@@ -196,12 +216,9 @@ Toda transação deve possuir:
 - Data
 - Comprovante
 
-**Status**
+**Status reais** (`payments.status`): `PENDENTE`, `PROCESSANDO` (resultado incerto, em conciliação), `AUTORIZADO` (cartão pré-autorizado), `APROVADO`, `RECUSADO`, `CANCELADO`, `ESTORNADO`, `ESTORNADO_PARCIAL`, `ESTORNO_PENDENTE` (estorno com retry) e `EXPIRADO` (Pix vencido).
 
-- Pendente
-- Aprovado
-- Recusado
-- Estornado
+**Comprovante (DOC-08).** Não existe arquivo de comprovante por transação de pagamento. O que comprova cada transação é o registro em `payments`: gateway usado (`tenant_payment_provider_id`), id da cobrança no gateway (`external_id`, mais `external_ids_anteriores` nas novas tentativas), valores autorizado/capturado/estornado e o ajuste do fechamento (`ajuste_*`), consultáveis no painel (Pagamentos) e conciliáveis contra o gateway. Para o passageiro, o comprovante da corrida é o **recibo gerado pelo servidor** (RN-069 — `GET /corridas/:id/recibo`, enviado por e-mail no fechamento, composição que fecha com o total). Saque do motorista guarda o comprovante da transferência (`withdrawal_requests.comprovante_url`) quando o gateway devolve um.
 
 ---
 
@@ -213,6 +230,8 @@ Toda devolução gera:
 - Log
 - Evento
 - Auditoria
+
+Estorno que falha no gateway fica `ESTORNO_PENDENTE` com retry e recuo, nunca `ESTORNADO` sem confirmação (RN-052); disputa (chargeback) não é estorno. Pix pago depois do cancelamento ou em duplicidade é devolvido automaticamente. Contestação procedente (RN-068) reembolsa na carteira do passageiro, debitando motorista e franquia na proporção do que cada um recebeu.
 
 ---
 
