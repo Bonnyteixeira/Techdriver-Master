@@ -126,38 +126,48 @@ Estados possíveis (enum canônico — `backend/src/corridas/entities/corrida.en
 - FINALIZADA
 - CANCELADA (pode ocorrer a partir de qualquer estado anterior ao embarque — SOLICITADA, AGUARDANDO_PAGAMENTO, BUSCANDO_MOTORISTA, MOTORISTA_ACEITO, MOTORISTA_A_CAMINHO, MOTORISTA_CHEGOU)
 
-Corrida EM_ANDAMENTO não é cancelada (EST-01, Etapa 5): termina pelo fechamento no destino ou, em emergência, pela interrupção do SOS (seção 35).
+Há ainda o estado `AGUARDANDO_PAGAMENTO` (cartão em pré-autorização antes da busca — EST-07, seção 34), entre SOLICITADA e BUSCANDO_MOTORISTA.
 
-Nenhuma corrida poderá:
+**Cancelamento (DOC-04).** "Cancelar em qualquer estado" não vale: a corrida só é cancelada **antes do embarque** (lista acima). Corrida EM_ANDAMENTO não é cancelada (EST-01, Etapa 5) — `POST /corridas/:id/cancelar` responde 400 apontando o fechamento ou o SOS: ela termina pelo fechamento no destino ou, em emergência, pela interrupção do SOS (seção 35). FINALIZADA e CANCELADA são finais. A taxa e o motivo do cancelamento seguem RN-055/RN-056; a desistência do motorista antes do embarque não cancela, redespacha (RN-056).
 
-- Pular estados
+**Não pular estados (DOC-05).** As transições seguem a ordem acima, com estas regras de implementação (seção 32):
+
+- o aceite só parte de `BUSCANDO_MOTORISTA` (UPDATE condicional `status = BUSCANDO_MOTORISTA`); `SOLICITADA` nunca vai direto a `MOTORISTA_ACEITO`, inclusive pela operação no painel;
+- `BUSCANDO_MOTORISTA` só é atingido pelo início do despacho, nunca pelo `PATCH /corridas/:id/status`, e a recusa nunca devolve a corrida para `SOLICITADA`;
+- a única volta permitida é o redespacho (MOTORISTA_ACEITO/A_CAMINHO/CHEGOU → BUSCANDO_MOTORISTA) quando o motorista desiste antes do embarque (RN-056);
+- `MOTORISTA_CHEGOU` exige a prova de proximidade (RN-059), `EM_ANDAMENTO` exige o PIN (RN-060) e `FINALIZADA` só sai de `EM_ANDAMENTO` pelo fechamento atômico (RN-063).
 
 ---
 
 ## 9. REGRA DE DESPACHO
 
-O despacho é configurado pela franquia.
+O despacho é configurado pela franquia (Central de Despacho — `backend/src/dispatch`; a Matriz pode agir por uma franquia com `?tenantId=`). Cada categoria pode ter método próprio (Regras por Categoria).
 
-Modelos disponíveis:
+Métodos implementados (`METODOS_VALIDOS` em `b/dispatch/dto/dispatch.dto.ts`):
 
-- Mais Próximo
-- Rodízio
-- Motorista Específico
-- Leilão
-- Prioridade
-- Híbrido
+| Método (código) | Nome de produto | Como convoca |
+|---|---|---|
+| `OFERTA_ABERTA` (padrão) | Leilão / "aceitou primeiro" | Até `maxMotoristas` (padrão 10) elegíveis recebem ao mesmo tempo; a corrida é do primeiro aceite (seção 10) |
+| `PROXIMIDADE` | Mais Próximo | Um por vez, do mais próximo ao mais distante (raio 2 km → 8 km, +1 km por passo); timer por oferta e repasse ao próximo |
+| `FILA_ROTATIVA` | Rodízio | Um por vez, pela ordem do critério: mais tempo sem corrida (padrão), menos corridas no dia, ordem de entrada ou aleatório |
+| `INTELIGENTE` | Híbrido | Um por vez, pela pontuação 0,6 × proximidade + 0,4 × nota |
+| `FAVORITO` / `ESPECIFICO` | — | Aceitos na configuração, mas **não existem como fluxo** (DOC-03, decisão F4-03): `FAVORITO` convoca pelo método de `aposTempoEsgotado` e `ESPECIFICO` por Proximidade; o resultado registra o `algoritmoAplicado` real |
+
+**Não existem** (DOC-03): modo **VIP** e **Prioridade** por nível de motorista/passageiro, **Motorista Favorito** do passageiro e **Motorista Específico** pedido na corrida — não há campo para isso em nenhuma entidade. A atribuição de um motorista específico é a manual, pela operação. Detalhes na seção 32.
+
+**Raio e janela.** Padrão da Central: raio inicial 3 km, +1 km a cada 10 s, até 10 km, com 15 s de aceite por oferta (janela de 85 s — RN-053). A proximidade é calculada no Postgres (D9 — ver `doc/ARCHITECTURE.md` §4.1). Motorista só é convocado se estiver online por ping nos últimos 5 min, ATIVO, com veículo e documentação válidos, livre (RN-054) e, em Diária/Híbrido, com a diária do dia paga (RN-065).
 
 ---
 
 ## 10. REGRA DE LEILÃO
 
-Modelo:
+Modelo (`OFERTA_ABERTA`):
 
 - Aceitou Primeiro
 
 Motoristas elegíveis recebem simultaneamente.
 
-A corrida pertence ao primeiro que aceitar.
+A corrida pertence ao primeiro que aceitar: o aceite é um UPDATE condicional no Postgres (`status = BUSCANDO_MOTORISTA`), sem trava em Redis; os demais recebem erro e a oferta some (ADR-0008). O mesmo motorista não aceita duas corridas ao mesmo tempo (trava por motorista — RN-054).
 
 ---
 
@@ -187,13 +197,15 @@ Cada categoria possui:
 
 ## 13. TARIFA DINÂMICA
 
-Pode variar por:
+Pode variar por (regras da franquia em `dynamic_fare_rules`, módulo Tarifas Dinâmicas — preço do Franqueado):
 
-- Dia
-- Horário
-- Região
-- Categoria
-- Demanda
+- Dia — `dias`
+- Horário — `horarios` (faixas com percentual ou valor fixo)
+- Região — `geofence_ids` + `geo_escopo` (cercas da própria franquia: origem, destino, origem ou destino, ou qualquer lugar)
+- Categoria — `aplicacao` + `categorias_ids`
+- Demanda — `demanda_minima` (F2-12, seção 33): a regra só vale com o índice de demanda do tenant (pedidos abertos nos últimos 15 min ÷ motoristas online) ≥ o mínimo, e só para corrida "agora"
+
+Várias regras válidas combinam pelo `modo_combinacao` do tenant: `SOMA` (padrão, todas somam) ou `PRIORIDADE` (só a de maior `prioridade`). A dinâmica incide sobre a base já multiplicada pela cerca (RN-044) e fica travada na cotação (RN-041): o fechamento usa a da cotação, nunca a do instante do fim. Antes da Etapa 3 a dinâmica por **Demanda** não existia no código (DOC-02); hoje existe nos termos acima.
 
 ---
 
@@ -440,7 +452,7 @@ Regras novas numeradas pela auditoria (`docs/auditoria/AUDITORIA-FLUXO-MOBILIDAD
 - **RN-053 — Janela de busca, timer por oferta, repasse e exclusão.** A busca começa quando a corrida entra em `BUSCANDO_MOTORISTA` (`despacho_iniciado_at`, depois da aprovação do pagamento e da operação), nunca em `created_at`. Cartão passa antes pelo estado `AGUARDANDO_PAGAMENTO` (pré-autorização, EST-07); cartão recusado cancela sem nunca entrar na busca. Pix é pós-pago (D3) e Carteira/Dinheiro resolvem na hora — não passam por esse estado. Nenhum estado é pulado: o aceite só parte de `BUSCANDO_MOTORISTA` e a corrida nunca volta de `BUSCANDO_MOTORISTA` para `SOLICITADA`. A janela cabe todas as expansões configuradas na Central de Despacho mais um tempo de aceite (padrão 3→10 km, +1 km a cada 10 s, 15 s de aceite = 85 s). Cada motorista convocado tem o seu próprio timer de oferta (`tempoAceiteSeg`); oferta vencida sai da lista e a corrida passa ao próximo elegível. Recusa é atômica e só vale em `BUSCANDO_MOTORISTA`; com "Reencaminhar corridas recusadas" ligado (padrão) a corrida passa na hora ao próximo, desligado espera o próximo passo da busca. Quem recusou ou deixou a oferta vencer nunca é reconvocado na mesma busca. Fim da janela sem aceite: cancelamento `MOTORISTA_NAO_ENCONTRADO` com estorno (ou fica para atribuição manual, se o cancelamento automático estiver desligado).
 - **RN-054 — Motorista ocupado não recebe nem aceita oferta.** Motorista com corrida em `MOTORISTA_ACEITO`, `MOTORISTA_A_CAMINHO`, `MOTORISTA_CHEGOU` ou `EM_ANDAMENTO` não é convocado, não vê oferta pendente e tem o aceite recusado com **409 `DRIVER_BUSY`**. A checagem e o aceite rodam na mesma transação sob trava por motorista (dois aceites simultâneos do mesmo motorista em corridas diferentes: só um vence). O aceite é idempotente: repetir o aceite de uma corrida que já é do próprio motorista devolve sucesso, sem repetir notificações.
 - **RN-065 (parte do despacho, DIA-02) — Diária paga como requisito de elegibilidade.** Motorista cuja modalidade é `DAILY_FEE` ou `HYBRID` (a parte fixa do híbrido é cobrada pelo mesmo fluxo de diárias) só fica online e só recebe oferta com uma `driver_daily_payments` **PAGA** para a data de hoje no fuso do tenant (`tenant_locales.timezone`, padrão America/Sao_Paulo; calculado no Postgres). A modalidade é a mesma que rege a comissão: o plano do motorista e, na falta dele, o plano principal ativo da franquia. O servidor recusa o "ficar online" com **403 `DIARIA_PENDENTE`** (o app mostra o CTA "Pagar diária via Pix") e o despacho exclui o motorista da convocação — o bloqueio do app nunca é a única barreira. Diária gerada e ainda PENDENTE, ou paga para outro dia, não libera; a confirmação da cobrança Pix (DIA-01) libera na hora.
-- **Modos VIP, Favorito e Específico (decisão F4-03, Etapa 4).** Não existem como fluxo de produto: não há nível VIP de passageiro/motorista, nem "motorista favorito" do passageiro, nem "motorista solicitado" na corrida em nenhuma entidade. A Central de Despacho continua aceitando a configuração `FAVORITO`/`ESPECIFICO` (contrato do painel certificado preservado), mas o motor nunca finge a escolha: `FAVORITO` convoca imediatamente pelo algoritmo de `aposTempoEsgotado` e `ESPECIFICO` por Proximidade; o resultado registra o `algoritmoAplicado` real. A atribuição de um motorista específico é a manual (aceite pela operação). A oferta sequencial existe nos métodos de um convocado por vez (Proximidade, Fila Rotativa, Inteligente): timer próprio por oferta e repasse imediato ao próximo na recusa/vencimento (RN-053). Implementar VIP/Favorito/Específico de verdade exige modelo de dados e telas novas — fica como evolução de produto; a doc (DOC-03, Etapa 8) deve refletir esta decisão.
+- **Modos VIP, Favorito e Específico (decisão F4-03, Etapa 4).** Não existem como fluxo de produto: não há nível VIP de passageiro/motorista, nem "motorista favorito" do passageiro, nem "motorista solicitado" na corrida em nenhuma entidade. A Central de Despacho continua aceitando a configuração `FAVORITO`/`ESPECIFICO` (contrato do painel certificado preservado), mas o motor nunca finge a escolha: `FAVORITO` convoca imediatamente pelo algoritmo de `aposTempoEsgotado` e `ESPECIFICO` por Proximidade; o resultado registra o `algoritmoAplicado` real. A atribuição de um motorista específico é a manual (aceite pela operação). A oferta sequencial existe nos métodos de um convocado por vez (Proximidade, Fila Rotativa, Inteligente): timer próprio por oferta e repasse imediato ao próximo na recusa/vencimento (RN-053). Implementar VIP/Favorito/Específico de verdade exige modelo de dados e telas novas — fica como evolução de produto (a seção 9 reflete esta decisão — DOC-03).
 - **Não pular estados (aceite).** O aceite só parte de `BUSCANDO_MOTORISTA`; `SOLICITADA` (pré-despacho ou aprovação operacional pendente) nunca vai direto para `MOTORISTA_ACEITO`, a recusa nunca devolve a corrida para `SOLICITADA` e `BUSCANDO_MOTORISTA` só é atingido pelo início do despacho (nunca pelo `PATCH /corridas/:id/status`).
 
 ---
