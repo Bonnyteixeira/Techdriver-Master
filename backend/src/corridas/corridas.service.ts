@@ -16,13 +16,20 @@ import { CorridaMensagem, CorridaMensagemTexto, CORRIDA_MENSAGEM_LABEL } from '.
 import { CreateCorridaDto } from './dto/create-corrida.dto';
 import { assertParadasDentroDoLimite } from './paradas.util';
 import { CotacaoService } from './cotacao/cotacao.service';
+import {
+  distanciaDaTrilha, trilhaUtilizavel, tetoDistanciaKm, FonteDistanciaFechamento, PontoTrilha, ResultadoTrilha,
+  TETO_ABSOLUTO_KM, TETO_DURACAO_MIN,
+} from './fechamento/medicao-trajeto';
+import {
+  CriterioValorFinal, trajetoDentroDaCotacao, dinamicaDaCotacao, pedagioValidado, PEDAGIO_MAXIMO_PADRAO,
+} from './fechamento/valor-final';
 import { RotaEstimativaService, estimativaLinhaReta, etaChegadaMotorista, EtaMotorista } from './cotacao/rota-estimativa.service';
 import { assertAntecedencia, lerConfigAgendamento } from './agendamento-regras';
 import { UpdateCorridaDto } from './dto/update-corrida.dto';
 import { RideOfferDto } from './dto/ride-offer.dto';
 import { RideAcceptedDto } from './dto/ride-accepted.dto';
 import { RidePassengerViewDto } from './dto/ride-passenger-view.dto';
-import { Motorista, MotoristaSatus } from '../motoristas/entities/motorista.entity';
+import { Motorista, MotoristaSatus, MotoristaOnlineStatus } from '../motoristas/entities/motorista.entity';
 import { User } from '../users/entities/user.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { Veiculo, VeiculoStatus } from '../veiculos/entities/veiculo.entity';
@@ -36,6 +43,7 @@ import {
 } from '../custom-services/custom-service-operational-rules';
 import { EmailService } from '../email/email.service';
 import { ReciboCorridaService } from './recibo-corrida.service';
+import { montarResumoMotorista, ResumoMotorista } from './fechamento/resumo-motorista';
 import { PricingRulesService } from '../pricing-rules/pricing-rules.service';
 import { CategoryPricingEngine } from '../pricing-engine/category-pricing.engine';
 import { BillingPlansService } from '../billing-plans/billing-plans.service';
@@ -50,7 +58,7 @@ import { TrackingService } from '../tracking/tracking.service';
 import { EventsGateway } from '../events/events.gateway';
 import { RideEventsService } from '../ride-events/ride-events.service';
 import { deterministicUuid } from '../common/utils/deterministic-uuid.util';
-import { WalletsService, ROYALTY_RIDE_SPLIT } from '../wallets/wallets.service';
+import { WalletsService } from '../wallets/wallets.service';
 import { WalletOwnerType } from '../wallets/entities/wallet.entity';
 import { TransactionType } from '../wallets/entities/wallet-transaction.entity';
 import { OperationalRulesService } from '../operational-rules/operational-rules.service';
@@ -135,6 +143,12 @@ const CLIENTE_FREQUENTE_MIN_CORRIDAS = 20;
 // configuração e usava 5min fixo em WaitingPassengerCard.tsx.
 const CORRIDAS_CONFIG_SETTINGS_KEY = 'CORRIDAS_CONFIG';
 const TEMPO_ESPERA_GRATUITO_PADRAO_MIN = 5;
+// RN-064 — limite de dívida do motorista (R$) quando a franquia não configurou.
+export const LIMITE_DIVIDA_MOTORISTA_PADRAO = 200;
+// F6-01 — código do 409 de finalizar() numa corrida já fechada (retry = sucesso no app).
+export const CORRIDA_JA_FINALIZADA = 'CORRIDA_JA_FINALIZADA';
+// RN-064 — teto de sanidade do valor recebido em espécie além do total.
+const DINHEIRO_TROCO_MAXIMO = 500;
 // Estado 02 (Corrida Aceita) — quanto tempo o card fica visível antes de
 // recolher sozinho (mapa + botões flutuantes). Mesma configuração por tenant
 // de CORRIDAS_CONFIG, chave `tempoCardAceitoSegundos` — antes disso era fixo
@@ -333,10 +347,12 @@ export class CorridasService {
   // CARD_VISIBLE_MS=6000). Sem configuração salva (tenant nunca abriu a
   // tela, ou chave ausente), cai nos padrões de produto — nunca undefined
   // pro app.
-  private async getConfiguracoesCorridas(tenantId: string): Promise<{ tempoEsperaGratuitoMinutos: number; tempoCardAceitoSegundos: number }> {
+  private async getConfiguracoesCorridas(tenantId: string): Promise<{
+    tempoEsperaGratuitoMinutos: number; tempoCardAceitoSegundos: number; pedagioMaximoPorCorrida: number; limiteDividaMotorista: number;
+  }> {
     const settings = await this.settingsService.findAll(tenantId);
     const raw = settings[CORRIDAS_CONFIG_SETTINGS_KEY];
-    let parsed: { tempoMaximoEsperaMinutos?: number; tempoCardAceitoSegundos?: number } = {};
+    let parsed: { tempoMaximoEsperaMinutos?: number; tempoCardAceitoSegundos?: number; pedagioMaximoPorCorrida?: number; limiteDividaMotorista?: number } = {};
     if (raw) {
       try {
         parsed = JSON.parse(raw) as typeof parsed;
@@ -346,9 +362,15 @@ export class CorridasService {
     }
     const minutos = Number(parsed.tempoMaximoEsperaMinutos);
     const segundos = Number(parsed.tempoCardAceitoSegundos);
+    // F6-02 — teto do pedágio declarado pelo motorista (preço da franquia).
+    const tetoPedagio = Number(parsed.pedagioMaximoPorCorrida);
     return {
       tempoEsperaGratuitoMinutos: Number.isFinite(minutos) && minutos > 0 ? minutos : TEMPO_ESPERA_GRATUITO_PADRAO_MIN,
       tempoCardAceitoSegundos: Number.isFinite(segundos) && segundos > 0 ? segundos : TEMPO_CARD_ACEITO_PADRAO_SEG,
+      pedagioMaximoPorCorrida: Number.isFinite(tetoPedagio) && tetoPedagio >= 0 && parsed.pedagioMaximoPorCorrida != null ? tetoPedagio : PEDAGIO_MAXIMO_PADRAO,
+      // RN-064 — dívida máxima do motorista (comissões de corridas em dinheiro).
+      limiteDividaMotorista: Number.isFinite(Number(parsed.limiteDividaMotorista)) && Number(parsed.limiteDividaMotorista) >= 0 && parsed.limiteDividaMotorista != null
+        ? Number(parsed.limiteDividaMotorista) : LIMITE_DIVIDA_MOTORISTA_PADRAO,
     };
   }
 
@@ -1196,6 +1218,16 @@ export class CorridasService {
             code: 'PIX_PENDENTE',
             message: `Você tem um Pix de R$ ${Number(pendente.amount).toFixed(2).replace('.', ',')} de uma corrida anterior em aberto. Pague para solicitar outra corrida.`,
             corridaId: pendente.rideId,
+          });
+        }
+        // RN-064 — corrida anterior em dinheiro que o passageiro não pagou
+        // bloqueia nova solicitação até a franquia regularizar.
+        const divida = await this.dividaDinheiroDoPassageiro(passageiroId);
+        if (divida) {
+          throw new ConflictException({
+            code: 'DIVIDA_CORRIDA_DINHEIRO',
+            message: `A corrida de R$ ${Number(divida.valorTotal).toFixed(2).replace('.', ',')} paga em dinheiro ficou em aberto. Regularize com a operação para solicitar outra corrida.`,
+            corridaId: divida.id,
           });
         }
       }
@@ -2541,44 +2573,59 @@ export class CorridasService {
     return this.findOne(id);
   }
 
-  // TD-A09: limites de plausibilidade para distância/duração no fechamento.
-  // FATOR_ROTA: rota real raramente passa de ~2,5× a linha reta.
-  // PISO_KM: trajetos curtos onde haversine ~0 por ruído de GPS ainda podem
-  //          ter alguns km reais — não capa abaixo disso.
-  // TETO_KM/TETO_MIN: teto absoluto de sanidade.
-  private static readonly FATOR_ROTA = 2.5;
-  private static readonly PISO_KM = 5;
-  private static readonly TETO_KM = 300;
-  private static readonly TETO_MIN = 600;
-
-  private limitarDistanciaDuracao(
-    corrida: Corrida, distanciaKm: number, duracaoMinutos: number,
-  ): { distanciaKm: number; duracaoMinutos: number; clamped: boolean } {
-    const dReportada = Math.max(0, Number(distanciaKm) || 0);
-    const tReportada = Math.max(0, Number(duracaoMinutos) || 0);
-
-    const pontos: Array<{ lat: number; lng: number }> = [];
+  // P0-10 / T-05 — distância e duração do fechamento MEDIDAS no servidor
+  // (regras em fechamento/medicao-trajeto.ts). O que o app manda não entra
+  // mais no preço — só fica no rastro para conferência. Substitui o TD-A09
+  // (que só capava o número do app contra a linha reta).
+  private async medirTrajetoFechamento(
+    corrida: Corrida, ate: Date, planejadaKm: number | null,
+  ): Promise<{ distanciaKm: number; duracaoMinutos: number; fonte: FonteDistanciaFechamento; limitada: boolean; trilha: ResultadoTrilha }> {
+    const pontosPlanejados: Array<{ lat: number; lng: number }> = [];
     const push = (lat: unknown, lng: unknown) => {
       const la = Number(lat); const ln = Number(lng);
-      if (Number.isFinite(la) && Number.isFinite(ln) && (la !== 0 || ln !== 0)) pontos.push({ lat: la, lng: ln });
+      if (lat != null && lng != null && Number.isFinite(la) && Number.isFinite(ln) && (la !== 0 || ln !== 0)) pontosPlanejados.push({ lat: la, lng: ln });
     };
     push(corrida.origemLat, corrida.origemLng);
     for (const p of corrida.paradas ?? []) push(p.lat, p.lng);
     push(corrida.destinoLat, corrida.destinoLng);
 
-    let linhaReta = 0;
-    for (let i = 0; i < pontos.length - 1; i++) {
-      linhaReta += haversineKm(pontos[i].lat, pontos[i].lng, pontos[i + 1].lat, pontos[i + 1].lng);
+    // Duração: relógio do servidor, do início da viagem até agora.
+    const inicio = corrida.iniciadoAt ? new Date(corrida.iniciadoAt).getTime() : NaN;
+    const duracaoMedida = Number.isFinite(inicio) ? Math.max(0, (ate.getTime() - inicio) / 60_000) : 0;
+    const duracaoMinutos = Math.round(Math.min(duracaoMedida, TETO_DURACAO_MIN));
+
+    // Trilha de GPS da viagem: só pings do motorista ATRIBUÍDO, com o ride_id
+    // desta corrida, desde o início (TrackingService já resolve o motorista
+    // pelo JWT — um aparelho não grava ping em corrida alheia).
+    let pontosTrilha: PontoTrilha[] = [];
+    if (corrida.motoristaId && Number.isFinite(inicio)) {
+      const linhas: Array<{ lat: number; lng: number; em: Date }> = await this.corridasRepository.manager.query(
+        `SELECT latitude AS lat, longitude AS lng, recorded_at AS em FROM tracking_locations
+          WHERE ride_id = $1 AND tenant_id = $2 AND driver_id = $3 AND recorded_at >= $4 AND recorded_at <= $5
+          ORDER BY recorded_at ASC LIMIT 20000`,
+        [corrida.id, corrida.tenantId, corrida.motoristaId, new Date(inicio - 60_000), ate],
+      ).catch(() => []);
+      pontosTrilha = (Array.isArray(linhas) ? linhas : []).map((l) => ({ lat: Number(l.lat), lng: Number(l.lng), em: new Date(l.em) }));
+    }
+    const trilha = distanciaDaTrilha(pontosTrilha);
+
+    // Rota planejada (cotação, senão Routes/linha reta): fallback e teto.
+    let planejada = planejadaKm != null && planejadaKm > 0 ? planejadaKm : 0;
+    let fontePlanejada: FonteDistanciaFechamento = 'ROTA_REAL';
+    const precisaRota = !trilhaUtilizavel(trilha, duracaoMinutos) || !(planejada > 0);
+    if (precisaRota && pontosPlanejados.length >= 2) {
+      const rota = this.rotaEstimativa ? await this.rotaEstimativa.calcular(corrida.tenantId, pontosPlanejados) : estimativaLinhaReta(pontosPlanejados);
+      fontePlanejada = rota.fonteRota;
+      if (!(planejada > 0)) planejada = rota.distanciaKm;
+      else if (!trilhaUtilizavel(trilha, duracaoMinutos)) planejada = rota.distanciaKm;
     }
 
-    const limiteKm = linhaReta > 0
-      ? Math.min(CorridasService.TETO_KM, Math.max(linhaReta * CorridasService.FATOR_ROTA, CorridasService.PISO_KM))
-      : CorridasService.TETO_KM;
-
-    const distanciaKmSegura = +Math.min(dReportada, limiteKm).toFixed(2);
-    const duracaoMinutosSegura = +Math.min(tReportada, CorridasService.TETO_MIN).toFixed(0);
-    const clamped = distanciaKmSegura !== +dReportada.toFixed(2) || duracaoMinutosSegura !== +tReportada.toFixed(0);
-    return { distanciaKm: distanciaKmSegura, duracaoMinutos: duracaoMinutosSegura, clamped };
+    if (trilhaUtilizavel(trilha, duracaoMinutos)) {
+      const teto = tetoDistanciaKm(planejada);
+      const distanciaKm = +Math.min(trilha.distanciaKm, teto).toFixed(2);
+      return { distanciaKm, duracaoMinutos, fonte: 'TRILHA_GPS', limitada: distanciaKm < trilha.distanciaKm, trilha };
+    }
+    return { distanciaKm: +Math.min(planejada, TETO_ABSOLUTO_KM).toFixed(2), duracaoMinutos, fonte: fontePlanejada, limitada: false, trilha };
   }
 
   async finalizar(
@@ -2586,6 +2633,12 @@ export class CorridasService {
     pedagios = 0, taxaEspera = 0, requester?: RequestingUser & { sub?: string },
   ): Promise<Corrida> {
     const corrida = await this.findOne(id);
+    // F6-01 — retry de um finalizar() que já fechou (rede caiu na resposta,
+    // toque duplo): 409 com código próprio, que o app trata como SUCESSO e
+    // reabre o resumo (GET /corridas/:id/resumo-motorista).
+    if (corrida.status === CorridaStatus.FINALIZADA) {
+      throw new ConflictException({ code: CORRIDA_JA_FINALIZADA, message: 'Esta corrida já foi finalizada.', corridaId: id });
+    }
     if (corrida.status !== CorridaStatus.EM_ANDAMENTO) {
       throw new BadRequestException('Corrida não pode ser finalizada no status atual');
     }
@@ -2607,51 +2660,45 @@ export class CorridasService {
       geoPonto(corrida.destinoLat, corrida.destinoLng), 'permitirFinalizacaoCorrida',
     );
 
-    // C-05 (hardening): trava atômica de fechamento — o banco arbitra qual
-    // requisição fecha a corrida. Antes, N chamadas concorrentes de finalizar()
-    // passavam todas pela checagem de status e rodavam os efeitos colaterais
-    // não idempotentes (increment de total_rides do passageiro e do motorista,
-    // evento RIDE_COMPLETED, notificação) N vezes. O repasse financeiro já era
-    // protegido por índice único no banco (idx_wallet_tx_settlement_idempotency),
-    // mas os contadores e a linha do tempo não. A partir daqui, só quem venceu
-    // o UPDATE condicional prossegue; os demais recebem 409.
-    const claim = await this.corridasRepository.update(
-      { id, status: CorridaStatus.EM_ANDAMENTO },
-      { status: CorridaStatus.FINALIZADA },
-    );
-    if (!claim.affected) {
-      throw new ConflictException('Corrida não pode ser finalizada no status atual — outra requisição já a finalizou');
-    }
+    // P0-09 / RN-063 — daqui até a transação do fechamento (abaixo) é só
+    // CÁLCULO (leituras): nada é gravado antes da trava FINALIZADA, que agora
+    // nasce na MESMA transação dos valores, do uso do cupom, do outbox de
+    // liquidação e dos contadores. Antes a trava (C-05) era um UPDATE solto
+    // antes do cálculo: um erro no meio (motor de tarifa, cupom, banco)
+    // deixava a corrida FINALIZADA sem valor, sem repasse e sem outbox.
 
-    // TD-A09 (Remediação Go-Live): `distanciaKm`/`duracaoMinutos` vêm do app do
-    // motorista e alimentam linearmente o PricingEngine (km * pricePerKm) e,
-    // por consequência, o repasse creditado na carteira dele. O DTO já removeu
-    // `valorTotal` — mas `distanciaKm` era uma alavanca 100% equivalente e
-    // continuava sem teto. Agora: capa contra a distância em linha reta
-    // (haversine) do trajeto real origem→paradas→destino, com um piso para
-    // trajetos curtos (ruído de GPS) e um teto absoluto. `duracaoMinutos` tem
-    // teto absoluto. Clipping gera SECURITY_EVENT no rastro da corrida.
-    const { distanciaKm: distanciaKmSegura, duracaoMinutos: duracaoMinutosSegura, clamped: distanciaClamped } =
-      this.limitarDistanciaDuracao(corrida, distanciaKm, duracaoMinutos);
-    if (distanciaClamped) {
-      this.logger.warn(
-        `Corrida ${id}: distância/duração reportadas fora do plausível foram limitadas ` +
-        `(distanciaKm=${distanciaKm}→${distanciaKmSegura}, duracaoMinutos=${duracaoMinutos}→${duracaoMinutosSegura}). ` +
-        `requester=${requester?.sub ?? '—'}`,
-      );
+    const finalizadoAtBase = new Date();
+
+    // P0-10 / T-05 / RN-042 (fechamento) — distância e duração MEDIDAS no
+    // servidor (trilha de GPS da viagem; sem trilha, a rota real; duração pelo
+    // relógio do servidor). `distanciaKm`/`duracaoMinutos` do app só vão para
+    // o rastro (conferência) — antes eram a estimativa do aceite e
+    // alimentavam o preço e o repasse.
+    const cotacao = this.cotacoes ? await this.cotacoes.daCorrida(corrida.cotacaoId, corrida.tenantId) : null;
+    const medicao = await this.medirTrajetoFechamento(corrida, finalizadoAtBase, cotacao ? Number(cotacao.distanciaKm) : null);
+    if (medicao.limitada) {
+      this.logger.warn(`Corrida ${id}: trilha de GPS (${medicao.trilha.distanciaKm} km) acima do plausível para a rota — limitada a ${medicao.distanciaKm} km.`);
       void this.rideEventsService.registrar({
         rideId: id, tenantId: corrida.tenantId, event: 'SECURITY_EVENT',
         metadata: {
           tipo: 'FECHAMENTO_DISTANCIA_LIMITADA', por: requester?.sub ?? null, papel: requester?.role ?? null,
-          distanciaReportada: Number(distanciaKm), distanciaAplicada: distanciaKmSegura,
-          duracaoReportada: Number(duracaoMinutos), duracaoAplicada: duracaoMinutosSegura,
+          distanciaTrilha: medicao.trilha.distanciaKm, distanciaAplicada: medicao.distanciaKm,
         },
       }).catch(() => {});
     }
-    distanciaKm = distanciaKmSegura;
-    duracaoMinutos = duracaoMinutosSegura;
 
-    const finalizadoAtBase = new Date();
+    // Relação cotado × final (fechamento/valor-final.ts): dentro da tolerância
+    // vale o preço travado (distância/tempo/tarifa base da cotação); fora
+    // dela, o medido — sempre com a dinâmica da cotação.
+    const criterio: CriterioValorFinal = !cotacao
+      ? 'SEM_COTACAO'
+      : trajetoDentroDaCotacao(cotacao, medicao) ? 'COTACAO' : 'TRAJETO_REAL';
+    const kmPreco = criterio === 'COTACAO' ? Number(cotacao!.distanciaKm) : medicao.distanciaKm;
+    const minPreco = criterio === 'COTACAO' ? Number(cotacao!.tempoMin) : medicao.duracaoMinutos;
+    const distanciaInformadaApp = distanciaKm;
+    const duracaoInformadaApp = duracaoMinutos;
+    distanciaKm = medicao.distanciaKm;
+    duracaoMinutos = medicao.duracaoMinutos;
 
     // CAT-01/CAT-04: os Serviços Personalizados solicitados são recalculados
     // no servidor pelo mesmo motor da estimativa (compatibilidade REAL com a
@@ -2660,56 +2707,62 @@ export class CorridasService {
     const categoriaFinal = corrida.categoriaId
       ? await this.serviceCategoriesRepository.findOne({ where: { id: corrida.categoriaId } })
       : null;
-    // Achado 8 — UM cálculo de tarifa dinâmica. `computeFare` já resolve a
-    // dinâmica (dia/horário/categoria + prioridade/soma + escopo geográfico +
-    // componente % e componente FIXO). Antes, finalizar() chamava
-    // `calcularAcrescimoTotal` por fora E `computeFare` chamava de novo por
-    // dentro — 2 queries idênticas por fechamento.
+    // Achado 8 — UM cálculo de tarifa: `computeFare` resolve tarifa base,
+    // cerca e serviços. A dinâmica do instante do fim NÃO vale quando há
+    // cotação (P0-10: a da cotação está travada); sem cotação, vale a do
+    // instante da solicitação.
     const fare = await this.pricingEngine.computeFare({
       tenantId: corrida.tenantId,
-      distanceKm: distanciaKm,
-      timeMin: duracaoMinutos,
+      distanceKm: kmPreco,
+      timeMin: minPreco,
       category: categoriaFinal,
       serviceOptionIds: corrida.serviceOptionIds,
-      at: finalizadoAtBase,
+      at: corrida.createdAt ? new Date(corrida.createdAt) : finalizadoAtBase,
       origem: corrida.origemLat != null && corrida.origemLng != null ? { lat: Number(corrida.origemLat), lng: Number(corrida.origemLng) } : null,
       destino: corrida.destinoLat != null && corrida.destinoLng != null ? { lat: Number(corrida.destinoLat), lng: Number(corrida.destinoLng) } : null,
     });
-    const acrescimoPercentual = fare.acrescimoPercentual;
-    const acrescimoFixo = fare.acrescimoFixo;
+    const dinamica = cotacao ? dinamicaDaCotacao(cotacao) : { percentual: fare.acrescimoPercentual, fixo: fare.acrescimoFixo };
+    const acrescimoPercentual = dinamica.percentual;
+    const acrescimoFixo = dinamica.fixo;
     // Multiplicador em 4 casas (coluna numeric(6,4)); componente FIXO soma por fora.
     const multiplicador = +(1 + acrescimoPercentual / 100).toFixed(4);
-    const totalServicos = fare.totalServicos;
 
     // M-04 (CRÍTICO): a tarifa base é SEMPRE calculada pelo servidor —
     // PricingRule do tenant (RN-MON-002) OU a precificação da categoria
     // (baseFare/pricePerKm/minimumFare, do Franqueado). `valorInformado` que
     // o app manda NUNCA entra no cálculo financeiro nem no repasse — só é
     // registrado pra conferência. Antes: sem PricingRule, o motorista mandava
-    // valorTotal=999999 e recebia o repasse correspondente.
-    const valorBase = fare.tarifaBase;
+    // valorTotal=999999 e recebia o repasse correspondente. P0-10: dentro da
+    // tolerância da cotação, a tarifa base é a travada nela.
+    const valorBase = criterio === 'COTACAO' ? Number(cotacao!.tarifaBase) : fare.tarifaBase;
+    const totalServicos = +fare.servicosSolicitados
+      .reduce((a, s) => a + calcularValorServicoPersonalizado(s, { tarifaBase: valorBase, distanceKm: kmPreco, timeMin: minPreco }), 0)
+      .toFixed(2);
     const semTarifaConfigurada = !(valorBase > 0);
     if (semTarifaConfigurada) {
       this.logger.warn(`Corrida ${id} finalizada sem tarifa configurada (sem PricingRule e sem categoria precificada) — valor 0, repasse 0. valorInformado=${valorInformado}`);
     }
 
-    // Estado 09 — pedágios e taxa de espera (Estado 05, se acumulada) somam-se
-    // por fora do multiplicador dinâmico: são valores fixos informados pelo
-    // motorista/calculados pelo tempo real de espera, não uma tarifa por km/min.
-    // M-04: mesmo esses campos "informados pelo motorista" são limitados a um
-    // teto sensato — não podem virar um canal alternativo de inflar o repasse.
-    // RN-058 — a taxa de espera NÃO vem mais do app: é a fechada pelo
-    // servidor no embarque (iniciar()). O valor que um app antigo ainda
-    // mande é só registrado em log quando diverge.
-    const PEDAGIO_MAX = 300;
+    // Estado 09 — pedágio e taxa de espera somam-se por fora do multiplicador
+    // dinâmico. Nenhum dos dois vem mais "digitado e aceito" do app:
+    // RN-058 — a espera é a fechada pelo servidor no embarque (iniciar(), regra
+    // da categoria: tolerância, valor/min e teto) — a mesma que o passageiro
+    // viu no contador; o valor que um app antigo mande é só rastro em log.
+    // F6-02 — o pedágio declarado é validado contra o teto da franquia.
     const TAXA_ESPERA_MAX = 200;
-    const pedagiosSeguro = Math.min(Math.max(0, Number(pedagios) || 0), PEDAGIO_MAX);
     const taxaEsperaSegura = Math.min(Math.max(0, Number(corrida.taxaEspera) || 0), TAXA_ESPERA_MAX);
-    if (pedagiosSeguro !== Number(pedagios)) {
-      this.logger.warn(`Corrida ${id}: pedágios fora do teto foram limitados (pedagios=${pedagios}→${pedagiosSeguro}).`);
-    }
     if (Number(taxaEspera) > 0 && Number(taxaEspera) !== taxaEsperaSegura) {
       this.logger.warn(`Corrida ${id}: taxa de espera informada pelo app (${taxaEspera}) ignorada — vale a do servidor (${taxaEsperaSegura}).`);
+    }
+    const config = await this.getConfiguracoesCorridas(corrida.tenantId);
+    const pedagio = pedagioValidado(pedagios, config.pedagioMaximoPorCorrida);
+    const pedagiosSeguro = pedagio.valor;
+    if (pedagio.limitado) {
+      this.logger.warn(`Corrida ${id}: pedágio declarado (${pedagios}) fora do teto da franquia — aplicado ${pedagiosSeguro}.`);
+      void this.rideEventsService.registrar({
+        rideId: id, tenantId: corrida.tenantId, event: 'SECURITY_EVENT',
+        metadata: { tipo: 'FECHAMENTO_PEDAGIO_LIMITADO', declarado: Number(pedagios), aplicado: pedagiosSeguro, teto: config.pedagioMaximoPorCorrida },
+      }).catch(() => {});
     }
     // Base sobre a qual o cupom incide (tarifa + dinâmica% + dinâmica-FIXO +
     // serviços) — pedágio/taxa de espera são repasses, ficam de fora do
@@ -2737,8 +2790,23 @@ export class CorridasService {
     // negócio absoluta, aplicada incondicionalmente abaixo independente do
     // que estiver gravado em `config.distribuicao.matriz`).
     const valorCorridaSemServicos = +(valorFinalBruto - totalServicos).toFixed(2);
-    const { comissaoPlataforma: comissaoBrutaCorrida, valorMotorista: valorMotoristaCorrida } =
-      await this.billingPlansService.calculateCommissionForDriver(corrida.tenantId, corrida.motoristaId, valorCorridaSemServicos);
+    // RN-065 — Diária/Assinatura só dão 100% ao motorista com o pagamento EM
+    // DIA (diária paga na data do início da viagem; assinatura ativa e sem
+    // parcela atrasada). Fora disso, e sem plano, vale o percentual da
+    // franquia na Regra Operacional (D1: a Matriz não entra — padrão 80/20).
+    const regraOperacional = await this.operationalRulesService.resolve(corrida.tenantId, corrida.categoriaId ?? undefined);
+    const modalidade = await this.billingPlansService.calcularComissaoNoFechamento({
+      tenantId: corrida.tenantId, driverId: corrida.motoristaId, valor: valorCorridaSemServicos,
+      referencia: corrida.iniciadoAt ? new Date(corrida.iniciadoAt) : finalizadoAtBase,
+      percentualSemPlanoEmDia: Number(regraOperacional.percentualFranquia),
+    });
+    const { comissaoPlataforma: comissaoBrutaCorrida, valorMotorista: valorMotoristaCorrida } = modalidade;
+    if (!modalidade.emDia) {
+      void this.rideEventsService.registrar({
+        rideId: id, tenantId: corrida.tenantId, event: 'SECURITY_EVENT',
+        metadata: { tipo: 'COMISSAO_SEM_PLANO_EM_DIA', motivo: modalidade.motivo, percentualAplicado: modalidade.rateApplied },
+      }).catch(() => {});
+    }
 
     let valorMotoristaServicos = 0;
     let valorFranquiaServicos = 0;
@@ -2746,7 +2814,7 @@ export class CorridasService {
       servicoId: string; nome: string; valor: number; motoristaPct: number; franquiaPct: number; valorMotorista: number; valorFranquia: number;
     }[] = [];
     for (const servico of fare.servicosSolicitados) {
-      const valorServico = calcularValorServicoPersonalizado(servico, { tarifaBase: valorBase, distanceKm: distanciaKm, timeMin: duracaoMinutos });
+      const valorServico = calcularValorServicoPersonalizado(servico, { tarifaBase: valorBase, distanceKm: kmPreco, timeMin: minPreco });
       if (!(valorServico > 0)) continue;
       const dist = (servico.config?.distribuicao ?? {}) as { motorista?: number; franquia?: number; herdarSplitPadrao?: boolean };
       const herdar = dist.herdarSplitPadrao !== false; // default true — mesmo default do frontend (servicoVazio())
@@ -2788,71 +2856,85 @@ export class CorridasService {
     // capado na própria comissão: nunca deixa o repasse ao motorista
     // negativo nem "cria dinheiro" — o que o passageiro paga (valorFinal
     // abaixo) é SEMPRE = valorMotorista + comissaoPlataforma (já líquida).
-    let comissaoPlataforma = comissaoBruta;
-    let descontoAplicado = 0;
-    if (corrida.cupomId) {
-      const revalidacao = await this.cuponsService.validarParaCorrida({
+    // P0-09: a revalidação (leitura) acontece aqui; o CONSUMO do cupom vai
+    // para dentro da transação do fechamento.
+    const revalidacaoCupom = corrida.cupomId
+      ? await this.cuponsService.validarParaCorrida({
         codigo: corrida.cupomCodigo ?? '', tenantId: corrida.tenantId, categoriaId: corrida.categoriaId ?? null,
         passageiroId: corrida.passageiroId, valorCorrida: valorSubtotal,
-      });
-      if (revalidacao.valido && revalidacao.cupom && revalidacao.desconto > 0) {
+      })
+      : null;
+    if (revalidacaoCupom && !(revalidacaoCupom.valido && revalidacaoCupom.cupom && revalidacaoCupom.desconto > 0)) {
+      this.logger.warn(`Corrida ${id}: cupom ${corrida.cupomCodigo} não é mais válido no fechamento (${revalidacaoCupom.mensagem}) — finalizada sem desconto.`);
+    }
+
+    const finalizadoAt = finalizadoAtBase;
+    // P0-09 / RN-063 — fechamento atômico. Uma transação só: (1) trava
+    // FINALIZADA com UPDATE condicional (status = EM_ANDAMENTO) — a linha fica
+    // presa até o commit, então um finalizar() concorrente espera e, depois,
+    // não acha mais EM_ANDAMENTO (409, C-05); (2) consumo do cupom; (3) valores
+    // finais; (4) evento de liquidação no outbox (achado L — se o processo
+    // cair logo depois do commit, a reconciliação do SettlementOutboxWorker
+    // liquida); (5) contadores de corridas do passageiro/motorista. Qualquer
+    // erro desfaz tudo e a corrida continua EM_ANDAMENTO, pronta para o
+    // motorista tentar de novo — nunca mais FINALIZADA sem valor nem repasse.
+    let outboxId: string | null = null;
+    let comissaoPlataforma = comissaoBruta;
+    let descontoAplicado = 0;
+    let cupomNaoAplicado: string | null = null;
+    await this.corridasRepository.manager.transaction(async (manager) => {
+      const corridasTx = manager.getRepository(Corrida);
+      const claim = await corridasTx.update(
+        { id, status: CorridaStatus.EM_ANDAMENTO },
+        { status: CorridaStatus.FINALIZADA, finalizadoAt: finalizadoAtBase },
+      );
+      if (!claim.affected) {
+        throw new ConflictException({ code: CORRIDA_JA_FINALIZADA, message: 'Corrida não pode ser finalizada no status atual — outra requisição já a finalizou', corridaId: id });
+      }
+
+      if (revalidacaoCupom?.valido && revalidacaoCupom.cupom && revalidacaoCupom.desconto > 0) {
         const consumo = await this.cuponsService.registrarUsoAtomico({
-          cupomId: revalidacao.cupom.id, passageiroId: corrida.passageiroId, corridaId: corrida.id,
-          tenantId: corrida.tenantId, valorDesconto: revalidacao.desconto,
-        });
+          cupomId: revalidacaoCupom.cupom.id, passageiroId: corrida.passageiroId, corridaId: corrida.id,
+          tenantId: corrida.tenantId, valorDesconto: revalidacaoCupom.desconto,
+        }, manager);
         if (consumo.aplicado) {
-          descontoAplicado = Math.min(revalidacao.desconto, comissaoBruta);
+          descontoAplicado = Math.min(revalidacaoCupom.desconto, comissaoBruta);
           comissaoPlataforma = +(comissaoBruta - descontoAplicado).toFixed(2);
         } else {
           // Perdeu a corrida por limite (total ou por usuário) esgotado por
           // outra corrida concorrente entre create() e finalizar() — a
           // corrida finaliza normalmente, só sem o desconto. Nunca bloqueia
           // o fechamento por causa de um cupom.
-          this.logger.warn(`Corrida ${id}: cupom ${corrida.cupomCodigo} não pôde ser consumido no fechamento (${consumo.motivo}) — finalizada sem desconto.`);
-          void this.rideEventsService.registrar({
-            rideId: id, tenantId: corrida.tenantId, event: 'SECURITY_EVENT',
-            metadata: { tipo: 'CUPOM_NAO_APLICADO_NO_FECHAMENTO', cupomId: corrida.cupomId, cupomCodigo: corrida.cupomCodigo, motivo: consumo.motivo },
-          }).catch(() => {});
+          cupomNaoAplicado = consumo.motivo ?? 'não aplicado';
         }
-      } else {
-        this.logger.warn(`Corrida ${id}: cupom ${corrida.cupomCodigo} não é mais válido no fechamento (${revalidacao.mensagem}) — finalizada sem desconto.`);
       }
-    }
-    const valorFinal = +(valorFinalBruto - descontoAplicado).toFixed(2);
+      const valorFinalTx = +(valorFinalBruto - descontoAplicado).toFixed(2);
+      // Gate de Correção (Achado 3) — `comissaoPlataforma` é só a comissão da
+      // CORRIDA-BASE (sem serviços); a coluna persistida e a reconciliação de
+      // pagamento precisam da comissão TOTAL real, senão a conservação
+      // (valorFinal = valorMotorista + comissaoPlataforma) quebra por
+      // exatamente `valorFranquiaServicos`.
+      const comissaoTotalTx = +(comissaoPlataforma + valorFranquiaServicos).toFixed(2);
 
-    // Gate de Correção (Achado 3) — `comissaoPlataforma` (var. acima) é só a
-    // comissão da CORRIDA-BASE (sem serviços), usada por `liquidarRepasses`
-    // pra alimentar o split OperationalRule Franquia×Matriz — o que credita
-    // ali NUNCA pode incluir a fatia dos serviços personalizados (essa vai
-    // 100% pra franquia, nunca pra Matriz). Mas a coluna persistida e a
-    // reconciliação de pagamento precisam da comissão TOTAL real, senão a
-    // conservação financeira (valorFinal = valorMotorista + comissaoPlataforma)
-    // quebra por exatamente `valorFranquiaServicos`.
-    const comissaoPlataformaTotal = +(comissaoPlataforma + valorFranquiaServicos).toFixed(2);
-
-    const finalizadoAt = finalizadoAtBase;
-    // Missão Enterprise Gold (achado L — Outbox pattern) — o evento de
-    // liquidação nasce na MESMA transação que marca a corrida FINALIZADA:
-    // se o processo cair um milissegundo depois deste commit, o evento já
-    // está persistido e será processado pela reconciliação
-    // (SettlementOutboxWorkerService), mesmo que o caminho rápido
-    // (liquidarRepasses logo abaixo) nunca chegue a rodar.
-    let outboxId: string | null = null;
-    await this.corridasRepository.manager.transaction(async (manager) => {
-      await manager.getRepository(Corrida).update(id, {
-        status: CorridaStatus.FINALIZADA,
+      await corridasTx.update(id, {
         distanciaKm,
         duracaoMinutos,
         tarifaBase: valorBase,
         tarifaDinamicaMultiplicador: multiplicador,
         tarifaDinamicaValorFixo: acrescimoFixo,
-        valorTotal: valorFinal,
-        comissaoPlataforma: comissaoPlataformaTotal,
+        valorTotal: valorFinalTx,
+        comissaoPlataforma: comissaoTotalTx,
         valorMotorista,
         descontoCupom: descontoAplicado || null,
         pedagios: pedagiosSeguro || null,
         taxaEspera: taxaEsperaSegura || null,
-        finalizadoAt: finalizadoAtBase,
+        fonteDistanciaFechamento: medicao.fonte,
+        criterioValorFinal: criterio,
+        // TELA-32 — percentual e modelo de cobrança aplicados (resumo do motorista).
+        comissaoPercentual: modalidade.rateApplied,
+        modeloCobranca: modalidade.emDia ? String(modalidade.billingType) : `${modalidade.billingType}:${modalidade.motivo}`,
+        // RN-064 — corrida em dinheiro aguarda a confirmação de recebimento.
+        ...(corrida.pagamentoMetodo === PagamentoMetodo.DINHEIRO ? { dinheiroStatus: 'PENDENTE' as const } : {}),
       });
       if (corrida.motoristaId) {
         const outbox = await manager.getRepository(SettlementOutbox).save(manager.getRepository(SettlementOutbox).create({
@@ -2864,20 +2946,33 @@ export class CorridasService {
         }));
         outboxId = outbox.id;
       }
-    });
-    const corridaFinalizada = await this.findOne(id);
 
-    // RN: contadores de "corridas realizadas" e "última corrida" exibidos nos
-    // módulos Motoristas/Passageiros vêm daqui — única transição que fecha
-    // uma corrida de verdade (increment em SQL pra evitar race condition).
-    await this.passageirosRepository.increment({ id: corrida.passageiroId }, 'totalRides', 1);
-    await this.passageirosRepository.update(corrida.passageiroId, { lastRideAt: finalizadoAt });
+      // RN: contadores de "corridas realizadas" e "última corrida" exibidos
+      // nos módulos Motoristas/Passageiros — única transição que fecha uma
+      // corrida de verdade (increment em SQL pra evitar race condition).
+      const passageirosTx = manager.getRepository(Passageiro);
+      await passageirosTx.increment({ id: corrida.passageiroId }, 'totalRides', 1);
+      await passageirosTx.update(corrida.passageiroId, { lastRideAt: finalizadoAt });
+      if (corrida.motoristaId) {
+        const motoristasTx = manager.getRepository(Motorista);
+        await motoristasTx.increment({ id: corrida.motoristaId }, 'totalRides', 1);
+        await motoristasTx.update(corrida.motoristaId, { lastRideAt: finalizadoAt });
+      }
+    });
+    if (cupomNaoAplicado) {
+      this.logger.warn(`Corrida ${id}: cupom ${corrida.cupomCodigo} não pôde ser consumido no fechamento (${cupomNaoAplicado}) — finalizada sem desconto.`);
+      void this.rideEventsService.registrar({
+        rideId: id, tenantId: corrida.tenantId, event: 'SECURITY_EVENT',
+        metadata: { tipo: 'CUPOM_NAO_APLICADO_NO_FECHAMENTO', cupomId: corrida.cupomId, cupomCodigo: corrida.cupomCodigo, motivo: cupomNaoAplicado },
+      }).catch(() => {});
+    }
+    const valorFinal = +(valorFinalBruto - descontoAplicado).toFixed(2);
+    const comissaoPlataformaTotal = +(comissaoPlataforma + valorFranquiaServicos).toFixed(2);
+    const corridaFinalizada = await this.findOne(id);
 
     if (corrida.motoristaId) {
       const motorista = await this.motoristasRepository.findOne({ where: { id: corrida.motoristaId } });
       if (motorista) {
-        await this.motoristasRepository.increment({ id: corrida.motoristaId }, 'totalRides', 1);
-        await this.motoristasRepository.update(corrida.motoristaId, { lastRideAt: finalizadoAt });
         void this.emailService.corridaFinalizada(
           motorista.email,
           motorista.name,
@@ -2914,29 +3009,9 @@ export class CorridasService {
         });
     }
 
-    // Captura da reserva da Carteira (Confirmação e Pagamento reservou
-    // carteiraReservaValor na criação, via bloquearSaldoInterno — nunca
-    // capturou de vez antes da corrida). Libera a reserva inteira de volta
-    // pro saldo disponível e só então debita o valor FINAL real (pode
-    // diferir do estimado reservado) — se o final for maior que a reserva,
-    // debitSettlement só terá sucesso se o saldo total (já com a reserva
-    // liberada) cobrir a diferença. Best-effort/não-bloqueante, mesma
-    // filosofia de liquidarRepasses acima: a corrida já foi marcada
-    // FINALIZADA antes disso, uma falha de saldo insuficiente não desfaz a
-    // corrida, fica visível no log pra cobrança manual/reconciliação.
-    if (corrida.pagamentoMetodo === PagamentoMetodo.CARTEIRA_DIGITAL) {
-      void (async () => {
-        if (corrida.carteiraReservaValor) {
-          await this.walletsService.liberarSaldoInterno(corrida.passageiroId, Number(corrida.carteiraReservaValor), `Captura da corrida ${corrida.id}`, corrida.tenantId);
-        }
-        await this.walletsService.debitSettlement({
-          ownerId: corrida.passageiroId, tenantId: corrida.tenantId, amount: valorFinal,
-          referenceId: corrida.id, description: `Pagamento da corrida ${corrida.id} via Carteira`,
-        });
-      })().catch((err) =>
-        this.logger.warn(`Captura de carteira falhou pra corrida ${id}: ${(err as Error).message}`),
-      );
-    }
+    // F6-04 — a captura da Carteira (reserva da confirmação → valor final)
+    // saiu daqui: roda dentro de liquidarRepasses, ou seja, no caminho rápido
+    // E no worker do outbox (retry com recuo + DLQ), atômica e idempotente.
 
     // Reconciliação do registro de pagamento (Sprint de Hardening do Dashboard
     // — Etapa 3). Garante 1 linha em `payments` com o valor FINAL e status
@@ -2987,6 +3062,13 @@ export class CorridasService {
       metadata: {
         valorTotal: valorFinal, valorMotorista, comissaoPlataforma: comissaoPlataformaTotal, distanciaKm, duracaoMinutos,
         valorInformado, valorBase, semTarifaConfigurada,
+        // P0-10 / T-05 — o que o app reportou fica só para conferência; o
+        // preço saiu da medição do servidor e do critério cotado × real.
+        fonteDistancia: medicao.fonte, criterioValorFinal: criterio, valorCotado: corrida.valorCotado ?? null,
+        distanciaTrilhaKm: medicao.trilha.distanciaKm, pontosTrilha: medicao.trilha.pontosUsados,
+        distanciaInformadaApp: Number(distanciaInformadaApp) || 0, duracaoInformadaApp: Number(duracaoInformadaApp) || 0,
+        // RN-058 — a espera cobrada é a fechada no embarque (iniciar()).
+        taxaEsperaInformadaApp: Number(taxaEspera) || 0, taxaEsperaFechadaNoEmbarque: taxaEsperaSegura,
         totalServicosPersonalizados: totalServicos, valorFranquiaServicosPersonalizados: valorFranquiaServicos,
         // Auditoria do desconto de cupom (quando houve): valor ANTES do
         // desconto, cupom aplicado e passageiro — cupom/rideId/tenantId/
@@ -3003,9 +3085,9 @@ export class CorridasService {
     return corridaFinalizada;
   }
 
-  // Estado 09 — gera os 3 repasses reais (motorista/franquia/matriz) na
-  // carteira, reaproveitando o Financial Settlement Engine já existente
-  // (WalletsService.creditSettlement/registrarRoyalty, mesmo usado por
+  // Estado 09 — gera os repasses reais (motorista/franquia; a Matriz não
+  // participa — D1) na carteira, reaproveitando o Financial Settlement Engine
+  // já existente (WalletsService.creditSettlement, mesmo usado por
   // PaymentsService.settle()) — idempotente por referenceId=corrida.id, então
   // reprocessar a mesma corrida (retry manual) nunca duplica saldo.
   private async liquidarRepasses(
@@ -3026,15 +3108,30 @@ export class CorridasService {
     // pela diária/mensalidade). Conservação: passageiro pagou
     // valorFinal = valorMotorista + comissao + fatiaServicos; o motorista fica
     // com valorFinal em mãos − devido = valorMotorista. A franquia continua
-    // recebendo a retenção e a Matriz o royalty exatamente como em Pix/cartão
-    // (blocos abaixo) — só muda de onde o dinheiro sai.
+    // recebendo a retenção exatamente como em Pix/cartão (blocos abaixo) — só
+    // muda de onde o dinheiro sai.
+    // F6-04 — corrida paga com a Carteira: primeiro cobra o passageiro (libera
+    // a reserva e debita o valor final, atômico e idempotente). Falha aqui
+    // aborta a liquidação, que o outbox repete — nunca repassa ao motorista
+    // uma corrida cuja carteira não foi cobrada.
+    if (corrida.pagamentoMetodo === PagamentoMetodo.CARTEIRA_DIGITAL && Number(corrida.valorTotal) > 0) {
+      await this.walletsService.capturarReservaCorrida({
+        passageiroId: corrida.passageiroId, tenantId: corrida.tenantId, corridaId: corrida.id,
+        reserva: Number(corrida.carteiraReservaValor) || 0, valorFinal: Number(corrida.valorTotal),
+      });
+    }
+
     const pagoEmDinheiro = corrida.pagamentoMetodo === PagamentoMetodo.DINHEIRO;
     if (pagoEmDinheiro) {
+      // RN-064 — passageiro não pagou: o motorista não recebeu o dinheiro,
+      // então não deve a comissão nem a franquia recebe a retenção.
+      if (corrida.dinheiroStatus === 'NAO_PAGO') return;
       const devidoPeloMotorista = +(Math.max(0, comissaoPlataforma) + Math.max(0, valorFranquiaServicos)).toFixed(2);
       if (corrida.motoristaId && devidoPeloMotorista > 0) {
-        await this.walletsService.debitarComissaoCorridaDinheiro({
+        const debito = await this.walletsService.debitarComissaoCorridaDinheiro({
           motoristaId: corrida.motoristaId, tenantId: corrida.tenantId, amount: devidoPeloMotorista, corridaId: corrida.id,
         });
+        await this.aplicarLimiteDividaMotorista(corrida, debito?.balanceAfter ?? null);
       }
     } else if (valorMotorista > 0) {
       await this.walletsService.creditSettlement({
@@ -3078,40 +3175,142 @@ export class CorridasService {
 
     if (!(comissaoPlataforma > 0)) return;
 
-    const regra = await this.operationalRulesService.resolve(corrida.tenantId, corrida.categoriaId ?? undefined);
-    const pctFranquia = Number(regra.percentualFranquia);
-    const pctMatriz = Number(regra.percentualMatriz);
-    const denom = pctFranquia + pctMatriz || 1;
-    const valorFranquia = +(comissaoPlataforma * (pctFranquia / denom)).toFixed(2);
-    const valorMatriz = +(comissaoPlataforma - valorFranquia).toFixed(2);
+    // D1 / DEC-01 — a Matriz NÃO recebe por corrida (só mensalidade e taxas
+    // fixas, doc/FINANCIAL_RULES.md): a comissão inteira da corrida fica com a
+    // franquia, que opera a unidade. Antes, a OperationalRule dividia a
+    // comissão franquia×Matriz e a fatia da Matriz era debitada da franquia
+    // como ROYALTY_RIDE_SPLIT a cada corrida. Os lançamentos ROYALTY_RIDE_SPLIT
+    // antigos continuam no razão (histórico) e os leitores (resumoMatriz, DRE
+    // da Matriz, abatimento do royalty mensal) só deixam de receber novos.
+    await this.walletsService.creditSettlement({
+      ownerId: corrida.tenantId, ownerType: WalletOwnerType.TENANT, tenantId: corrida.tenantId,
+      amount: comissaoPlataforma, referenceId: corrida.id, description: `Retenção da corrida ${corrida.id} (franquia)`,
+      type: TransactionType.COMISSAO,
+    });
+  }
 
-    // Gate 6.0 — remediação F1 (quebra de conservação provada em runtime): a
-    // franquia OPERA a unidade e recebe a comissão INTEIRA
-    // (`comissaoPlataforma` = valorFranquia + valorMatriz); em seguida REPASSA
-    // a fatia da Matriz como ROYALTY. Líquido = valorFranquia, exatamente o
-    // percentual configurado. Antes creditava só `valorFranquia` e MESMO ASSIM
-    // debitava `valorMatriz` — a franquia era descontada da fatia da Matriz
-    // duas vezes e R$ valorMatriz sumia da conservação a cada corrida.
-    if (comissaoPlataforma > 0) {
-      await this.walletsService.creditSettlement({
-        ownerId: corrida.tenantId, ownerType: WalletOwnerType.TENANT, tenantId: corrida.tenantId,
-        amount: comissaoPlataforma, referenceId: corrida.id, description: `Retenção da corrida ${corrida.id} (franquia)`,
-        type: TransactionType.COMISSAO,
+  // ─── RN-064 — corrida em dinheiro ───────────────────────────────────────
+  // Limite de dívida: a comissão de corridas em dinheiro é debitada da
+  // carteira do motorista (pode ficar negativa). Passou do limite da franquia
+  // (CORRIDAS_CONFIG.limiteDividaMotorista, padrão R$ 200) → bloqueio: sai de
+  // operação (OFFLINE) e o "ficar online" recusa (403 DIVIDA_LIMITE) até o
+  // saldo voltar para dentro do limite (MotoristasService.setOnlineStatus).
+  private async aplicarLimiteDividaMotorista(corrida: Corrida, saldoDepois: number | null): Promise<void> {
+    if (!corrida.motoristaId || saldoDepois == null) return;
+    const { limiteDividaMotorista } = await this.getConfiguracoesCorridas(corrida.tenantId);
+    if (saldoDepois >= -limiteDividaMotorista) return;
+    await this.motoristasRepository.update(corrida.motoristaId, {
+      bloqueioDividaLimite: limiteDividaMotorista, onlineStatus: MotoristaOnlineStatus.OFFLINE,
+    });
+    void this.rideEventsService.registrar({
+      rideId: corrida.id, tenantId: corrida.tenantId, event: 'SECURITY_EVENT',
+      metadata: { tipo: 'MOTORISTA_BLOQUEADO_LIMITE_DIVIDA', motoristaId: corrida.motoristaId, saldo: saldoDepois, limite: limiteDividaMotorista },
+    }).catch(() => {});
+    void this.auditLogsService.log({
+      tenantId: corrida.tenantId, action: 'MOTORISTA_BLOQUEIO_DIVIDA', resource: 'motoristas', resourceId: corrida.motoristaId,
+      metadata: { corridaId: corrida.id, saldo: saldoDepois, limite: limiteDividaMotorista },
+    });
+  }
+
+  /**
+   * RN-064 / TELA-31 — o motorista confirma, depois de finalizar, como foi o
+   * pagamento em dinheiro. Só o motorista da corrida, só corrida FINALIZADA
+   * em DINHEIRO e só uma vez (UPDATE condicional em dinheiro_status PENDENTE).
+   *  • recebido: valor recebido ≥ total (o servidor calcula o troco);
+   *  • não pagou: a comissão debitada do motorista volta para ele, a retenção
+   *    da franquia é estornada e a corrida vira dívida do passageiro, que não
+   *    solicita outra corrida até a franquia regularizar.
+   */
+  async confirmarDinheiroComoMotorista(corridaId: string, userId: string, dto: { recebido: boolean; valorRecebido?: number | null }): Promise<Corrida> {
+    const motorista = await this.resolveMotoristaPeloUsuario(userId);
+    const corrida = await this.findOne(corridaId);
+    if (corrida.motoristaId !== motorista.id) throw new ForbiddenException('Você só confirma o pagamento das suas corridas');
+    if (corrida.status !== CorridaStatus.FINALIZADA || corrida.pagamentoMetodo !== PagamentoMetodo.DINHEIRO) {
+      throw new BadRequestException('Só corridas finalizadas pagas em dinheiro têm confirmação de recebimento.');
+    }
+    const total = Number(corrida.valorTotal) || 0;
+    let valorRecebido: number | null = null;
+    let troco: number | null = null;
+    if (dto.recebido) {
+      valorRecebido = dto.valorRecebido == null ? total : +Number(dto.valorRecebido).toFixed(2);
+      if (!Number.isFinite(valorRecebido) || valorRecebido < total) {
+        throw new BadRequestException({ code: 'DINHEIRO_VALOR_MENOR', message: `O valor recebido é menor que o total da corrida (R$ ${total.toFixed(2).replace('.', ',')}). Confira o valor ou registre que o passageiro não pagou.` });
+      }
+      if (valorRecebido > total + DINHEIRO_TROCO_MAXIMO) {
+        throw new BadRequestException({ code: 'DINHEIRO_VALOR_INVALIDO', message: 'Valor recebido fora do plausível para esta corrida.' });
+      }
+      troco = +(valorRecebido - total).toFixed(2);
+    }
+    const novo = dto.recebido ? 'RECEBIDO' : 'NAO_PAGO';
+    const claim = await this.corridasRepository.update(
+      { id: corridaId, dinheiroStatus: 'PENDENTE' } as any,
+      { dinheiroStatus: novo, dinheiroValorRecebido: valorRecebido, dinheiroTroco: troco, dinheiroConfirmadoAt: new Date() },
+    );
+    if (!claim.affected) {
+      const atual = await this.findOne(corridaId);
+      // Repetição do mesmo registro (retry do app) = sucesso idempotente.
+      if (atual.dinheiroStatus === novo) return atual;
+      throw new ConflictException({ code: 'DINHEIRO_JA_CONFIRMADO', message: 'O pagamento desta corrida já foi registrado.' });
+    }
+
+    if (!dto.recebido) {
+      // Desfaz a liquidação em dinheiro se ela já rodou (idempotente por corrida).
+      const devido = +(Number(corrida.comissaoPlataforma) || 0).toFixed(2);
+      if (devido > 0) {
+        await this.walletsService.creditSettlement({
+          ownerId: motorista.id, ownerType: WalletOwnerType.DRIVER, tenantId: corrida.tenantId, amount: devido,
+          referenceId: corrida.id, description: `Devolução da comissão — passageiro não pagou a corrida ${corrida.id}`,
+          type: TransactionType.ESTORNO,
+        }).catch((err) => this.logger.warn(`Devolução da comissão (não pagou) falhou na corrida ${corrida.id}: ${(err as Error).message}`));
+        await this.walletsService.reverseSettlement({
+          ownerId: corrida.tenantId, tenantId: corrida.tenantId, amount: devido, referenceId: corrida.id,
+          description: `Estorno retenção — passageiro não pagou a corrida ${corrida.id}`,
+        }).catch((err) => this.logger.warn(`Estorno da retenção (não pagou) falhou na corrida ${corrida.id}: ${(err as Error).message}`));
+      }
+      void this.auditLogsService.log({
+        tenantId: corrida.tenantId, userId, action: 'CORRIDA_DINHEIRO_NAO_PAGO', resource: 'corridas', resourceId: corrida.id,
+        metadata: { valorTotal: total, passageiroId: corrida.passageiroId, motoristaId: motorista.id },
       });
     }
-    if (valorMatriz > 0) {
-      // Repasse da fatia da Matriz — debitado da carteira da franquia (que
-      // acabou de receber a comissão inteira acima). `reference_type`
-      // ROYALTY_RIDE_SPLIT distingue esta retenção por-corrida do royalty
-      // contratual mensal (Gate 6.0 — remediação F2/F3): o fechamento mensal
-      // desconta o que já foi retido aqui e resumoMatriz() não conta duas vezes.
-      // TD-A14: reference_id é `uuid` no Postgres — deterministicUuid deriva um
-      // UUID estável da chave composta.
-      await this.walletsService.registrarRoyalty(
-        corrida.tenantId, valorMatriz, deterministicUuid(`ride-${corrida.id}`),
-        `Repasse Matriz — corrida ${corrida.id}`, ROYALTY_RIDE_SPLIT,
-      );
-    }
+    void this.rideEventsService.registrar({
+      rideId: corrida.id, tenantId: corrida.tenantId, event: 'PAYMENT_CASH_CONFIRMED',
+      metadata: { status: novo, valorTotal: total, valorRecebido, troco, por: userId },
+    }).catch(() => {});
+    return this.findOne(corridaId);
+  }
+
+  /** TELA-32 / F6-01 — resumo reabrível da corrida FINALIZADA, só para o motorista dela. */
+  async resumoComoMotorista(corridaId: string, userId: string): Promise<ResumoMotorista> {
+    const motorista = await this.resolveMotoristaPeloUsuario(userId);
+    const corrida = await this.findOne(corridaId);
+    if (corrida.motoristaId !== motorista.id) throw new ForbiddenException('Você só vê o resumo das suas corridas');
+    if (corrida.status !== CorridaStatus.FINALIZADA) throw new BadRequestException('O resumo existe só para corrida finalizada.');
+    return montarResumoMotorista(corrida);
+  }
+
+  /** RN-064 — corrida em dinheiro que o passageiro não pagou (ainda não regularizada). */
+  async dividaDinheiroDoPassageiro(passageiroId: string): Promise<{ id: string; valorTotal: number } | null> {
+    const linhas: Array<{ id: string; valor_total: string }> = await this.corridasRepository.manager.query(
+      `SELECT id, valor_total FROM corridas WHERE passageiro_id = $1 AND dinheiro_status = 'NAO_PAGO' ORDER BY finalizado_at ASC LIMIT 1`,
+      [passageiroId],
+    );
+    const l = Array.isArray(linhas) ? linhas[0] : null;
+    return l?.id ? { id: l.id, valorTotal: Number(l.valor_total) } : null;
+  }
+
+  /** RN-064 — franquia (ou Matriz) registra o acerto da dívida de uma corrida em dinheiro não paga. */
+  async regularizarDinheiro(corridaId: string, requester: RequestingUser & { sub?: string }): Promise<Corrida> {
+    const corrida = await this.findOne(corridaId);
+    assertTenantAccess(corrida.tenantId, requester);
+    const claim = await this.corridasRepository.update(
+      { id: corridaId, dinheiroStatus: 'NAO_PAGO' } as any, { dinheiroStatus: 'REGULARIZADO' },
+    );
+    if (!claim.affected) throw new BadRequestException('Só uma corrida em dinheiro marcada como "não pagou" pode ser regularizada.');
+    void this.auditLogsService.log({
+      tenantId: corrida.tenantId, userId: requester.sub, action: 'CORRIDA_DINHEIRO_REGULARIZADA', resource: 'corridas', resourceId: corrida.id,
+      metadata: { valorTotal: Number(corrida.valorTotal), passageiroId: corrida.passageiroId },
+    });
+    return this.findOne(corridaId);
   }
 
   // Missão Enterprise Gold (achado L — Outbox pattern, reconciliação) —

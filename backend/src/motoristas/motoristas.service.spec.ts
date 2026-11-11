@@ -17,7 +17,7 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { UsersService } from '../users/users.service';
 import { TenantsService } from '../tenants/tenants.service';
-import { Role } from '../roles/roles.enum';
+import { Role } from '../roles/roles.enum';
 import { DiariaElegibilidadeService } from '../billing-plans/diaria-elegibilidade.service';
 
 const mockDiaria = { exigeDiariaPendente: jest.fn().mockResolvedValue(false) };
@@ -67,6 +67,7 @@ const mockRepo = {
   save: jest.fn(),
   update: jest.fn(),
   softDelete: jest.fn(),
+  manager: { query: jest.fn().mockResolvedValue([]) },
 };
 
 const mockDriverServiceOptionRepo = { find: jest.fn().mockResolvedValue([]) };
@@ -672,6 +673,27 @@ describe('MotoristasService', () => {
       expect(mockDiaria.exigeDiariaPendente).toHaveBeenCalledWith('tenant-1', 'motorista-uuid-1');
       expect(mockOnlineSessionRepo.create).not.toHaveBeenCalled();
       expect(mockRepo.update).not.toHaveBeenCalledWith('motorista-uuid-1', { onlineStatus: MotoristaOnlineStatus.ONLINE });
+    });
+
+    // RN-064 — limite de dívida (comissões de corridas em dinheiro).
+    it('RN-064: bloqueado por dívida acima do limite → 403 DIVIDA_LIMITE, continua OFFLINE', async () => {
+      const driver = { role: Role.DRIVER, tenantId: 'tenant-1', sub: 'user-DONO' };
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, status: MotoristaSatus.ATIVO, userId: 'user-DONO', onlineStatus: MotoristaOnlineStatus.OFFLINE, bloqueioDividaLimite: 100 });
+      mockRepo.manager.query.mockResolvedValueOnce([{ balance: '-130.00' }]);
+      const err = await service.setOnlineStatus('motorista-uuid-1', MotoristaOnlineStatus.ONLINE, driver).catch((e) => e);
+      expect(err).toBeInstanceOf(ForbiddenException);
+      expect(err.getResponse()).toEqual(expect.objectContaining({ code: 'DIVIDA_LIMITE' }));
+      expect(mockRepo.update).not.toHaveBeenCalledWith('motorista-uuid-1', { onlineStatus: MotoristaOnlineStatus.ONLINE });
+    });
+
+    it('RN-064: dívida de volta dentro do limite → desbloqueia e fica online', async () => {
+      const driver = { role: Role.DRIVER, tenantId: 'tenant-1', sub: 'user-DONO' };
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, status: MotoristaSatus.ATIVO, userId: 'user-DONO', onlineStatus: MotoristaOnlineStatus.OFFLINE, bloqueioDividaLimite: 100 });
+      mockRepo.update.mockResolvedValue(undefined);
+      mockRepo.manager.query.mockResolvedValueOnce([{ balance: '-40.00' }]);
+      await service.setOnlineStatus('motorista-uuid-1', MotoristaOnlineStatus.ONLINE, driver);
+      expect(mockRepo.update).toHaveBeenCalledWith('motorista-uuid-1', { bloqueioDividaLimite: null });
+      expect(mockRepo.update).toHaveBeenCalledWith('motorista-uuid-1', { onlineStatus: MotoristaOnlineStatus.ONLINE });
     });
 
     it('DIA-02: ficar OFFLINE nunca depende da diária', async () => {

@@ -154,8 +154,8 @@ export default function HistoryScreen() {
   }, [navigation]);
 
   const renderItem = useCallback(({ item }: { item: RideCardData }) => (
-    <RideCard ride={item} isExpanded={expandedIds.has(item.id)} onToggle={toggleExpand} onReportar={handleReportar} />
-  ), [expandedIds, toggleExpand, handleReportar]);
+    <RideCard ride={item} isExpanded={expandedIds.has(item.id)} onToggle={toggleExpand} onReportar={handleReportar} onVerResumo={(id) => navigation.navigate(Routes.DRIVER_RIDE_SUMMARY, { corridaId: id })} />
+  ), [expandedIds, toggleExpand, handleReportar, navigation]);
 
   // Números tratados com Number(... ?? 0) mesmo já vindo de HistoryResumo —
   // blindagem contra uma resposta antiga/parcial em cache (backend não

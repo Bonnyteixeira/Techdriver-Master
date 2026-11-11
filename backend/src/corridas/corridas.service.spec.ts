@@ -7,7 +7,6 @@ import { TenantReadinessService } from '../tenants/tenant-readiness.service';
 import { CotacaoService } from './cotacao/cotacao.service';
 import { RotaEstimativaService, estimativaLinhaReta } from './cotacao/rota-estimativa.service';
 import { DISPATCH_FOLLOWUP_QUEUE } from '../queue/queue.module';
-import { deterministicUuid } from '../common/utils/deterministic-uuid.util';
 import { Corrida, CorridaStatus, CancelamentoMotivo, PagamentoMetodo, PagamentoStatus } from './entities/corrida.entity';
 import { CorridaMensagem, CorridaMensagemTexto } from './entities/corrida-mensagem.entity';
 import { Motorista, MotoristaSatus } from '../motoristas/entities/motorista.entity';
@@ -124,6 +123,7 @@ mockCorridasRepo.manager.transaction.mockImplementation(async (cb: any) => cb({
   query: mockTxQuery,
   getRepository: (entity: any) => {
     if (entity?.name === 'Passageiro') return mockPassageirosRepo;
+    if (entity?.name === 'Motorista') return mockMotoristasRepo;
     if (entity?.name === 'SettlementOutbox') return mockSettlementOutboxRepo;
     if (entity?.name === 'IdempotencyKey') return mockIdempotencyKeysRepo;
     return { ...mockCorridasRepo, findOne: mockCorridaTxFindOne };
@@ -182,7 +182,7 @@ const mockPricingEngine = {
     };
   }),
 };
-const mockBillingService = { calculateCommission: jest.fn(), calculateCommissionForDriver: jest.fn() };
+const mockBillingService = { calculateCommission: jest.fn(), calculateCommissionForDriver: jest.fn(), calcularComissaoNoFechamento: jest.fn() };
 const mockTenantsService = { findByIds: jest.fn().mockResolvedValue([]) };
 const mockDispatchService = { resolve: jest.fn(), getGerais: jest.fn(), resolveEffectiveDispatchConfig: jest.fn() };
 const mockDispatchFollowUpQueue = { add: jest.fn().mockResolvedValue({}) };
@@ -214,6 +214,8 @@ const mockWalletsService = {
   creditSettlement: jest.fn().mockResolvedValue(null), registrarRoyalty: jest.fn().mockResolvedValue(null),
   debitarComissaoCorridaDinheiro: jest.fn().mockResolvedValue(null),
   liberarSaldoInterno: jest.fn().mockResolvedValue(undefined),
+  capturarReservaCorrida: jest.fn().mockResolvedValue(null),
+  reverseSettlement: jest.fn().mockResolvedValue(null),
   // Missão Enterprise Gold (achado C2 — aplicarMulta)
   debitarSaldoInterno: jest.fn().mockResolvedValue(0),
 };
@@ -256,7 +258,7 @@ const mockMetricsService = { startDispatchResolve: jest.fn(() => jest.fn()), obs
 const mockStorageService = { upload: jest.fn() };
 // RN-041/RN-042 (Etapa 3) — cotação travada e rota da estimativa. Por padrão
 // nenhuma cotação (fluxos pré-existentes) e rota pelo fallback documentado.
-const mockCotacoes = { resolverParaCriacao: jest.fn().mockResolvedValue(null), consumir: jest.fn().mockResolvedValue(undefined) };
+const mockCotacoes = { resolverParaCriacao: jest.fn().mockResolvedValue(null), consumir: jest.fn().mockResolvedValue(undefined), daCorrida: jest.fn().mockResolvedValue(null) };
 const mockRotaEstimativa = { calcular: jest.fn() };
 
 describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
@@ -315,11 +317,13 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     mockCorridaTxFindOne.mockResolvedValue(null);
     mockCotacoes.resolverParaCriacao.mockResolvedValue(null);
     mockCotacoes.consumir.mockResolvedValue(undefined);
+    mockCotacoes.daCorrida.mockResolvedValue(null);
     mockRotaEstimativa.calcular.mockImplementation(async (_t: string, pontos: any[]) => estimativaLinhaReta(pontos));
     mockCorridasRepo.manager.transaction.mockImplementation(async (cb: any) => cb({
       query: mockTxQuery,
       getRepository: (entity: any) => {
         if (entity?.name === 'Passageiro') return mockPassageirosRepo;
+        if (entity?.name === 'Motorista') return mockMotoristasRepo;
         if (entity?.name === 'SettlementOutbox') return mockSettlementOutboxRepo;
         if (entity?.name === 'IdempotencyKey') return mockIdempotencyKeysRepo;
         return { ...mockCorridasRepo, findOne: mockCorridaTxFindOne };
@@ -365,6 +369,11 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     mockBillingService.calculateCommissionForDriver.mockImplementation((t: string, _d: unknown, v: number) =>
       mockBillingService.calculateCommission(t, v),
     );
+    // RN-065 — o fechamento usa calcularComissaoNoFechamento (plano em dia).
+    mockBillingService.calcularComissaoNoFechamento.mockImplementation(async (a: any) => ({
+      ...(await mockBillingService.calculateCommission(a.tenantId, a.valor)), emDia: true, motivo: 'PLANO',
+    }));
+    mockOperationalRulesService.resolve.mockResolvedValue({ percentualFranquia: 20, percentualMatriz: 0, modeloOperacao: 'PERCENTUAL' });
     mockNotificationsService.notifyRideAccepted.mockResolvedValue(undefined);
     mockNotificationsService.notifyDriverArrived.mockResolvedValue(undefined);
     mockNotificationsService.notifyRideStarted.mockResolvedValue(undefined);
@@ -1926,51 +1935,230 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       );
     });
 
-    // TD-A09: motorista não pode inflar distanciaKm/duracaoMinutos no fechamento.
-    it('TD-A09: distanciaKm/duracaoMinutos absurdos são limitados contra a linha reta do trajeto', async () => {
-      const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, {
-        origemLat: -21.1376, origemLng: -48.9764, destinoLat: -21.1400, destinoLng: -48.9800,
+    // P0-09 / RN-063 — a trava FINALIZADA, os valores, o outbox e os
+    // contadores nascem NA MESMA transação. Antes a trava era um UPDATE solto
+    // ANTES do cálculo: um erro no meio deixava a corrida FINALIZADA sem valor.
+    describe('P0-09 — fechamento atômico', () => {
+      const ordemNaTransacao = () => {
+        const ordem: string[] = [];
+        mockCorridasRepo.manager.transaction.mockImplementationOnce(async (cb: any) => {
+          ordem.push('BEGIN');
+          const tx = {
+            query: mockTxQuery,
+            getRepository: (entity: any) => {
+              if (entity?.name === 'SettlementOutbox') {
+                return { ...mockSettlementOutboxRepo, save: jest.fn(async (v: any) => { ordem.push('outbox'); return mockSettlementOutboxRepo.save(v); }) };
+              }
+              if (entity?.name === 'Passageiro') return { ...mockPassageirosRepo, increment: jest.fn(async (...a: any[]) => { ordem.push('contador'); return mockPassageirosRepo.increment(...a); }) };
+              if (entity?.name === 'Motorista') return mockMotoristasRepo;
+              return { ...mockCorridasRepo, update: jest.fn(async (...a: any[]) => { ordem.push(a[1]?.valorTotal !== undefined ? 'valores' : 'trava'); return mockCorridasRepo.update(...a); }) };
+            },
+          };
+          const r = await cb(tx);
+          ordem.push('COMMIT');
+          return r;
+        });
+        return ordem;
+      };
+
+      it('trava FINALIZADA, valores, outbox e contadores dentro da MESMA transação, nessa ordem', async () => {
+        const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, { motoristaId: 'motorista-1' });
+        mockCorridasRepo.findOne.mockResolvedValueOnce(corrida).mockResolvedValueOnce({ ...corrida, status: CorridaStatus.FINALIZADA });
+        mockPricingService.calculateFare.mockResolvedValue(100);
+        mockBillingService.calculateCommission.mockResolvedValue({ comissaoPlataforma: 20, valorMotorista: 80 });
+        mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', email: 'm@x.com', name: 'M' });
+        const ordem = ordemNaTransacao();
+        await service.finalizar('corrida-1', 10, 20, 0);
+        expect(ordem).toEqual(['BEGIN', 'trava', 'valores', 'outbox', 'contador', 'COMMIT']);
+        // nenhum UPDATE de corrida FORA da transação (antes: a trava era solta)
+        expect(mockCorridasRepo.update).toHaveBeenCalledTimes(2);
+        expect(mockMotoristasRepo.increment).toHaveBeenCalledWith({ id: 'motorista-1' }, 'totalRides', 1);
       });
-      mockCorridasRepo.findOne
-        .mockResolvedValueOnce(corrida)
-        .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.FINALIZADA });
-      mockPricingService.calculateFare.mockResolvedValue(null);
-      mockBillingService.calculateCommission.mockResolvedValue({ comissaoPlataforma: 1, valorMotorista: 9 });
-      mockMotoristasRepo.findOne.mockResolvedValue(null);
 
-      await service.finalizar('corrida-1', 99999, 99999, 0);
+      it('falha no MEIO da transação (outbox) → nada de efeito pós-fechamento: sem reconciliação de pagamento, liquidação, e-mail ou evento RIDE_COMPLETED', async () => {
+        const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, { motoristaId: 'motorista-1', pagamentoMetodo: PagamentoMetodo.CARTAO_CREDITO });
+        mockCorridasRepo.findOne.mockResolvedValueOnce(corrida);
+        mockPricingService.calculateFare.mockResolvedValue(100);
+        mockBillingService.calculateCommission.mockResolvedValue({ comissaoPlataforma: 20, valorMotorista: 80 });
+        mockSettlementOutboxRepo.save.mockRejectedValueOnce(new Error('conexão caiu no meio do fechamento'));
+        let naTransacao = false;
+        const updatesForaDaTransacao: any[] = [];
+        mockCorridasRepo.update.mockImplementation(async (...a: any[]) => {
+          if (!naTransacao) updatesForaDaTransacao.push(a);
+          return { affected: 1 };
+        });
+        const txPadrao = mockCorridasRepo.manager.transaction.getMockImplementation();
+        mockCorridasRepo.manager.transaction.mockImplementationOnce(async (cb: any) => {
+          naTransacao = true;
+          try { return await txPadrao(cb); } finally { naTransacao = false; }
+        });
 
-      const finalUpdate = mockCorridasRepo.update.mock.calls.find(
-        (c: any[]) => c[0] === 'corrida-1' && c[1]?.status === CorridaStatus.FINALIZADA,
-      );
-      expect(finalUpdate).toBeDefined();
-      // linha reta ~0,5km → limite = max(0,5*2,5 ; 5) = 5km ; duração → teto 600
-      expect(finalUpdate[1].distanciaKm).toBeLessThanOrEqual(5);
-      expect(finalUpdate[1].duracaoMinutos).toBe(600);
-      // registra evento de segurança
-      expect(mockRideEventsService.registrar).toHaveBeenCalledWith(
-        expect.objectContaining({ event: 'SECURITY_EVENT', metadata: expect.objectContaining({ tipo: 'FECHAMENTO_DISTANCIA_LIMITADA' }) }),
-      );
+        await expect(service.finalizar('corrida-1', 10, 20, 0)).rejects.toThrow('conexão caiu no meio do fechamento');
+        // antes: a trava FINALIZADA era um UPDATE commitado FORA da transação
+        expect(updatesForaDaTransacao).toEqual([]);
+        await new Promise((r) => setImmediate(r));
+
+        expect(mockPaymentsService.reconcileForFinalizedRide).not.toHaveBeenCalled();
+        expect(mockWalletsService.creditSettlement).not.toHaveBeenCalled();
+        expect(mockEmailService.corridaFinalizada).not.toHaveBeenCalled();
+        expect(mockRideEventsService.registrar).not.toHaveBeenCalledWith(expect.objectContaining({ event: 'RIDE_COMPLETED' }));
+        // trava e valores foram emitidos DENTRO da transação que falhou (o
+        // banco desfaz os dois juntos) — nenhum UPDATE de status fora dela.
+        expect(mockCorridasRepo.manager.transaction).toHaveBeenCalledTimes(1);
+      });
+
+      it('erro no cálculo (antes da transação) não toca na corrida — ela segue EM_ANDAMENTO', async () => {
+        const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, { motoristaId: 'motorista-1' });
+        mockCorridasRepo.findOne.mockResolvedValueOnce(corrida);
+        mockPricingEngine.computeFare.mockRejectedValueOnce(new Error('motor de tarifa indisponível'));
+
+        await expect(service.finalizar('corrida-1', 10, 20, 0)).rejects.toThrow('motor de tarifa indisponível');
+        expect(mockCorridasRepo.update).not.toHaveBeenCalled();
+        expect(mockCorridasRepo.manager.transaction).not.toHaveBeenCalled();
+      });
+
+      it('o uso do cupom é consumido com o EntityManager da transação do fechamento', async () => {
+        const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, { cupomId: 'cupom-1', cupomCodigo: 'PROMO10' });
+        mockCorridasRepo.findOne.mockResolvedValueOnce(corrida).mockResolvedValueOnce({ ...corrida, status: CorridaStatus.FINALIZADA });
+        mockPricingService.calculateFare.mockResolvedValue(100);
+        mockBillingService.calculateCommission.mockResolvedValue({ comissaoPlataforma: 20, valorMotorista: 80 });
+        mockCuponsService.validarParaCorrida.mockResolvedValue({ valido: true, desconto: 10, mensagem: 'ok', cupom: { id: 'cupom-1' } });
+        mockCuponsService.registrarUsoAtomico.mockResolvedValue({ aplicado: true });
+        await service.finalizar('corrida-1', 10, 20, 0);
+        const [, manager] = mockCuponsService.registrarUsoAtomico.mock.calls[0];
+        expect(manager).toEqual(expect.objectContaining({ getRepository: expect.any(Function) }));
+      });
     });
 
-    it('TD-A09: distância/duração plausíveis passam intactas', async () => {
-      const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, {
-        origemLat: -21.10, origemLng: -48.90, destinoLat: -21.20, destinoLng: -49.00,
+    // P0-10 / T-05 / F6-02 — distância, duração, espera e pedágio do
+    // fechamento são do SERVIDOR. Antes: o app mandava a estimativa do aceite
+    // (99 km, 999 min…) e o servidor só capava contra a linha reta.
+    describe('P0-10 / T-05 — valor final pelo trajeto real', () => {
+      const agora = Date.now();
+      const valoresGravados = () => mockCorridasRepo.update.mock.calls.find((c: any[]) => c[0] === 'corrida-1' && c[1]?.valorTotal !== undefined)?.[1];
+      // Trilha em linha (latitude subindo 0,0018° ≈ 200 m a cada 30 s ≈ 24 km/h).
+      const trilha = (n: number, passo = 0.0018, inicioMs = agora - 20 * 60_000, dtSeg = 30) =>
+        Array.from({ length: n }, (_, i) => ({ lat: -23.55 + i * passo, lng: -46.63, em: new Date(inicioMs + i * dtSeg * 1000) }));
+      const corridaViagem = (over: Partial<Corrida> = {}) => makeCorrida(CorridaStatus.EM_ANDAMENTO, {
+        motoristaId: 'motorista-1', iniciadoAt: new Date(agora - 20 * 60_000),
+        origemLat: -23.55, origemLng: -46.63, destinoLat: -23.50, destinoLng: -46.63, ...over,
       });
-      mockCorridasRepo.findOne
-        .mockResolvedValueOnce(corrida)
-        .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.FINALIZADA });
-      mockPricingService.calculateFare.mockResolvedValue(null);
-      mockBillingService.calculateCommission.mockResolvedValue({ comissaoPlataforma: 1, valorMotorista: 9 });
-      mockMotoristasRepo.findOne.mockResolvedValue(null);
+      const preparar = (corrida: Partial<Corrida>) => {
+        mockCorridasRepo.findOne.mockResolvedValueOnce(corrida).mockResolvedValueOnce({ ...corrida, status: CorridaStatus.FINALIZADA });
+        mockBillingService.calculateCommission.mockImplementation(async (_t: string, v: number) => ({ comissaoPlataforma: +(v * 0.2).toFixed(2), valorMotorista: +(v * 0.8).toFixed(2) }));
+        mockMotoristasRepo.findOne.mockResolvedValue(null);
+      };
 
-      await service.finalizar('corrida-1', 18, 35, 0);
+      it('distância vem da trilha de GPS da viagem e a duração do relógio do servidor — o que o app manda é ignorado', async () => {
+        preparar(corridaViagem());
+        mockPricingService.calculateFare.mockImplementation(async (_t: string, km: number) => +(km * 2).toFixed(2));
+        mockCorridasRepo.manager.query.mockResolvedValueOnce(trilha(31)); // 30 trechos × ~200 m ≈ 6 km
 
-      const finalUpdate = mockCorridasRepo.update.mock.calls.find(
-        (c: any[]) => c[0] === 'corrida-1' && c[1]?.status === CorridaStatus.FINALIZADA,
-      );
-      expect(finalUpdate[1].distanciaKm).toBe(18);
-      expect(finalUpdate[1].duracaoMinutos).toBe(35);
+        await service.finalizar('corrida-1', 99, 999, 0);
+
+        const v = valoresGravados();
+        expect(v.fonteDistanciaFechamento).toBe('TRILHA_GPS');
+        expect(v.distanciaKm).toBeGreaterThan(5.9);
+        expect(v.distanciaKm).toBeLessThan(6.1);
+        expect(v.duracaoMinutos).toBe(20);
+        expect(v.criterioValorFinal).toBe('SEM_COTACAO');
+        expect(mockPricingService.calculateFare).toHaveBeenCalledWith('tenant-A', v.distanciaKm, 20);
+        // só pings do motorista atribuído, desta corrida, desde o início da viagem
+        const [sql, params] = mockCorridasRepo.manager.query.mock.calls.find((c: any[]) => String(c[0]).includes('tracking_locations'));
+        expect(sql).toContain('driver_id = $3');
+        expect(params.slice(0, 3)).toEqual(['corrida-1', 'tenant-A', 'motorista-1']);
+      });
+
+      it('sem trilha utilizável (app fechado) cai na rota real origem→destino (RotaEstimativaService)', async () => {
+        preparar(corridaViagem());
+        mockPricingService.calculateFare.mockResolvedValue(30);
+        mockCorridasRepo.manager.query.mockResolvedValueOnce(trilha(2)); // 2 pings — insuficiente
+        mockRotaEstimativa.calcular.mockResolvedValueOnce({ distanciaKm: 7.3, tempoMin: 15, fonteRota: 'ROTA_REAL', polyline: null });
+
+        await service.finalizar('corrida-1', 1, 1, 0);
+
+        const v = valoresGravados();
+        expect(v.distanciaKm).toBe(7.3);
+        expect(v.fonteDistanciaFechamento).toBe('ROTA_REAL');
+      });
+
+      it('trilha inflada (GPS falso) é capada pelo teto da rota planejada e gera SECURITY_EVENT', async () => {
+        preparar(corridaViagem());
+        mockPricingService.calculateFare.mockResolvedValue(30);
+        // 80 pings de ~1,6 km a cada 30 s (≈ 190 km/h → descartados) não; usa 160 km/h: 1,33 km/30 s
+        mockCorridasRepo.manager.query.mockResolvedValueOnce(trilha(40, 0.012));
+        mockRotaEstimativa.calcular.mockResolvedValueOnce({ distanciaKm: 6, tempoMin: 15, fonteRota: 'ROTA_REAL', polyline: null });
+
+        await service.finalizar('corrida-1', 0, 0, 0);
+
+        const v = valoresGravados();
+        expect(v.distanciaKm).toBe(15); // teto = max(6 × 2,5 ; 5)
+        expect(mockRideEventsService.registrar).toHaveBeenCalledWith(expect.objectContaining({
+          event: 'SECURITY_EVENT', metadata: expect.objectContaining({ tipo: 'FECHAMENTO_DISTANCIA_LIMITADA', distanciaAplicada: 15 }),
+        }));
+      });
+
+      it('trajeto dentro da tolerância da cotação → vale o preço travado (tarifa base e dinâmica da cotação, não as do fim)', async () => {
+        preparar(corridaViagem({ cotacaoId: 'cot-1', valorCotado: 36 }));
+        mockCotacoes.daCorrida.mockResolvedValueOnce({ id: 'cot-1', distanciaKm: 6, tempoMin: 18, tarifaBase: 30, taxasAdicionais: 6, acrescimoPercentual: 20, acrescimoFixo: 0, totalServicos: 0, total: 36 });
+        mockPricingService.calculateFare.mockResolvedValue(999); // franquia mexeu no preço depois: não vale
+        mockDynamicFaresService.calcularAcrescimoTotal.mockResolvedValue(80); // dinâmica do instante do fim: não vale
+        mockCorridasRepo.manager.query.mockResolvedValueOnce(trilha(32)); // ≈ 6,2 km
+
+        await service.finalizar('corrida-1', 0, 0, 0);
+
+        const v = valoresGravados();
+        expect(v.criterioValorFinal).toBe('COTACAO');
+        expect(v.tarifaBase).toBe(30);
+        expect(v.tarifaDinamicaMultiplicador).toBe(1.2);
+        expect(v.valorTotal).toBe(36);
+      });
+
+      it('fora da tolerância (desvio) → recalcula pelo medido, com a MESMA dinâmica da cotação', async () => {
+        preparar(corridaViagem({ cotacaoId: 'cot-1', categoriaId: 'cat-1', valorCotado: 12 }));
+        mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-1', baseFare: 5, pricePerKm: 2, pricePerMinute: 0, minimumFare: 0 });
+        mockCotacoes.daCorrida.mockResolvedValueOnce({ id: 'cot-1', distanciaKm: 3, tempoMin: 10, tarifaBase: 11, taxasAdicionais: 2.2, acrescimoPercentual: 20, acrescimoFixo: 0, totalServicos: 0, total: 13.2 });
+        mockDynamicFaresService.calcularAcrescimoTotal.mockResolvedValue(80);
+        mockCorridasRepo.manager.query.mockResolvedValueOnce(trilha(46)); // ≈ 9 km
+
+        await service.finalizar('corrida-1', 0, 0, 0);
+
+        const v = valoresGravados();
+        expect(v.criterioValorFinal).toBe('TRAJETO_REAL');
+        expect(v.tarifaDinamicaMultiplicador).toBe(1.2);
+        expect(v.tarifaBase).toBeCloseTo(5 + v.distanciaKm * 2, 1);
+        expect(v.valorTotal).toBeCloseTo(+(v.tarifaBase * 1.2).toFixed(2), 2);
+      });
+
+      it('F6-02 / RN-058 — vale a taxa de espera fechada pelo servidor no embarque; a do app é ignorada', async () => {
+        const iniciadoAt = new Date(agora - 20 * 60_000);
+        preparar(corridaViagem({
+          categoriaId: 'cat-1', iniciadoAt, waitingStartedAt: new Date(iniciadoAt.getTime() - 12 * 60_000),
+          taxaEspera: 3.5, // fechada em iniciar() pela regra da categoria (RN-058)
+        }));
+        mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-1', baseFare: 10, pricePerKm: 0, pricePerMinute: 0.5, minimumFare: 0 });
+        mockCorridasRepo.manager.query.mockResolvedValueOnce([]);
+        mockRotaEstimativa.calcular.mockResolvedValueOnce({ distanciaKm: 5, tempoMin: 15, fonteRota: 'ROTA_REAL', polyline: null });
+
+        await service.finalizar('corrida-1', 0, 0, 0, 0, 50);
+
+        expect(valoresGravados().taxaEspera).toBe(3.5);
+      });
+
+      it('F6-02 — pedágio declarado acima do teto da franquia é limitado e gera SECURITY_EVENT', async () => {
+        preparar(corridaViagem());
+        mockPricingService.calculateFare.mockResolvedValue(30);
+        mockSettingsService.findAll.mockResolvedValue({ CORRIDAS_CONFIG: JSON.stringify({ pedagioMaximoPorCorrida: 20 }) });
+        mockCorridasRepo.manager.query.mockResolvedValueOnce([]);
+
+        await service.finalizar('corrida-1', 0, 0, 0, 80, 0);
+
+        expect(valoresGravados().pedagios).toBe(20);
+        expect(mockRideEventsService.registrar).toHaveBeenCalledWith(expect.objectContaining({
+          event: 'SECURITY_EVENT', metadata: expect.objectContaining({ tipo: 'FECHAMENTO_PEDAGIO_LIMITADO', declarado: 80, aplicado: 20 }),
+        }));
+        mockSettingsService.findAll.mockResolvedValue({});
+      });
     });
 
     it('usa tarifa calculada pelo PricingRulesService quando disponível', async () => {
@@ -2001,7 +2189,9 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     // M-04: com categoria precificada (fonte legítima do Franqueado), a tarifa
     // sai da categoria — não do corpo.
     it('M-04: usa a precificação da categoria quando não há PricingRule (valor do corpo ignorado)', async () => {
-      const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, { categoriaId: 'cat-1' });
+      const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, {
+        categoriaId: 'cat-1', origemLat: -23.55, origemLng: -46.63, destinoLat: -23.50, destinoLng: -46.63,
+      });
       mockCorridasRepo.findOne
         .mockResolvedValueOnce(corrida)
         .mockResolvedValueOnce({ ...corrida, status: CorridaStatus.FINALIZADA });
@@ -2009,10 +2199,12 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       mockServiceCategoriesRepo.findOne.mockResolvedValue({ id: 'cat-1', baseFare: 7, pricePerKm: 2, pricePerMinute: 0, minimumFare: 5 });
       mockBillingService.calculateCommission.mockResolvedValue({ comissaoPlataforma: 4.25, valorMotorista: 12.75 });
       mockMotoristasRepo.findOne.mockResolvedValue(null);
+      // P0-10: a distância é a medida no servidor (rota real, sem trilha) — 5 km
+      mockRotaEstimativa.calcular.mockResolvedValueOnce({ distanciaKm: 5, tempoMin: 12, fonteRota: 'ROTA_REAL', polyline: null });
 
-      await service.finalizar('corrida-1', 5, 10, 999999);
+      await service.finalizar('corrida-1', 40, 10, 999999);
 
-      // 7 + 5*2 = 17
+      // 7 + 5*2 = 17 (os 40 km do app nunca entram)
       expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', expect.objectContaining({ valorTotal: 17, tarifaBase: 17 }));
     });
 
@@ -2054,9 +2246,12 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       await expect(service.finalizar('corrida-1', 5, 10, 100)).rejects.toThrow(BadRequestException);
     });
 
-    it('lança BadRequestException para corrida já finalizada', async () => {
+    it('F6-01 — corrida já finalizada (retry) → 409 CORRIDA_JA_FINALIZADA, que o app trata como sucesso', async () => {
       mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.FINALIZADA));
-      await expect(service.finalizar('corrida-1', 5, 10, 100)).rejects.toThrow(BadRequestException);
+      await expect(service.finalizar('corrida-1', 5, 10, 100)).rejects.toMatchObject({
+        status: 409, response: expect.objectContaining({ code: 'CORRIDA_JA_FINALIZADA', corridaId: 'corrida-1' }),
+      });
+      expect(mockCorridasRepo.manager.transaction).not.toHaveBeenCalled();
     });
   });
 
@@ -2094,7 +2289,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
 
       expect(mockCuponsService.registrarUsoAtomico).toHaveBeenCalledWith({
         cupomId: 'cupom-1', passageiroId: 'pass-1', corridaId: 'corrida-1', tenantId: 'tenant-A', valorDesconto: 15,
-      });
+      }, expect.anything()); // P0-09: consumido na transação do fechamento
       expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', expect.objectContaining({
         valorTotal: 85,           // 100 - 15
         comissaoPlataforma: 5,    // 20 - 15 (a comissão absorve o desconto)
@@ -2244,8 +2439,8 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
     });
   });
 
-  describe('finalizar — Estado 09 (repasses motorista/franquia/matriz)', () => {
-    it('credita a carteira do motorista e divide a comissão entre franquia e matriz pela OperationalRule', async () => {
+  describe('finalizar — Estado 09 (repasses motorista/franquia)', () => {
+    it('DEC-01 / D1 — credita o motorista e a comissão INTEIRA à franquia; a Matriz não recebe nada da corrida', async () => {
       const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, { motoristaId: 'motorista-1' });
       mockCorridasRepo.findOne
         .mockResolvedValueOnce(corrida)
@@ -2264,16 +2459,15 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       expect(mockWalletsService.creditSettlement).toHaveBeenCalledWith(expect.objectContaining({
         ownerId: 'motorista-1', amount: 80, referenceId: 'corrida-1',
       }));
-      // Gate 6.0 (F1): a franquia recebe a comissão INTEIRA (20) e repassa a
-      // fatia da Matriz (5) como ROYALTY — líquido = 15, o percentual configurado.
+      // D1: a franquia fica com a comissão inteira (20), mesmo com uma regra
+      // operacional legada que ainda diga "5% Matriz" — nenhum ROYALTY por
+      // corrida, nenhum crédito/débito em carteira que não seja motorista ou franquia.
       expect(mockWalletsService.creditSettlement).toHaveBeenCalledWith(expect.objectContaining({
         ownerId: 'tenant-A', amount: 20, referenceId: 'corrida-1',
       }));
-      // TD-A14: referenceId é um UUID determinístico de `ride-<id>`.
-      // Gate 6.0 (F2/F3): 5º arg discrimina a retenção por-corrida (ROYALTY_RIDE_SPLIT).
-      expect(mockWalletsService.registrarRoyalty).toHaveBeenCalledWith(
-        'tenant-A', 5, deterministicUuid('ride-corrida-1'), expect.any(String), 'ROYALTY_RIDE_SPLIT',
-      );
+      expect(mockWalletsService.registrarRoyalty).not.toHaveBeenCalled();
+      const donos = mockWalletsService.creditSettlement.mock.calls.map((c: any[]) => c[0].ownerId);
+      expect(new Set(donos)).toEqual(new Set(['motorista-1', 'tenant-A']));
       expect(mockRideEventsService.registrar).toHaveBeenCalledWith(expect.objectContaining({ event: 'RIDE_COMPLETED' }));
     });
 
@@ -2297,9 +2491,9 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       expect(mockWalletsService.debitarComissaoCorridaDinheiro).toHaveBeenCalledWith({
         motoristaId: 'motorista-1', tenantId: 'tenant-A', amount: 20, corridaId: 'corrida-1',
       });
-      // franquia e Matriz: idênticos ao caminho Pix/cartão
+      // franquia: idêntico ao caminho Pix/cartão; a Matriz não recebe (D1)
       expect(mockWalletsService.creditSettlement).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'tenant-A', amount: 20, referenceId: 'corrida-1' }));
-      expect(mockWalletsService.registrarRoyalty).toHaveBeenCalledWith('tenant-A', 5, deterministicUuid('ride-corrida-1'), expect.any(String), 'ROYALTY_RIDE_SPLIT');
+      expect(mockWalletsService.registrarRoyalty).not.toHaveBeenCalled();
       expect(mockNotificationsService.notifyEarnings).not.toHaveBeenCalled();
     });
 
@@ -2366,6 +2560,144 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       await new Promise((resolve) => setImmediate(resolve));
 
       expect(mockNotificationsService.notifyEarnings).not.toHaveBeenCalled();
+    });
+
+    it('RN-065 — comissão pela modalidade EM DIA na data do início da viagem; fallback = % da franquia da Regra Operacional', async () => {
+      const iniciadoAt = new Date(Date.now() - 15 * 60_000);
+      const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, { motoristaId: 'motorista-1', categoriaId: 'cat-1', iniciadoAt });
+      mockCorridasRepo.findOne.mockResolvedValueOnce(corrida).mockResolvedValueOnce({ ...corrida, status: CorridaStatus.FINALIZADA });
+      mockServiceCategoriesRepo.findOne.mockResolvedValue(null);
+      mockPricingService.calculateFare.mockResolvedValue(100);
+      mockOperationalRulesService.resolve.mockResolvedValue({ percentualFranquia: 22, percentualMatriz: 0 });
+      mockBillingService.calcularComissaoNoFechamento.mockResolvedValueOnce({ comissaoPlataforma: 22, valorMotorista: 78, billingType: 'DEFAULT', rateApplied: 22, emDia: false, motivo: 'DIARIA_NAO_PAGA' });
+      mockMotoristasRepo.findOne.mockResolvedValue(null);
+
+      await service.finalizar('corrida-1', 0, 0, 0);
+
+      expect(mockOperationalRulesService.resolve).toHaveBeenCalledWith('tenant-A', 'cat-1');
+      expect(mockBillingService.calcularComissaoNoFechamento).toHaveBeenCalledWith(expect.objectContaining({
+        tenantId: 'tenant-A', driverId: 'motorista-1', valor: 100, referencia: iniciadoAt, percentualSemPlanoEmDia: 22,
+      }));
+      expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', expect.objectContaining({ valorMotorista: 78, comissaoPlataforma: 22 }));
+      expect(mockRideEventsService.registrar).toHaveBeenCalledWith(expect.objectContaining({
+        event: 'SECURITY_EVENT', metadata: expect.objectContaining({ tipo: 'COMISSAO_SEM_PLANO_EM_DIA', motivo: 'DIARIA_NAO_PAGA' }),
+      }));
+    });
+
+    // RN-064 — corrida em dinheiro: confirmação, troco, "não pagou", limite de dívida.
+    describe('RN-064 — corrida em dinheiro', () => {
+      const finalizadaDinheiro = (over: Partial<Corrida> = {}) => makeCorrida(CorridaStatus.FINALIZADA, {
+        motoristaId: 'motorista-1', pagamentoMetodo: PagamentoMetodo.DINHEIRO, valorTotal: 47.5, comissaoPlataforma: 9.5, dinheiroStatus: 'PENDENTE', ...over,
+      });
+      beforeEach(() => {
+        mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1', userId: 'user-mot', tenantId: 'tenant-A' });
+      });
+
+      it('fechamento de corrida em dinheiro nasce com dinheiroStatus PENDENTE', async () => {
+        const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, { pagamentoMetodo: PagamentoMetodo.DINHEIRO });
+        mockCorridasRepo.findOne.mockResolvedValueOnce(corrida).mockResolvedValueOnce({ ...corrida, status: CorridaStatus.FINALIZADA });
+        mockPricingService.calculateFare.mockResolvedValue(30);
+        await service.finalizar('corrida-1', 0, 0, 0);
+        expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', expect.objectContaining({ dinheiroStatus: 'PENDENTE' }));
+      });
+
+      it('recebido: troco calculado no servidor (valor recebido − total), UPDATE condicional em PENDENTE', async () => {
+        mockCorridasRepo.findOne.mockResolvedValue(finalizadaDinheiro());
+        await service.confirmarDinheiroComoMotorista('corrida-1', 'user-mot', { recebido: true, valorRecebido: 50 });
+        expect(mockCorridasRepo.update).toHaveBeenCalledWith(
+          { id: 'corrida-1', dinheiroStatus: 'PENDENTE' },
+          expect.objectContaining({ dinheiroStatus: 'RECEBIDO', dinheiroValorRecebido: 50, dinheiroTroco: 2.5 }),
+        );
+      });
+
+      it('valor recebido menor que o total → 400 DINHEIRO_VALOR_MENOR (nada gravado)', async () => {
+        mockCorridasRepo.findOne.mockResolvedValue(finalizadaDinheiro());
+        await expect(service.confirmarDinheiroComoMotorista('corrida-1', 'user-mot', { recebido: true, valorRecebido: 40 }))
+          .rejects.toMatchObject({ response: expect.objectContaining({ code: 'DINHEIRO_VALOR_MENOR' }) });
+        expect(mockCorridasRepo.update).not.toHaveBeenCalled();
+      });
+
+      it('só o motorista da corrida confirma; corrida que não é em dinheiro é recusada', async () => {
+        mockCorridasRepo.findOne.mockResolvedValue(finalizadaDinheiro({ motoristaId: 'outro' }));
+        await expect(service.confirmarDinheiroComoMotorista('corrida-1', 'user-mot', { recebido: true })).rejects.toThrow(ForbiddenException);
+        mockCorridasRepo.findOne.mockResolvedValue(finalizadaDinheiro({ pagamentoMetodo: PagamentoMetodo.PIX }));
+        await expect(service.confirmarDinheiroComoMotorista('corrida-1', 'user-mot', { recebido: true })).rejects.toThrow(BadRequestException);
+      });
+
+      it('não pagou: devolve a comissão ao motorista, estorna a retenção da franquia e audita', async () => {
+        mockCorridasRepo.findOne.mockResolvedValue(finalizadaDinheiro());
+        await service.confirmarDinheiroComoMotorista('corrida-1', 'user-mot', { recebido: false });
+        expect(mockCorridasRepo.update).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ dinheiroStatus: 'NAO_PAGO', dinheiroTroco: null }));
+        expect(mockWalletsService.creditSettlement).toHaveBeenCalledWith(expect.objectContaining({
+          ownerId: 'motorista-1', amount: 9.5, referenceId: 'corrida-1', type: 'ESTORNO',
+        }));
+        expect(mockWalletsService.reverseSettlement).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'tenant-A', amount: 9.5, referenceId: 'corrida-1' }));
+        expect(mockAuditLogsService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'CORRIDA_DINHEIRO_NAO_PAGO' }));
+      });
+
+      it('retry do mesmo registro é sucesso idempotente; registro diferente depois → 409', async () => {
+        mockCorridasRepo.update.mockResolvedValueOnce({ affected: 0 });
+        mockCorridasRepo.findOne.mockResolvedValueOnce(finalizadaDinheiro()).mockResolvedValueOnce(finalizadaDinheiro({ dinheiroStatus: 'RECEBIDO' }));
+        await expect(service.confirmarDinheiroComoMotorista('corrida-1', 'user-mot', { recebido: true })).resolves.toMatchObject({ dinheiroStatus: 'RECEBIDO' });
+        mockCorridasRepo.update.mockResolvedValueOnce({ affected: 0 });
+        mockCorridasRepo.findOne.mockResolvedValueOnce(finalizadaDinheiro()).mockResolvedValueOnce(finalizadaDinheiro({ dinheiroStatus: 'RECEBIDO' }));
+        await expect(service.confirmarDinheiroComoMotorista('corrida-1', 'user-mot', { recebido: false })).rejects.toThrow(ConflictException);
+      });
+
+      it('liquidação de corrida marcada "não pagou" não debita o motorista nem credita a franquia', async () => {
+        mockSettlementOutboxRepo.manager.query.mockResolvedValueOnce([[
+          { id: 'outbox-1', tenant_id: 'tenant-A', corrida_id: 'corrida-1', tentativas: 0, payload: { comissaoPlataforma: 9.5, valorMotorista: 38, valorFranquiaServicos: 0, splitsServicosPersonalizados: [] } },
+        ], 1]);
+        mockCorridasRepo.findOne.mockResolvedValue(finalizadaDinheiro({ dinheiroStatus: 'NAO_PAGO' }));
+        await service.processarLiquidacoesPendentes(10);
+        expect(mockWalletsService.debitarComissaoCorridaDinheiro).not.toHaveBeenCalled();
+        expect(mockWalletsService.creditSettlement).not.toHaveBeenCalled();
+      });
+
+      it('dívida passou do limite da franquia → motorista bloqueado (OFFLINE) e SECURITY_EVENT', async () => {
+        mockSettlementOutboxRepo.manager.query.mockResolvedValueOnce([[
+          { id: 'outbox-1', tenant_id: 'tenant-A', corrida_id: 'corrida-1', tentativas: 0, payload: { comissaoPlataforma: 9.5, valorMotorista: 38, valorFranquiaServicos: 0, splitsServicosPersonalizados: [] } },
+        ], 1]);
+        mockCorridasRepo.findOne.mockResolvedValue(finalizadaDinheiro());
+        mockSettingsService.findAll.mockResolvedValue({ CORRIDAS_CONFIG: JSON.stringify({ limiteDividaMotorista: 100 }) });
+        mockWalletsService.debitarComissaoCorridaDinheiro.mockResolvedValueOnce({ balanceAfter: -105 });
+        await service.processarLiquidacoesPendentes(10);
+        expect(mockMotoristasRepo.update).toHaveBeenCalledWith('motorista-1', { bloqueioDividaLimite: 100, onlineStatus: 'OFFLINE' });
+        expect(mockRideEventsService.registrar).toHaveBeenCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ tipo: 'MOTORISTA_BLOQUEADO_LIMITE_DIVIDA' }) }));
+        mockSettingsService.findAll.mockResolvedValue({});
+      });
+
+      it('dívida dentro do limite (padrão R$ 200) não bloqueia', async () => {
+        mockSettlementOutboxRepo.manager.query.mockResolvedValueOnce([[
+          { id: 'outbox-1', tenant_id: 'tenant-A', corrida_id: 'corrida-1', tentativas: 0, payload: { comissaoPlataforma: 9.5, valorMotorista: 38, valorFranquiaServicos: 0, splitsServicosPersonalizados: [] } },
+        ], 1]);
+        mockCorridasRepo.findOne.mockResolvedValue(finalizadaDinheiro());
+        mockWalletsService.debitarComissaoCorridaDinheiro.mockResolvedValueOnce({ balanceAfter: -150 });
+        await service.processarLiquidacoesPendentes(10);
+        expect(mockMotoristasRepo.update).not.toHaveBeenCalledWith('motorista-1', expect.objectContaining({ bloqueioDividaLimite: expect.anything() }));
+      });
+
+      it('passageiro com corrida em dinheiro não paga não solicita outra (409 DIVIDA_CORRIDA_DINHEIRO)', async () => {
+        mockCorridasRepo.manager.query.mockResolvedValueOnce([{ id: 'corrida-velha', valor_total: '47.50' }]);
+        await expect(service.dividaDinheiroDoPassageiro('pass-1')).resolves.toEqual({ id: 'corrida-velha', valorTotal: 47.5 });
+      });
+
+      it('TELA-32 — resumo reabrível só do motorista da corrida e só FINALIZADA', async () => {
+        mockCorridasRepo.findOne.mockResolvedValue(finalizadaDinheiro({ tarifaBase: 47.5, tarifaDinamicaMultiplicador: 1, comissaoPercentual: 20, modeloCobranca: 'COMMISSION' }));
+        const r = await service.resumoComoMotorista('corrida-1', 'user-mot');
+        expect(r).toMatchObject({ total: 47.5, ganhoMotorista: 38, comissao: { valor: 9.5, percentual: 20, modelo: 'COMMISSION' } });
+        mockCorridasRepo.findOne.mockResolvedValue(finalizadaDinheiro({ motoristaId: 'outro' }));
+        await expect(service.resumoComoMotorista('corrida-1', 'user-mot')).rejects.toThrow(ForbiddenException);
+        mockCorridasRepo.findOne.mockResolvedValue(finalizadaDinheiro({ status: CorridaStatus.EM_ANDAMENTO }));
+        await expect(service.resumoComoMotorista('corrida-1', 'user-mot')).rejects.toThrow(BadRequestException);
+      });
+
+      it('regularizar: só a partir de NAO_PAGO, no tenant do operador', async () => {
+        mockCorridasRepo.findOne.mockResolvedValue(finalizadaDinheiro({ dinheiroStatus: 'NAO_PAGO' }));
+        await service.regularizarDinheiro('corrida-1', { ...tenantAdmin, sub: 'op-1' } as any);
+        expect(mockCorridasRepo.update).toHaveBeenCalledWith({ id: 'corrida-1', dinheiroStatus: 'NAO_PAGO' }, { dinheiroStatus: 'REGULARIZADO' });
+        await expect(service.regularizarDinheiro('corrida-1', { ...otherTenantAdmin, sub: 'op-2' } as any)).rejects.toThrow(ForbiddenException);
+      });
     });
 
     it('sem motoristaId, não tenta liquidar nenhum repasse', async () => {
@@ -2517,6 +2849,46 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
 
       expect(mockSettlementOutboxRepo.update).toHaveBeenCalledWith('outbox-1', expect.objectContaining({ status: 'FALHA_PERMANENTE', tentativas: 5 }));
       expect(mockAuditLogsService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'SETTLEMENT_OUTBOX_DLQ' }));
+    });
+
+    // F6-04 — captura da Carteira dentro da liquidação: o outbox repete.
+    it('F6-04 — corrida paga com a Carteira: a liquidação captura a reserva pelo valor final antes de repassar', async () => {
+      mockSettlementOutboxRepo.manager.query.mockResolvedValueOnce([[
+        { id: 'outbox-1', tenant_id: 'tenant-A', corrida_id: 'corrida-1', tentativas: 0,
+          payload: { comissaoPlataforma: 5, valorMotorista: 20, valorFranquiaServicos: 0, splitsServicosPersonalizados: [] } },
+      ], 1]);
+      mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.FINALIZADA, {
+        motoristaId: 'motorista-1', pagamentoMetodo: PagamentoMetodo.CARTEIRA_DIGITAL, valorTotal: 25, carteiraReservaValor: 30,
+      }));
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'motorista-1' });
+      const ordem: string[] = [];
+      mockWalletsService.capturarReservaCorrida.mockImplementationOnce(async () => { ordem.push('captura'); return null; });
+      mockWalletsService.creditSettlement.mockImplementation(async (p: any) => { ordem.push(`credito:${p.ownerId}`); return null; });
+
+      await service.processarLiquidacoesPendentes(10);
+
+      expect(mockWalletsService.capturarReservaCorrida).toHaveBeenCalledWith({
+        passageiroId: 'pass-1', tenantId: 'tenant-A', corridaId: 'corrida-1', reserva: 30, valorFinal: 25,
+      });
+      expect(ordem[0]).toBe('captura');
+      mockWalletsService.creditSettlement.mockResolvedValue(null);
+    });
+
+    it('F6-04 — falha na captura da Carteira não repassa e reagenda o evento (retry com recuo)', async () => {
+      mockSettlementOutboxRepo.manager.query.mockResolvedValueOnce([[
+        { id: 'outbox-1', tenant_id: 'tenant-A', corrida_id: 'corrida-1', tentativas: 0,
+          payload: { comissaoPlataforma: 5, valorMotorista: 20, valorFranquiaServicos: 0, splitsServicosPersonalizados: [] } },
+      ], 1]);
+      mockCorridasRepo.findOne.mockResolvedValue(makeCorrida(CorridaStatus.FINALIZADA, {
+        motoristaId: 'motorista-1', pagamentoMetodo: PagamentoMetodo.CARTEIRA_DIGITAL, valorTotal: 25, carteiraReservaValor: 30,
+      }));
+      mockWalletsService.capturarReservaCorrida.mockRejectedValueOnce(new Error('deadlock'));
+
+      const r = await service.processarLiquidacoesPendentes(10);
+
+      expect(r).toEqual({ processados: 0, falharam: 1 });
+      expect(mockWalletsService.creditSettlement).not.toHaveBeenCalled();
+      expect(mockSettlementOutboxRepo.update).toHaveBeenCalledWith('outbox-1', expect.objectContaining({ status: 'PENDENTE', tentativas: 1 }));
     });
 
     it('sem nada pendente, não faz nada', async () => {

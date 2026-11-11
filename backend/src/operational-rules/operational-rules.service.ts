@@ -27,7 +27,10 @@ const ROLES_ESCRITA: readonly (Role | string)[] = [...MASTER_ROLES, Role.FINANCI
 // fábrica" até alguém configurar de verdade.
 const REGRA_PADRAO: Omit<OperationalRule, 'id' | 'tenantId' | 'categoria' | 'cidade' | 'createdAt' | 'updatedAt'> = {
   modeloOperacao: ModeloOperacao.PERCENTUAL,
-  percentualMotorista: 80, percentualFranquia: 15, percentualMatriz: 5,
+  // D1 / DEC-01 — a Matriz não recebe por corrida: o rateio é motorista +
+  // franquia (percentual da Matriz sempre 0; a coluna guarda só o histórico
+  // anterior à decisão — migration 1700000290000).
+  percentualMotorista: 80, percentualFranquia: 20, percentualMatriz: 0,
   modoSaque: ModoSaque.MANUAL,
   limiteDiario: null, limiteSemanal: null, limiteMensal: null, quantidadeMaximaSaques: null,
   horarioInicioSaque: null, horarioFimSaque: null, valorMinimoAprovacao: null,
@@ -112,10 +115,16 @@ export class OperationalRulesService {
     return this.repo.find({ where: { tenantId: tenantId ?? IsNull() }, order: { categoria: 'ASC', cidade: 'ASC' } });
   }
 
+  // D1 / DEC-01 — a Matriz recebe só mensalidade e taxas fixas, nunca uma
+  // fatia por corrida: percentual da Matriz diferente de 0 é recusado e o
+  // rateio que precisa fechar 100% é motorista + franquia.
   private validarPercentuais(motorista: number, franquia: number, matriz: number): void {
-    const soma = Number(motorista) + Number(franquia) + Number(matriz);
+    if (Math.abs(Number(matriz) || 0) > 0.0001) {
+      throw new BadRequestException('A Matriz não recebe por corrida — o percentual da Matriz deve ser 0 (rateio só entre motorista e franquia).');
+    }
+    const soma = Number(motorista) + Number(franquia);
     if (Math.abs(soma - 100) > 0.01) {
-      throw new BadRequestException(`Percentual motorista + franquia + matriz deve somar 100% (soma atual: ${soma}%)`);
+      throw new BadRequestException(`Percentual motorista + franquia deve somar 100% (soma atual: ${soma}%)`);
     }
   }
 
@@ -128,7 +137,7 @@ export class OperationalRulesService {
 
     const percentualMotorista = dto.percentualMotorista ?? existente?.percentualMotorista ?? REGRA_PADRAO.percentualMotorista;
     const percentualFranquia = dto.percentualFranquia ?? existente?.percentualFranquia ?? REGRA_PADRAO.percentualFranquia;
-    const percentualMatriz = dto.percentualMatriz ?? existente?.percentualMatriz ?? REGRA_PADRAO.percentualMatriz;
+    const percentualMatriz = dto.percentualMatriz ?? REGRA_PADRAO.percentualMatriz;
     this.validarPercentuais(percentualMotorista, percentualFranquia, percentualMatriz);
 
     const payload = { ...REGRA_PADRAO, ...existente, ...dto, tenantId, categoria, cidade, percentualMotorista, percentualFranquia, percentualMatriz };

@@ -247,6 +247,10 @@ export const Endpoints = {
   CORRIDA_STATUS: (id: string) => `/corridas/${id}/status`,
   CORRIDA_INICIAR: (id: string) => `/corridas/${id}/iniciar`,
   CORRIDA_FINALIZAR: (id: string) => `/corridas/${id}/finalizar`,
+  // RN-064 / TELA-31 — recebimento em dinheiro (recebi/troco ou não pagou).
+  CORRIDA_DINHEIRO: (id: string) => `/corridas/${id}/dinheiro`,
+  // TELA-32 / F6-01 — resumo reabrível da corrida finalizada (motorista).
+  CORRIDA_RESUMO_MOTORISTA: (id: string) => `/corridas/${id}/resumo-motorista`,
   CORRIDA_CANCELAR: (id: string) => `/corridas/${id}/cancelar`,
   // RN-055 — taxa que o cancelamento cobraria agora (status, aceite, categoria).
   CORRIDA_TAXA_CANCELAMENTO: (id: string) => `/corridas/${id}/taxa-cancelamento`,

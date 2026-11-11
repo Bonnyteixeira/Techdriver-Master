@@ -72,16 +72,28 @@ class IniciarCorridaDto {
 }
 
 class FinalizarCorridaDto {
-  // TD-A09: bounds de sanidade no DTO (o teto real é server-side, contra a
-  // linha reta do trajeto — ver CorridasService.limitarDistanciaDuracao).
-  @ApiProperty() @IsNumber() @Min(0) @Max(100_000) distanciaKm: number;
-  @ApiProperty() @IsNumber() @Min(0) @Max(100_000) duracaoMinutos: number;
+  // P0-10 / T-05: distância e duração são MEDIDAS no servidor (trilha de GPS
+  // da viagem / rota real; relógio do servidor). Os campos continuam aceitos
+  // só por compatibilidade com apps antigos e vão para o rastro como
+  // conferência — nunca entram no preço nem no repasse.
+  @ApiPropertyOptional({ deprecated: true }) @IsOptional() @IsNumber() @Min(0) @Max(100_000) distanciaKm?: number;
+  @ApiPropertyOptional({ deprecated: true }) @IsOptional() @IsNumber() @Min(0) @Max(100_000) duracaoMinutos?: number;
   // C-09 (hardening): `valorTotal` NÃO entra mais no DTO. O servidor sempre
   // recalcula o valor final pelo PricingEngine (tarifa do tenant/categoria +
   // acréscimo dinâmico + serviços + pedágio/taxa capados) — o valor do app
   // nunca foi fonte de verdade, só ia pro rastro como `valorInformado`.
-  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) pedagios?: number;
-  @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) taxaEspera?: number;
+  // F6-02: pedágio declarado pelo motorista — validado no servidor contra o
+  // teto da franquia. A taxa de espera é calculada no servidor (o valor do
+  // app é ignorado, mantido só por compatibilidade).
+  @ApiPropertyOptional() @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000) pedagios?: number;
+  @ApiPropertyOptional({ deprecated: true }) @IsOptional() @IsNumber() @Min(0) taxaEspera?: number;
+}
+
+// RN-064 / TELA-31 — confirmação do pagamento em dinheiro pelo motorista.
+class ConfirmarDinheiroDto {
+  @ApiProperty() @IsBoolean() recebido: boolean;
+  // Valor entregue pelo passageiro (troco calculado no servidor). Ausente = o valor exato.
+  @ApiPropertyOptional() @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(100_000) valorRecebido?: number;
 }
 
 class CancelarCorridaDto {
@@ -499,6 +511,17 @@ export class CorridasController {
     return { success: true, data };
   }
 
+  // TELA-32 / F6-01 — resumo reabrível da corrida finalizada para o motorista
+  // (linhas que somam o total, cupom, % e modelo de cobrança, dinheiro/troco).
+  // Motorista pelo JWT; só a própria corrida.
+  @Get(':id/resumo-motorista')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Resumo financeiro da corrida finalizada, para o motorista dela' })
+  async resumoMotorista(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: { sub: string }) {
+    const data = await this.corrService.resumoComoMotorista(id, user.sub);
+    return { success: true, data };
+  }
+
   // POST /corridas/estimar (e /estimar/lote) vivem em CotacaoController
   // (corridas/cotacao/) — a estimativa passou a emitir cotação travada (RN-041).
 
@@ -681,8 +704,31 @@ export class CorridasController {
     @Body() dto: FinalizarCorridaDto,
     @CurrentUser() user: RequestingUser & { sub: string },
   ) {
-    const data = await this.corrService.finalizar(id, dto.distanciaKm, dto.duracaoMinutos, 0, dto.pedagios, dto.taxaEspera, user);
+    const data = await this.corrService.finalizar(id, dto.distanciaKm ?? 0, dto.duracaoMinutos ?? 0, 0, dto.pedagios, dto.taxaEspera, user);
     return { success: true, message: 'Corrida finalizada', data };
+  }
+
+  // RN-064 / TELA-31 — motorista registra "recebi" (com troco) ou "passageiro
+  // não pagou" numa corrida em dinheiro já finalizada. Motorista pelo JWT.
+  @Patch(':id/dinheiro')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Motorista confirma o recebimento em dinheiro (troco no servidor) ou registra que o passageiro não pagou' })
+  async confirmarDinheiro(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ConfirmarDinheiroDto,
+    @CurrentUser() user: RequestingUser & { sub: string },
+  ) {
+    const data = await this.corrService.confirmarDinheiroComoMotorista(id, user.sub, dto);
+    return { success: true, message: dto.recebido ? 'Recebimento confirmado' : 'Registrado: passageiro não pagou', data };
+  }
+
+  // RN-064 — a franquia (ou a Matriz) registra o acerto da dívida do passageiro.
+  @Patch(':id/dinheiro/regularizar')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Regulariza a dívida de uma corrida em dinheiro que o passageiro não pagou' })
+  async regularizarDinheiro(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser & { sub: string }) {
+    const data = await this.corrService.regularizarDinheiro(id, user);
+    return { success: true, message: 'Dívida regularizada', data };
   }
 
   // "Excluir do histórico" (Histórico do Passageiro) — soft-hide, nunca

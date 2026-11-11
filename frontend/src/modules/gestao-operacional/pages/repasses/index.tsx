@@ -29,8 +29,7 @@ const RepassesPage: React.FC = () => {
   const [cidade, setCidade] = useState("");
   const [modelo, setModelo] = useState<ModeloOperacao>("PERCENTUAL");
   const [pMotorista, setPMotorista] = useState("80");
-  const [pFranquia, setPFranquia] = useState("15");
-  const [pMatriz, setPMatriz] = useState("5");
+  const [pFranquia, setPFranquia] = useState("20");
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState("");
 
@@ -43,13 +42,14 @@ const RepassesPage: React.FC = () => {
 
   const salvar = async () => {
     setErro("");
-    const soma = Number(pMotorista) + Number(pFranquia) + Number(pMatriz);
-    if (Math.abs(soma - 100) > 0.01) { setErro(`Os percentuais devem somar 100% (soma atual: ${soma}%)`); return; }
+    // D1 — a Matriz não recebe por corrida: o rateio é só motorista + franquia.
+    const soma = Number(pMotorista) + Number(pFranquia);
+    if (Math.abs(soma - 100) > 0.01) { setErro(`Motorista + franquia devem somar 100% (soma atual: ${soma}%)`); return; }
     setSalvando(true);
     try {
       await regrasOperacionaisService.upsert({
         categoria: categoria || null, cidade: cidade || null, modeloOperacao: modelo,
-        percentualMotorista: Number(pMotorista), percentualFranquia: Number(pFranquia), percentualMatriz: Number(pMatriz),
+        percentualMotorista: Number(pMotorista), percentualFranquia: Number(pFranquia),
       }, rede.tenantId);
       setCategoria(""); setCidade("");
       carregar();
@@ -60,7 +60,7 @@ const RepassesPage: React.FC = () => {
 
   return (
     <div className="space-y-4 p-6 text-white">
-      <GestaoOperacionalPageHeader title="Repasses" subtitle="Percentual de divisão entre motorista, franquia e Matriz — por tenant, categoria ou cidade." />
+      <GestaoOperacionalPageHeader title="Repasses" subtitle="Percentual de divisão entre motorista e franquia — por tenant, categoria ou cidade. A Matriz não recebe por corrida (só mensalidade e taxas fixas)." />
       <GestaoOperacionalTopNav />
       <RedeVisaoBar />
 
@@ -77,7 +77,6 @@ const RepassesPage: React.FC = () => {
           </div>
           <Input label="% Motorista" value={pMotorista} onChange={(e) => setPMotorista(e.target.value)} />
           <Input label="% Franquia" value={pFranquia} onChange={(e) => setPFranquia(e.target.value)} />
-          <Input label="% Matriz" value={pMatriz} onChange={(e) => setPMatriz(e.target.value)} />
         </div>
         {erro && <p className="mt-2 text-xs text-red-400">{erro}</p>}
         <button onClick={() => void salvar()} disabled={salvando} className="mt-4 rounded-lg bg-[#0055FF] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1A6BFF] disabled:opacity-50">{salvando ? "Salvando..." : "Salvar Regra"}</button>
@@ -87,20 +86,19 @@ const RepassesPage: React.FC = () => {
         <div className="overflow-x-auto rounded-xl border border-neutral-800">
           <table className="min-w-full text-left text-sm">
             <thead className="bg-neutral-900 text-xs uppercase tracking-[0.1em] text-neutral-500">
-              <tr><th className="px-4 py-2.5">Escopo</th><th className="px-4 py-2.5">Modelo</th><th className="px-4 py-2.5 text-right">Motorista</th><th className="px-4 py-2.5 text-right">Franquia</th><th className="px-4 py-2.5 text-right">Matriz</th></tr>
+              <tr><th className="px-4 py-2.5">Escopo</th><th className="px-4 py-2.5">Modelo</th><th className="px-4 py-2.5 text-right">Motorista</th><th className="px-4 py-2.5 text-right">Franquia</th></tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={5} className="px-4 py-8 text-center text-neutral-500">Carregando...</td></tr>
+                <tr><td colSpan={4} className="px-4 py-8 text-center text-neutral-500">Carregando...</td></tr>
               ) : regras.length === 0 ? (
-                <tr><td colSpan={5} className="px-4 py-8 text-center text-neutral-500">Nenhuma regra configurada — usando o padrão de fábrica (80/15/5).</td></tr>
+                <tr><td colSpan={4} className="px-4 py-8 text-center text-neutral-500">Nenhuma regra configurada — usando o padrão de fábrica (80/20).</td></tr>
               ) : regras.map((r) => (
                 <tr key={r.id} className="border-t border-neutral-800">
                   <td className="px-4 py-2.5 text-white">{rotuloEscopo(r.categoria, r.cidade, nomePorId)}</td>
                   <td className="px-4 py-2.5 text-neutral-400">{r.modeloOperacao}</td>
                   <td className="px-4 py-2.5 text-right text-neutral-300"><Percent size={11} className="mr-1 inline" />{r.percentualMotorista}%</td>
                   <td className="px-4 py-2.5 text-right text-neutral-300">{r.percentualFranquia}%</td>
-                  <td className="px-4 py-2.5 text-right text-neutral-300">{r.percentualMatriz}%</td>
                 </tr>
               ))}
             </tbody>

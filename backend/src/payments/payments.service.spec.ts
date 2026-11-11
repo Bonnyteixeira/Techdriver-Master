@@ -370,6 +370,108 @@ describe('PaymentsService — RN-QA-004 (financeiro) · Etapa 2 (Motor de Roteam
       expect(linha('pay-c')).toMatchObject({ status: PaymentStatus.AUTORIZADO, capturaPendenteValor: 25 });
     });
 
+    // P0-11 / RN-048 — antes: `amount` virava o valor final mas o gateway só
+    // capturava até o autorizado (a diferença ia para ultimo_erro).
+    describe('P0-11 — ajuste estimativa → final no gateway', () => {
+      const semearAutorizado = (over: Partial<Payment> = {}) => semear({
+        id: 'pay-c', rideId: 'ride-1', status: PaymentStatus.AUTORIZADO, method: PaymentMethod.CARTAO_CREDITO,
+        valorAutorizado: 30, externalId: 'pi_1', tenantPaymentProviderId: 'tpp-stripe', cartaoId: 'card-1', ajusteTentativas: 0, ...over,
+      });
+
+      it('final > autorizado: captura o autorizado e cobra o COMPLEMENTO no mesmo cartão (pelo roteador)', async () => {
+        const stripe = adapterCartao();
+        stripe.capturar.mockResolvedValueOnce({ status: 'succeeded', valorCapturado: 30 });
+        stripe.autorizar.mockResolvedValueOnce({ externalId: 'pi_comp', situacao: 'AUTORIZADO', status: 'requires_capture', valorAutorizado: 8.4 });
+        mockRouter.candidatoPorProviderId.mockResolvedValue(candidato(stripe, 'tpp-stripe'));
+        mockRouter.resolverCadeiaObrigatoria.mockResolvedValue([candidato(stripe, 'tpp-stripe')]);
+        semearAutorizado();
+
+        await service.reconcileForFinalizedRide({ ...base, valorTotal: 38.4, metodo: 'CARTAO_CREDITO' });
+
+        expect(stripe.capturar).toHaveBeenNthCalledWith(1, credenciais, 'pi_1', 30, 'pay-c:capturar:0');
+        expect(stripe.autorizar).toHaveBeenCalledWith(credenciais, expect.objectContaining({ value: 8.4, tokenCartao: 'pm_1', idempotencyKey: 'pay-c:ajuste:0:autorizar' }));
+        expect(stripe.capturar).toHaveBeenNthCalledWith(2, credenciais, 'pi_comp', 8.4, 'pay-c:ajuste:0:capturar');
+        expect(linha('pay-c')).toMatchObject({
+          status: PaymentStatus.APROVADO, amount: 38.4, valorCapturado: 30,
+          ajusteTipo: 'COMPLEMENTO', ajusteValor: 8.4, ajusteStatus: 'CONCLUIDO', ajusteExternalId: 'pi_comp',
+        });
+      });
+
+      it('final ≤ autorizado: captura parcial pelo final, sem ajuste', async () => {
+        const stripe = adapterCartao();
+        mockRouter.candidatoPorProviderId.mockResolvedValue(candidato(stripe, 'tpp-stripe'));
+        semearAutorizado();
+        await service.reconcileForFinalizedRide({ ...base, metodo: 'CARTAO_CREDITO' });
+        expect(stripe.capturar).toHaveBeenCalledWith(credenciais, 'pi_1', 25, 'pay-c:capturar:0');
+        expect(linha('pay-c').ajusteTipo ?? null).toBeNull();
+      });
+
+      it('gateway SEM captura parcial: captura o autorizado e devolve o excedente por ESTORNO_PARCIAL', async () => {
+        const gw = { ...adapterCartao(), capacidades: () => ({ preAutorizacao: true, capturaParcial: false, estornoParcial: true } as any) };
+        gw.capturar.mockResolvedValueOnce({ status: 'succeeded', valorCapturado: 30 });
+        mockRouter.candidatoPorProviderId.mockResolvedValue(candidato(gw, 'tpp-stripe'));
+        semearAutorizado();
+        await service.reconcileForFinalizedRide({ ...base, metodo: 'CARTAO_CREDITO' });
+        expect(gw.capturar).toHaveBeenCalledWith(credenciais, 'pi_1', 30, 'pay-c:capturar:0');
+        expect(gw.refund).toHaveBeenCalledWith(credenciais, 'pi_1', { valor: 5, idempotencyKey: 'pay-c:ajuste:0' });
+        expect(linha('pay-c')).toMatchObject({ ajusteTipo: 'ESTORNO_PARCIAL', ajusteStatus: 'CONCLUIDO', valorEstornado: 5 });
+      });
+
+      it('cartão já capturado por valor MAIOR que o final: estorno parcial da diferença', async () => {
+        const stripe = adapterCartao();
+        mockRouter.candidatoPorProviderId.mockResolvedValue(candidato(stripe, 'tpp-stripe'));
+        semearAutorizado({ status: PaymentStatus.APROVADO, valorCapturado: 30 });
+        await service.reconcileForFinalizedRide({ ...base, metodo: 'CARTAO_CREDITO' });
+        expect(stripe.refund).toHaveBeenCalledWith(credenciais, 'pi_1', { valor: 5, idempotencyKey: 'pay-c:ajuste:0' });
+        expect(linha('pay-c')).toMatchObject({ ajusteStatus: 'CONCLUIDO', valorEstornado: 5 });
+      });
+
+      it('tolerância: complemento abaixo de R$ 0,50 (mínimo cobrável) é DISPENSADO e auditado, sem cobrança', async () => {
+        const stripe = adapterCartao();
+        stripe.capturar.mockResolvedValueOnce({ status: 'succeeded', valorCapturado: 30 });
+        mockRouter.candidatoPorProviderId.mockResolvedValue(candidato(stripe, 'tpp-stripe'));
+        semearAutorizado();
+        await service.reconcileForFinalizedRide({ ...base, valorTotal: 30.3, metodo: 'CARTAO_CREDITO' });
+        expect(stripe.autorizar).not.toHaveBeenCalled();
+        expect(linha('pay-c')).toMatchObject({ ajusteTipo: 'COMPLEMENTO', ajusteValor: 0.3, ajusteStatus: 'DISPENSADO' });
+        expect(mockAuditLogs.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'PAYMENT_AJUSTE_DISPENSADO' }));
+      });
+
+      it('complemento recusado pelo emissor → RECUSADO (pendência auditada, sem retry); incerto → PENDENTE com recuo e o worker conclui', async () => {
+        const stripe = adapterCartao();
+        stripe.capturar.mockResolvedValue({ status: 'succeeded', valorCapturado: 30 });
+        stripe.autorizar.mockRejectedValueOnce(new PagamentoRecusadoError('Saldo insuficiente'));
+        mockRouter.candidatoPorProviderId.mockResolvedValue(candidato(stripe, 'tpp-stripe'));
+        mockRouter.resolverCadeiaObrigatoria.mockResolvedValue([candidato(stripe, 'tpp-stripe')]);
+        semearAutorizado();
+        await service.reconcileForFinalizedRide({ ...base, valorTotal: 40, metodo: 'CARTAO_CREDITO' });
+        expect(linha('pay-c')).toMatchObject({ ajusteStatus: 'RECUSADO', ajusteProximaTentativaEm: null });
+        expect(mockAuditLogs.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'PAYMENT_AJUSTE_PENDENCIA' }));
+
+        // outro pagamento: resultado incerto na 1ª tentativa
+        stripe.autorizar.mockRejectedValueOnce(new PagamentoIncertoError('timeout'));
+        semear({ id: 'pay-d', rideId: 'ride-2', status: PaymentStatus.AUTORIZADO, method: PaymentMethod.CARTAO_CREDITO, valorAutorizado: 30, externalId: 'pi_2', tenantPaymentProviderId: 'tpp-stripe', cartaoId: 'card-1', ajusteTentativas: 0 });
+        await service.reconcileForFinalizedRide({ ...base, rideId: 'ride-2', valorTotal: 40, metodo: 'CARTAO_CREDITO' });
+        expect(linha('pay-d')).toMatchObject({ ajusteStatus: 'PENDENTE', ajusteTentativas: 1 });
+        repo.linhas.set('pay-d', { ...linha('pay-d'), ajusteProximaTentativaEm: new Date(Date.now() - 1000) });
+        stripe.autorizar.mockResolvedValueOnce({ externalId: 'pi_comp2', situacao: 'APROVADO', status: 'succeeded', valorAutorizado: 10 });
+        await service.processarPendencias();
+        expect(linha('pay-d')).toMatchObject({ ajusteStatus: 'CONCLUIDO', ajusteExternalId: 'pi_comp2' });
+      });
+
+      it('idempotente: reprocessar o fechamento não registra/cobra um segundo ajuste', async () => {
+        const stripe = adapterCartao();
+        stripe.capturar.mockResolvedValue({ status: 'succeeded', valorCapturado: 30 });
+        stripe.autorizar.mockResolvedValue({ externalId: 'pi_comp', situacao: 'APROVADO', status: 'succeeded', valorAutorizado: 10 });
+        mockRouter.candidatoPorProviderId.mockResolvedValue(candidato(stripe, 'tpp-stripe'));
+        mockRouter.resolverCadeiaObrigatoria.mockResolvedValue([candidato(stripe, 'tpp-stripe')]);
+        semearAutorizado();
+        await service.reconcileForFinalizedRide({ ...base, valorTotal: 40, metodo: 'CARTAO_CREDITO' });
+        await service.reconcileForFinalizedRide({ ...base, valorTotal: 40, metodo: 'CARTAO_CREDITO' });
+        expect(stripe.autorizar).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it('P0-07 — Pix pós-pago é GERADO no fechamento pelo valor final do servidor (não pela estimativa)', async () => {
       const mp = adapterPix();
       mockRouter.resolverCadeiaObrigatoria.mockResolvedValue([candidato(mp)]);

@@ -111,6 +111,48 @@ describe('WalletsService — RN-QA-004 (financeiro)', () => {
     mockPixKeyRepo.findOne.mockResolvedValue(null); // sem chave principal cadastrada por padrão — cai nos fallbacks legados
   });
 
+  // F6-04 — antes: liberarSaldoInterno + debitSettlement soltos, sem retry
+  // (erro entre os dois liberava a reserva sem cobrar; saldo insuficiente
+  // perdia a cobrança).
+  describe('capturarReservaCorrida — F6-04', () => {
+    const args = { passageiroId: 'pass-1', tenantId: 'tenant-A', corridaId: 'corrida-1', reserva: 30, valorFinal: 25 };
+    beforeEach(() => {
+      mockWalletRepo.manager.query.mockResolvedValue(undefined);
+      mockTxRepo.create.mockImplementation((v: any) => v);
+      mockTxRepo.save.mockImplementation(async (v: any) => ({ id: 'tx-cap', ...v }));
+    });
+
+    it('libera a reserva e debita o valor final na MESMA transação (um UPDATE, um DEBITO)', async () => {
+      mockWalletRepo.findOne.mockResolvedValue({ ...makeWallet(70, WalletOwnerType.PASSENGER, 30), ownerId: 'pass-1' });
+      mockTxRepo.findOne.mockResolvedValue(null);
+      const tx = await service.capturarReservaCorrida(args);
+      expect(mockWalletRepo.update).toHaveBeenCalledTimes(1);
+      expect(mockWalletRepo.update).toHaveBeenCalledWith('wallet-1', { balance: 75, balanceBlocked: 0 });
+      expect(tx).toMatchObject({ type: TransactionType.DEBITO, amount: 25, balanceAfter: 75, referenceId: 'corrida-1' });
+    });
+
+    it('idempotente: retry (worker do outbox) com o DEBITO já gravado não mexe no saldo', async () => {
+      mockWalletRepo.findOne.mockResolvedValue({ ...makeWallet(75, WalletOwnerType.PASSENGER, 0), ownerId: 'pass-1' });
+      mockTxRepo.findOne.mockResolvedValue({ id: 'tx-cap', type: TransactionType.DEBITO });
+      const tx = await service.capturarReservaCorrida(args);
+      expect(tx).toEqual({ id: 'tx-cap', type: TransactionType.DEBITO });
+      expect(mockWalletRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('final maior que o saldo: cobra mesmo assim e a carteira fica negativa (dívida auditada), nunca perde a cobrança', async () => {
+      mockWalletRepo.findOne.mockResolvedValue({ ...makeWallet(0, WalletOwnerType.PASSENGER, 30), ownerId: 'pass-1' });
+      mockTxRepo.findOne.mockResolvedValue(null);
+      await service.capturarReservaCorrida({ ...args, valorFinal: 40 });
+      expect(mockWalletRepo.update).toHaveBeenCalledWith('wallet-1', { balance: -10, balanceBlocked: 0 });
+      expect(mockAudit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'WALLET_SALDO_NEGATIVO_CORRIDA', metadata: expect.objectContaining({ divida: 10 }) }));
+    });
+
+    it('carteira de outro tenant é recusada', async () => {
+      mockWalletRepo.findOne.mockResolvedValue({ ...makeWallet(70, WalletOwnerType.PASSENGER, 30), tenantId: 'tenant-B' });
+      await expect(service.capturarReservaCorrida(args)).rejects.toThrow(ForbiddenException);
+    });
+  });
+
   describe('credit', () => {
     it('adiciona crédito e registra transação', async () => {
       mockWalletRepo.findOne.mockResolvedValue(makeWallet(100));

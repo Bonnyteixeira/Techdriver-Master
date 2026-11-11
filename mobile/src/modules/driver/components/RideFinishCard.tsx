@@ -10,11 +10,12 @@ function formatBRL(value: number | null | undefined): string {
   return `R$ ${(value ?? 0).toFixed(2).replace('.', ',')}`;
 }
 
-// Estado 08/09 — Chegada ao Destino / Finalização. Resumo com os mesmos
-// valores já calculados pelo backend na aceitação (tarifaBase/serviços/
-// taxas/total) — o pedágio é informado pelo motorista; a taxa de espera
-// (RN-058) é a fechada pelo servidor no embarque, só exibida aqui. Ambos
-// somados ao valor final pelo próprio backend em CorridasService.finalizar().
+// Estado 08/09 — Chegada ao Destino / Finalização. Resumo com os valores da
+// aceitação (prévia). P0-10 / F6-03: o valor FINAL é do servidor — distância
+// pela trilha de GPS da viagem (ou rota real), duração pelo relógio do
+// servidor e taxa de espera (RN-058) fechada pelo servidor no embarque, só
+// exibida aqui. O motorista só declara o pedágio (validado no servidor
+// contra o teto da franquia).
 export default function RideFinishCard({
   ride, finalizando, finalizarError, onFinalizar,
 }: {
@@ -72,11 +73,11 @@ export default function RideFinishCard({
         {ride.financeiro.taxasAdicionais > 0 && (
           <View style={s.finRow}><Text style={s.finLabel}>Taxas</Text><Text style={s.finValue}>{formatBRL(ride.financeiro.taxasAdicionais)}</Text></View>
         )}
-        {pedagiosNum > 0 && (
-          <View style={s.finRow}><Text style={s.finLabel}>Pedágio</Text><Text style={s.finValue}>{formatBRL(pedagiosNum)}</Text></View>
-        )}
         {taxaEsperaNum > 0 && (
           <View style={s.finRow}><Text style={s.finLabel}>Taxa de espera</Text><Text style={s.finValue}>{formatBRL(taxaEsperaNum)}</Text></View>
+        )}
+        {pedagiosNum > 0 && (
+          <View style={s.finRow}><Text style={s.finLabel}>Pedágio</Text><Text style={s.finValue}>{formatBRL(pedagiosNum)}</Text></View>
         )}
       </View>
 
@@ -94,6 +95,7 @@ export default function RideFinishCard({
           <Input value={pedagios} onChangeText={setPedagios} keyboardType="decimal-pad" placeholder="0,00 (opcional)" editable={!finalizando} />
         </View>
       </View>
+      <Text style={s.autoNote}>O valor final é calculado pelo trajeto real da viagem.</Text>
 
       {!!finalizarError && <Text style={s.finalizarErrorText}>{finalizarError}</Text>}
 
@@ -118,6 +120,7 @@ export default function RideFinishCard({
 
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
+    autoNote: { fontSize: 11, color: c.textSecondary, marginBottom: spacing.xs },
     finalizarErrorText: { fontSize: 11.5, color: c.error, marginBottom: spacing.xs, textAlign: 'center' },
     card: {
       backgroundColor: c.authSurface, borderRadius: radius.xxl,

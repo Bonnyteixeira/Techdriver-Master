@@ -126,6 +126,7 @@ export const Routes = {
   DRIVER_RIDES: 'DriverRides',
   DRIVER_SOUND_GALLERY: 'DriverSoundGallery',
   DRIVER_RIDE_ACTIVE: 'DriverRideActive',
+  DRIVER_RIDE_SUMMARY: 'DriverRideSummary', // TELA-32 — resumo reabrível da corrida finalizada
   DRIVER_NOTIFICATIONS: 'DriverNotifications',
   DRIVER_NOTIFICATION_DETAIL: 'DriverNotificationDetail',
   DRIVER_HISTORY: 'DriverHistory',

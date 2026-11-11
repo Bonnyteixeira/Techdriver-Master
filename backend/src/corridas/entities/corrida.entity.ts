@@ -176,6 +176,27 @@ export class Corrida {
   @Column({ name: 'valor_cotado', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
   valorCotado: number | null;
 
+  // P0-10 / RN-042 (Etapa 6) — como o fechamento chegou ao valor: de onde
+  // veio a distância (TRILHA_GPS | ROTA_REAL | ESTIMATIVA_LINHA_RETA) e o
+  // critério do preço (COTACAO = trajeto dentro da tolerância, vale o preço
+  // travado; TRAJETO_REAL = desvio, recalculado pelo medido com a dinâmica da
+  // cotação; SEM_COTACAO = corrida de painel/atendimento). Mostrado no resumo
+  // do motorista (TELA-32) e no recibo.
+  @Column({ name: 'fonte_distancia_fechamento', type: 'varchar', length: 30, nullable: true })
+  fonteDistanciaFechamento: string | null;
+
+  @Column({ name: 'criterio_valor_final', type: 'varchar', length: 20, nullable: true })
+  criterioValorFinal: string | null;
+
+  // TELA-32 / F6-07 (Etapa 6) — percentual da comissão e modelo de cobrança
+  // aplicados no fechamento (RN-065: ex. COMMISSION, DAILY_FEE, ou
+  // DEFAULT:DIARIA_NAO_PAGA quando o plano não estava em dia).
+  @Column({ name: 'comissao_percentual', type: 'decimal', precision: 6, scale: 2, nullable: true, transformer: decimalTransformer })
+  comissaoPercentual: number | null;
+
+  @Column({ name: 'modelo_cobranca', type: 'varchar', length: 50, nullable: true })
+  modeloCobranca: string | null;
+
   @Column({ name: 'comissao_plataforma', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
   comissaoPlataforma: number;
 
@@ -195,6 +216,24 @@ export class Corrida {
   // valor real pode diferir e a captura lida com essa diferença.
   @Column({ name: 'carteira_reserva_valor', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
   carteiraReservaValor: number | null;
+
+  // RN-064 (Etapa 6) — corrida em DINHEIRO: o motorista confirma o
+  // recebimento depois de finalizar. PENDENTE (nasce no fechamento) →
+  // RECEBIDO (valor recebido e troco calculados no servidor) | NAO_PAGO
+  // (passageiro não pagou: comissão devolvida ao motorista e dívida do
+  // passageiro, que bloqueia nova solicitação) → REGULARIZADO (franquia
+  // registra o acerto da dívida).
+  @Column({ name: 'dinheiro_status', type: 'varchar', length: 20, nullable: true })
+  dinheiroStatus: 'PENDENTE' | 'RECEBIDO' | 'NAO_PAGO' | 'REGULARIZADO' | null;
+
+  @Column({ name: 'dinheiro_valor_recebido', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
+  dinheiroValorRecebido: number | null;
+
+  @Column({ name: 'dinheiro_troco', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
+  dinheiroTroco: number | null;
+
+  @Column({ name: 'dinheiro_confirmado_at', type: 'timestamptz', nullable: true })
+  dinheiroConfirmadoAt: Date | null;
 
   // Avaliações
   @Column({ name: 'rating_passageiro', type: 'decimal', precision: 2, scale: 1, nullable: true, transformer: decimalTransformer })

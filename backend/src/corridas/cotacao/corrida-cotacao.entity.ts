@@ -75,6 +75,15 @@ export class CorridaCotacao {
 
   // RN-078 — cotação de agendamento: preço calculado para este instante; só
   // serve para agendar este horário, nunca para uma corrida imediata.
+  // P0-10 (Etapa 6) — componentes da dinâmica vigentes na cotação. O
+  // fechamento reaproveita a mesma dinâmica (preço travado); null = cotação
+  // anterior a estas colunas (o fechamento deriva de taxasAdicionais/tarifaBase).
+  @Column({ name: 'acrescimo_percentual', type: 'decimal', precision: 8, scale: 4, nullable: true, transformer: decimalTransformer })
+  acrescimoPercentual: number | null;
+
+  @Column({ name: 'acrescimo_fixo', type: 'decimal', precision: 10, scale: 2, nullable: true, transformer: decimalTransformer })
+  acrescimoFixo: number | null;
+
   @Column({ name: 'agendado_para', type: 'timestamptz', nullable: true })
   agendadoPara: Date | null;
 

@@ -164,6 +164,31 @@ export class Payment {
   @Column({ name: 'ultimo_erro', type: 'varchar', length: 500, nullable: true })
   ultimoErro: string | null;
 
+  // P0-11 / RN-048 (Etapa 6) — ajuste estimativa → valor final no gateway.
+  // COMPLEMENTO: o final passou do autorizado/capturado e a diferença é uma
+  // cobrança nova no mesmo cartão (pelo roteador). ESTORNO_PARCIAL: o
+  // capturado passou do final e a diferença volta ao passageiro. Status:
+  // PENDENTE (worker repete com recuo) · CONCLUIDO · RECUSADO (emissor negou —
+  // pendência manual) · DISPENSADO (complemento abaixo do mínimo cobrável) ·
+  // FALHOU (tentativas esgotadas).
+  @Column({ name: 'ajuste_tipo', type: 'varchar', length: 20, nullable: true })
+  ajusteTipo: 'COMPLEMENTO' | 'ESTORNO_PARCIAL' | null;
+
+  @Column({ name: 'ajuste_valor', type: 'decimal', precision: 10, scale: 2, nullable: true })
+  ajusteValor: number | null;
+
+  @Column({ name: 'ajuste_status', type: 'varchar', length: 20, nullable: true })
+  ajusteStatus: 'PENDENTE' | 'CONCLUIDO' | 'RECUSADO' | 'DISPENSADO' | 'FALHOU' | null;
+
+  @Column({ name: 'ajuste_external_id', type: 'varchar', length: 120, nullable: true })
+  ajusteExternalId: string | null;
+
+  @Column({ name: 'ajuste_tentativas', type: 'int', default: 0 })
+  ajusteTentativas: number;
+
+  @Column({ name: 'ajuste_proxima_tentativa_em', type: 'timestamp', nullable: true })
+  ajusteProximaTentativaEm: Date | null;
+
   // P0-07 — cobranças Pix anteriores desta corrida (reemissão): pagamento de
   // uma delas ainda quita a corrida; em duplicidade, é devolvido.
   @Column({ name: 'external_ids_anteriores', type: 'jsonb', default: () => "'[]'::jsonb" })
