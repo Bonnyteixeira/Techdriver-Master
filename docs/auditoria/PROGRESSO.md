@@ -440,7 +440,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F5-06 | D | PIN de embarque, backend (🟡): exposto ao motorista | P0 | 5 | ✅ (↪ P0-20) | ↪ P0-20 | aa9401e | |
 | F5-07 | D | Ligação mascarada (🟡) | P2 | 5 | ⏸ (B-04) | ↪ RN-061 | | |
 | F5-08 | C | Navegação até embarque (🟡): navegação até paradas e destino; rota no mapa | P1 | 5 | ✅ | — | 309b93d5 | `m/modules/driver/rides/navegacao.test.ts` › F5-08 (3: alvo por fase, URLs, decodificação da polyline); `b/corridas/corrida-ao-vivo.service.spec.ts` › F5-02 (polyline no ETA) |
-| F5-09 | C | Mapa em tela cheia, motorista (🟡): cards ocupam o rodapé (PRD §14.3) | P2 | 5 | ⬜ | — | | |
+| F5-09 | C | Mapa em tela cheia, motorista (🟡): cards ocupam o rodapé (PRD §14.3) | P2 | 5 | ✅ | — | (este commit) | `m/modules/driver/rides/cardRecolhivel.test.ts` › F5-09 (3): card da etapa recolhível numa barra fina sobre o mapa em tela cheia; fase nova reabre o card; SOS/chat/navegação seguem flutuantes |
 | F5-10 | C | Rastreamento durante a viagem (🟡): só com app aberto; trajeto real persistido para o preço | P0 | 5 | ✅ | P0-17, P0-10 | c610d7b | `b/tracking/tracking.service.spec.ts` › P0-17 (ping de segundo plano entra na trilha da corrida ao vivo); o uso da trilha no preço é o P0-10 (Etapa 6) |
 | F5-11 | D | Retomada ao reabrir, motorista (🟡) | P0 | 5 | ✅ (↪ P0-19) | ↪ P0-19 | ecb0c48 | |
 | F5-12 | D | Rastreamento em tempo real WS (❌) | P0 | 5 | ✅ (↪ P0-18) | ↪ P0-18 | e6f7db0 | |

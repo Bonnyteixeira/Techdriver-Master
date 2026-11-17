@@ -34,6 +34,7 @@ import { mensagemDoServidor } from '@shared/utils/falhaDeCarga';
 import { useFilaOffline } from '../offline/useFilaOffline';
 import { AcaoPendente, classificarFalha, ehFalhaDeRede } from '../offline/filaAcoesCorrida';
 import { ETA_INTERVALO_MS, EtaCorrida, textoEta } from '@modules/passenger/rides/etaCorrida';
+import { recolhidoAposMudanca, tituloDaFase } from './cardRecolhivel';
 
 const ARRIVED_CONFIRMATION_MS = 3000;
 
@@ -94,6 +95,15 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
 
   const qa = useRideQuickActions(ride);
   const phase = phaseFromRide(ride, justArrived, finishTriggered);
+
+  // F5-09 / PRD mobile §14.3 — o card da etapa pode ser recolhido numa barra
+  // fina para o mapa em tela cheia ficar livre; fase nova reabre o card.
+  const [cardRecolhido, setCardRecolhido] = useState(false);
+  const faseAnteriorRef = useRef<string | null>(null);
+  useEffect(() => {
+    setCardRecolhido((atual) => recolhidoAposMudanca(faseAnteriorRef.current, phase, atual));
+    faseAnteriorRef.current = phase;
+  }, [phase]);
 
   useEffect(() => { setAcceptedRide(ride); }, [ride, setAcceptedRide]);
 
@@ -419,6 +429,22 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
       </SafeAreaView>
 
       <View style={s.cardWrap} pointerEvents="box-none">
+        {cardRecolhido ? (
+          <TouchableOpacity
+            style={s.barraRecolhida} onPress={() => setCardRecolhido(false)} activeOpacity={0.85}
+            accessibilityRole="button" accessibilityLabel={`${tituloDaFase(phase)}. Mostrar detalhes da corrida`}
+          >
+            <Text style={s.barraRecolhidaTitulo} numberOfLines={1}>{tituloDaFase(phase)}</Text>
+            <Text style={s.barraRecolhidaAcao}>▲ Mostrar</Text>
+          </TouchableOpacity>
+        ) : (
+        <>
+        <TouchableOpacity
+          style={s.recolherLink} onPress={() => setCardRecolhido(true)} activeOpacity={0.8}
+          accessibilityRole="button" accessibilityLabel="Recolher o card e ver o mapa inteiro"
+        >
+          <Text style={s.recolherLinkText}>▼ Ver mapa</Text>
+        </TouchableOpacity>
         {(phase === 'en_route' || phase === 'arrived' || phase === 'waiting') && (
           <TouchableOpacity style={s.cancelarLink} onPress={() => setFolhaCancelar(true)} activeOpacity={0.8} accessibilityRole="button">
             <Text style={s.cancelarLinkText}>Cancelar corrida</Text>
@@ -447,6 +473,8 @@ export default function RideLifecycleContainer({ initialRide }: { initialRide: R
         )}
         {phase === 'finish' && (
           <RideFinishCard ride={ride} finalizando={finalizando} finalizarError={finalizarError} onFinalizar={handleFinalizar} />
+        )}
+        </>
         )}
       </View>
 
@@ -506,5 +534,17 @@ function createStyles(c: ThemeColors) {
       borderRadius: 18, borderWidth: 1, borderColor: c.cardBorder, backgroundColor: c.card,
     },
     cancelarLinkText: { fontSize: 13, fontWeight: '600', color: c.error },
+    recolherLink: {
+      alignSelf: 'center', marginBottom: spacing.sm, paddingVertical: 6, paddingHorizontal: 14,
+      borderRadius: 16, borderWidth: 1, borderColor: c.cardBorder, backgroundColor: c.card,
+    },
+    recolherLinkText: { fontSize: 12.5, fontWeight: '600', color: c.text },
+    barraRecolhida: {
+      flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm,
+      minHeight: 48, paddingHorizontal: spacing.md, borderRadius: 24, borderWidth: 1,
+      borderColor: c.cardBorder, backgroundColor: c.card,
+    },
+    barraRecolhidaTitulo: { flex: 1, fontSize: 14, fontWeight: '700', color: c.text },
+    barraRecolhidaAcao: { fontSize: 13, fontWeight: '700', color: c.primary },
   });
 }
