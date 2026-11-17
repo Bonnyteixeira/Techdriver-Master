@@ -535,6 +535,34 @@ describe('PaymentsService — RN-QA-004 (financeiro) · Etapa 2 (Motor de Roteam
       expect(mockWalletsService.reverseSettlement).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'pass-1', referenceId: 'corrida-1', creditType: 'CASHBACK' }));
     });
 
+    // AN-57 (Etapa 9) — e2e: test/e2e/etapa9-fluxo-corrida.e2e-spec.ts › 11. Estorno.
+    it('AN-57 — corrida paga com a CARTEIRA: o estorno devolve o valor ao saldo do passageiro (nunca ESTORNADO falso)', async () => {
+      semear({ id: 'pay-1', status: PaymentStatus.APROVADO, method: PaymentMethod.CARTEIRA, amount: 10.4 });
+      mockWalletsService.creditSettlement.mockResolvedValue({ id: 'tx-credito' });
+      const result = await service.refund('pay-1', 'cobrança indevida', 'user-1', '123456');
+      expect(result).toMatchObject({ status: PaymentStatus.ESTORNADO, valorEstornado: 10.4 });
+      expect(mockWalletsService.creditSettlement).toHaveBeenCalledWith(expect.objectContaining({
+        ownerId: 'pass-1', ownerType: 'PASSENGER', tenantId: 'tenant-A', amount: 10.4, type: 'CREDITO',
+      }));
+      // idempotente por pagamento: a mesma chave sempre
+      const chave = mockWalletsService.creditSettlement.mock.calls[0][0].referenceId;
+      expect(chave).toMatch(/^[0-9a-f-]{36}$/);
+    });
+
+    it('AN-57 — crédito na carteira falhou: o pagamento volta a APROVADO e nada é revertido', async () => {
+      semear({ id: 'pay-1', status: PaymentStatus.APROVADO, method: PaymentMethod.CARTEIRA });
+      mockWalletsService.creditSettlement.mockRejectedValue(new Error('carteira travada'));
+      await expect(service.refund('pay-1', 'motivo', 'user-1', '123456')).rejects.toThrow('carteira travada');
+      expect(linha('pay-1').status).toBe(PaymentStatus.APROVADO);
+      expect(mockWalletsService.reverseSettlement).not.toHaveBeenCalled();
+    });
+
+    it('AN-57 — dinheiro/cartão não creditam a carteira do passageiro no estorno', async () => {
+      semear({ id: 'pay-1', status: PaymentStatus.APROVADO, method: PaymentMethod.DINHEIRO });
+      await service.refund('pay-1', 'motivo', 'user-1', '123456');
+      expect(mockWalletsService.creditSettlement).not.toHaveBeenCalled();
+    });
+
     it('step-up MFA: sem código ou código inválido nem consulta o pagamento', async () => {
       await expect(service.refund('pay-1', 'motivo', 'user-1', undefined)).rejects.toThrow(UnauthorizedException);
       mockMfaService.validateCode.mockResolvedValue(false);
