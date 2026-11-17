@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 import { api } from '@core/api/axios';
 import { Endpoints } from '@core/api/endpoints';
-import { navigationRef } from '@navigation/navigationRef';
+import { navigationRef, navegarNoApp } from '@navigation/navigationRef';
 import { CorridaAtiva, decidirRetomada } from './retomada';
 
 // P0-19 / RN-073 / TELA-30 — ao abrir o app (e a cada volta do segundo
@@ -21,7 +21,10 @@ export default function ActiveRideResumeGate() {
       try {
         const { data } = await api.get(Endpoints.CORRIDA_MINHA_ATIVA);
         const destino = decidirRetomada((data?.data ?? null) as CorridaAtiva | null, (navigationRef.getCurrentRoute() as { name?: string } | undefined)?.name);
-        if (destino) (navigationRef.navigate as any)(destino.rota, destino.params);
+        // navegarNoApp: este gate vive fora dos navegadores da sessão; no React
+        // Navigation 7 o navigate na raiz não desce às telas filhas e a
+        // retomada não abria a corrida.
+        if (destino) navegarNoApp(destino.rota, destino.params);
       } catch {
         // sem rede — a próxima volta ao primeiro plano tenta de novo
       } finally {

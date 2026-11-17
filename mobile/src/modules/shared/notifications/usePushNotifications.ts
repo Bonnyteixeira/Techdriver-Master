@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Alert, Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { connectSocket, getSocket } from '@core/api/socket';
-import { navigationRef } from '@navigation/navigationRef';
+import { navigationRef, navegarNoApp } from '@navigation/navigationRef';
 import { Routes } from '@navigation/routes';
 import { notificationsService } from './notifications.service';
 import { useAppStore } from '@store/app.store';
@@ -139,28 +139,26 @@ export function usePushNotifications() {
       // estado real e mostra o Card de Oferta, cold-start ou não. Só o
       // motorista recebe RIDE_OFFER — o backend nunca manda esse tipo pro
       // passageiro, mas o guard por role deixa isso explícito aqui também.
+      // Navegação imperativa fora de qualquer Navigator: navegarNoApp() desce
+      // até a raiz aninhada ativa (React Navigation 7 não procura mais telas
+      // filhas a partir da raiz — sem isso, tocar no push não abria nada).
       if (data?.type === 'RIDE_OFFER' && isDriver) {
-        navigationRef.navigate(Routes.DRIVER_HOME as never);
+        navegarNoApp(Routes.DRIVER_HOME);
         return;
       }
       // P0-22 / PUSH-03 — "nenhum motorista encontrado" abre a tela de
       // tentar de novo, não o detalhe genérico da notificação.
       const semMotorista = !isDriver ? rotaDoPushPassageiro(data) : null;
       if (semMotorista) {
-        (navigationRef.navigate as any)(Routes.PASSENGER_NO_DRIVER_FOUND, semMotorista);
+        navegarNoApp(Routes.PASSENGER_NO_DRIVER_FOUND, semMotorista);
         return;
       }
-      // Navegação imperativa fora de qualquer Navigator (mesmo caso de uso de
-      // navigationRef documentado em navigationRef.ts) — dois args exige `any`
-      // aqui porque o overload de `navigate` não infere tupla a partir de dois
-      // `as never` separados (achado real, ver GlobalDevNavBar.tsx pro caso
-      // de 1 arg, que já funciona só com `as never`).
       const notificationsRoute = isDriver ? Routes.DRIVER_NOTIFICATIONS : Routes.PASSENGER_NOTIFICATIONS;
       const notificationDetailRoute = isDriver ? Routes.DRIVER_NOTIFICATION_DETAIL : Routes.PASSENGER_NOTIFICATION_DETAIL;
       if (notificationId) {
-        (navigationRef.navigate as any)(notificationDetailRoute, { id: notificationId });
+        navegarNoApp(notificationDetailRoute, { id: notificationId });
       } else {
-        navigationRef.navigate(notificationsRoute as never);
+        navegarNoApp(notificationsRoute);
       }
     });
 

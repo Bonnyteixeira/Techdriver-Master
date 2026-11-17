@@ -1,6 +1,6 @@
 import React, { useCallback } from 'react';
 import { Routes } from '@navigation/routes';
-import { navigationRef } from '@navigation/navigationRef';
+import { navegarNoApp } from '@navigation/navigationRef';
 import { useDriverStore } from '../store/driver.store';
 import { useIncomingRideOffer } from './useIncomingRideOffer';
 import RideOfferScreen from '../components/RideOfferScreen';
@@ -34,16 +34,17 @@ export default function DriverRideOfferOverlay() {
   // se já estivesse pronto NAQUELE exato tick, sem tentar de novo. Com
   // retry curto (até 2s, checando a cada 150ms), cobre esse instante inicial
   // sem exigir que o motorista aceite de novo.
+  // Causa raiz do mesmo relato (2026-11-17): o overlay vive FORA do
+  // DriverNavigator, e no React Navigation 7 `navigationRef.navigate` na raiz
+  // não desce mais aos navegadores filhos — a ação era descartada em silêncio.
+  // navegarNoApp() navega até a raiz aninhada ativa (DriverRoot) com a tela filha.
   const handleResolved = useCallback((result: 'accepted' | 'declined' | 'expired') => {
     setIncomingRideOffer(null);
     if (result !== 'accepted') return;
 
     let attempts = 0;
     const tryNavigate = () => {
-      if (navigationRef.isReady()) {
-        navigationRef.navigate(Routes.DRIVER_RIDE_ACTIVE as never);
-        return;
-      }
+      if (navegarNoApp(Routes.DRIVER_RIDE_ACTIVE)) return;
       attempts += 1;
       if (attempts < 14) setTimeout(tryNavigate, 150); // ~2s de tentativas
     };

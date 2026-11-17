@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NavigationState, PartialState } from '@react-navigation/native';
-import { navigationRef } from '@navigation/navigationRef';
+import { navigationRef, navegarNoApp } from '@navigation/navigationRef';
 import { Routes } from '@navigation/routes';
 import { useAppStore } from '@store/app.store';
 
@@ -88,7 +88,7 @@ export default function GlobalDevNavBar() {
     if (busyRef.current) return;
     if (nextNameHere) {
       busyRef.current = true;
-      navigationRef.navigate(nextNameHere as never);
+      navegarNoApp(nextNameHere);
       return;
     }
     if (rootRouteName === Routes.ONBOARDING) {
