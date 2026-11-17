@@ -18,6 +18,8 @@ import { CobrancaGatewayService, erroDeGatewayParaHttp } from '../payment-provid
 import { PassageirosService } from '../passageiros/passageiros.service';
 import { WalletsService } from '../wallets/wallets.service';
 import { TransactionType } from '../wallets/entities/wallet-transaction.entity';
+import { WalletOwnerType } from '../wallets/entities/wallet.entity';
+import { deterministicUuid } from '../common/utils/deterministic-uuid.util';
 import { MfaService } from '../auth/mfa.service';
 import { assertMfaStepUp } from '../common/utils/mfa-step-up.util';
 import { MetricsService } from '../observability/metrics.service';
@@ -712,7 +714,26 @@ export class PaymentsService {
         throw erroDeGatewayParaHttp(err);
       }
     }
-    await this.repo.update(id, { valorEstornado: Number(payment.valorCapturado ?? payment.amount) });
+    const valorEstornado = Number(payment.valorCapturado ?? payment.amount);
+    // AN-57 — corrida paga com a Carteira: o "gateway" é o saldo do próprio
+    // passageiro. Antes o estorno virava ESTORNADO, debitava motorista e
+    // franquia (reversão abaixo) e o passageiro nunca recebia o valor de volta
+    // (RN-052: nunca ESTORNADO falso). Crédito idempotente por pagamento; se
+    // falhar, o status volta a APROVADO como no erro de gateway.
+    if (payment.method === PaymentMethod.CARTEIRA && payment.passengerId && valorEstornado > 0) {
+      try {
+        await this.walletsService.creditSettlement({
+          ownerId: payment.passengerId, ownerType: WalletOwnerType.PASSENGER, tenantId: payment.tenantId,
+          amount: valorEstornado, referenceId: deterministicUuid(`estorno-carteira-${payment.id}`),
+          description: `Estorno da corrida ${payment.rideId ?? payment.id} (pago com a carteira)`,
+          type: TransactionType.CREDITO,
+        });
+      } catch (err) {
+        await this.repo.update(id, { status: PaymentStatus.APROVADO });
+        throw err;
+      }
+    }
+    await this.repo.update(id, { valorEstornado });
 
     await this.reverterLiquidacaoDoPagamento(payment, reason);
 

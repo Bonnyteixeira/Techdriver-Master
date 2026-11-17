@@ -1353,6 +1353,17 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       await expect(service.aceitar('corrida-1', 'driver-1', 'veiculo-1', undefined, undefined, driverReq)).rejects.toThrow(ForbiddenException);
     });
 
+    // AN-58 (Etapa 9) — achado no e2e etapa9-fluxo-corrida › 7. redespacho.
+    it('AN-58: motorista que desistiu (motoristas_recusaram) não aceita de novo, mesmo com a lista de convocados ainda vazia', async () => {
+      mockCorridasRepo.findOne.mockResolvedValueOnce(makeCorrida(CorridaStatus.BUSCANDO_MOTORISTA, {
+        tenantId: 'tenant-A', motoristaId: null, motoristasConvocados: null, motoristasRecusaram: ['driver-1'],
+      }));
+      mockMotoristasRepo.findOne.mockResolvedValue({ id: 'driver-1', tenantId: 'tenant-A', status: MotoristaSatus.ATIVO, userId: 'user-driver-1' });
+      await expect(service.aceitar('corrida-1', 'driver-1', 'veiculo-1', undefined, undefined, driverReq))
+        .rejects.toMatchObject({ status: 409, response: { code: 'OFFER_DECLINED' } });
+      expect(mockCorridasRepo.update).not.toHaveBeenCalled();
+    });
+
     it('lança NotFoundException quando a corrida não existe', async () => {
       mockCorridasRepo.findOne.mockResolvedValueOnce(null); // pre-check já não encontra a corrida
 

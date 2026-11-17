@@ -7,6 +7,7 @@ import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { FcmService } from './fcm.service';
 import { EventsGateway } from '../events/events.gateway';
+import { contextoRls, executarComContexto } from '../common/rls/rls-context';
 
 function mockQb() {
   const qb: any = {};
@@ -75,6 +76,37 @@ describe('NotificationsService', () => {
       await service.create('user-1', 't1', 'Promoção', 'Corpo', NotificationChannel.IN_APP, 'camp-1', 'notification_campaign', 'TechDriver Catanduva');
 
       expect(mockRepo.create).toHaveBeenCalledWith(expect.objectContaining({ senderName: 'TechDriver Catanduva' }));
+    });
+
+    // AN-56 (Etapa 9) — prova com Postgres real e RLS ligada em
+    // test/e2e/etapa9-notificacoes-rls-pg.e2e-spec.ts.
+    describe('AN-56 — aviso ao outro lado da corrida no request de posse (RLS)', () => {
+      const posseMotorista = { tipo: 'posse' as const, tenantId: 't1', userId: 'user-motorista', papel: 'DRIVER', origem: 'teste' };
+      const contextoNoSave = () => {
+        let visto: unknown;
+        mockRepo.create.mockImplementation((n) => n);
+        mockRepo.save.mockImplementation(async (n) => { visto = contextoRls(); return { id: 'n9', ...n }; });
+        return () => visto;
+      };
+
+      it('request do motorista gravando o aviso do PASSAGEIRO: grava no escopo da franquia, não na posse do motorista', async () => {
+        const lido = contextoNoSave();
+        await executarComContexto(posseMotorista, () => service.create('user-passageiro', 't1', 'Motorista Encontrado!', 'x', NotificationChannel.PUSH));
+        expect(lido()).toEqual(expect.objectContaining({ tipo: 'tenant', tenantId: 't1' }));
+      });
+
+      it('aviso para o próprio usuário do JWT continua na posse dele', async () => {
+        const lido = contextoNoSave();
+        await executarComContexto(posseMotorista, () => service.create('user-motorista', 't1', 'Ganho creditado', 'x'));
+        expect(lido()).toBe(posseMotorista);
+      });
+
+      it('fora de request de posse (painel, worker) nada muda', async () => {
+        const lido = contextoNoSave();
+        const painel = { tipo: 'tenant' as const, tenantId: 't1', origem: 'teste' };
+        await executarComContexto(painel, () => service.create('user-passageiro', 't1', 'Aprovado', 'x'));
+        expect(lido()).toBe(painel);
+      });
     });
   });
 

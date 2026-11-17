@@ -6,6 +6,7 @@ import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { FcmService } from './fcm.service';
 import { EventsGateway } from '../events/events.gateway';
+import { contextoRls, executarComoTenant } from '../common/rls/rls-context';
 
 const SISTEMA_TECHDRIVER = 'Sistema TechDriver';
 
@@ -32,7 +33,18 @@ export class NotificationsService {
   }
 
   async create(userId: string, tenantId: string, title: string, body: string, channel = NotificationChannel.IN_APP, referenceId?: string, referenceType?: string, senderName?: string): Promise<Notification> {
-    const notification = await this.repo.save(this.repo.create({ userId, tenantId, title, body, channel, referenceId, referenceType, senderName }));
+    const gravar = () => this.repo.save(this.repo.create({ userId, tenantId, title, body, channel, referenceId, referenceType, senderName }));
+    // AN-56 — o aviso ao OUTRO lado da corrida nasce no request de quem agiu
+    // (motorista aceita → passageiro; passageiro cancela → motorista). Nesse
+    // contexto de posse o INSERT … RETURNING passa pela política de leitura
+    // `rls_posse` (user_id = usuário do JWT) e era recusado: com a RLS ligada
+    // nenhum desses avisos (nem o push, que vem depois) chegava. É o servidor
+    // que escreve em nome do destinatário — grava no escopo da franquia dele,
+    // nunca com bypass; a leitura continua presa ao dono.
+    const ctx = contextoRls();
+    const notification = ctx?.tipo === 'posse' && ctx.userId !== userId
+      ? await executarComoTenant(tenantId, 'notificacao-para-outro-usuario', gravar)
+      : await gravar();
     // Cenário 1 (app aberto) — atualiza lista/badge em tempo real sem
     // depender de reabrir a tela; a sala pessoal já existe (EventsGateway),
     // só reaproveitada aqui. Nunca bloqueia/falha a criação da notificação.
