@@ -1,4 +1,7 @@
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateColumn } from 'typeorm';
+// lat/lng saíam como TEXTO (decimal do pg) e o app quebrava o mapa com NaN ao
+// escolher um favorito (LatLngBounds: NaN > NaN) — achado no teste em aparelho.
+import { decimalTransformer } from '../../common/utils/decimal.transformer';
 
 export enum FavoritePlaceType {
   CASA = 'CASA',
@@ -44,10 +47,10 @@ export class PassengerFavoritePlace {
   @Column()
   address: string;
 
-  @Column({ type: 'decimal', precision: 10, scale: 7 })
+  @Column({ type: 'decimal', precision: 10, scale: 7, transformer: decimalTransformer })
   lat: number;
 
-  @Column({ type: 'decimal', precision: 10, scale: 7 })
+  @Column({ type: 'decimal', precision: 10, scale: 7, transformer: decimalTransformer })
   lng: number;
 
   @Column({ type: 'enum', enum: FavoritePlaceCategoria, nullable: true })

@@ -1,4 +1,5 @@
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn } from 'typeorm';
+import { decimalTransformer } from '../../common/utils/decimal.transformer';
 
 // Log de auditoria operacional do ciclo de vida da corrida (Estados 01–10 do
 // fluxo motorista). Cada transição real do ciclo grava uma linha aqui — é a
@@ -22,10 +23,10 @@ export class RideEvent {
   @Column()
   event: string;
 
-  @Column({ type: 'decimal', precision: 10, scale: 7, nullable: true })
+  @Column({ type: 'decimal', precision: 10, scale: 7, nullable: true, transformer: decimalTransformer })
   latitude: number | null;
 
-  @Column({ type: 'decimal', precision: 10, scale: 7, nullable: true })
+  @Column({ type: 'decimal', precision: 10, scale: 7, nullable: true, transformer: decimalTransformer })
   longitude: number | null;
 
   @Column({ type: 'jsonb', nullable: true })

@@ -19,6 +19,7 @@ import { passengerService } from '../services/passenger.service';
 import { rideRequestService } from '../services/ride-request.service';
 import { resolveDefaultPaymentMethod } from '../services/defaultPaymentMethod';
 import { favoritesService } from '../favorites/favorites.service';
+import { pontoSeguro } from './pontoSeguro';
 import {
   RideServiceCategoryDto, CustomServiceOptionDto, PlaceSuggestionDto,
   FavoritePlaceDto, RecentDestinationDto, RideEstimateDto, RidePaymentMethod, CouponValidationDto, RideDriverEtaDto,
@@ -376,7 +377,15 @@ export default function RideRequestScreen() {
     return () => clearTimeout(id);
   }, [phase, origin, destination, stops, tenantId, categories]);
 
-  const applyPoint = useCallback((p: LocalPoint) => {
+  const applyPoint = useCallback((bruto: LocalPoint) => {
+    // Coordenada da API pode chegar como texto (decimal do pg): normaliza
+    // aqui — NaN no mapa nativo derruba o app (crash real ao escolher favorito).
+    const seguro = pontoSeguro(bruto);
+    if (!seguro) {
+      Alert.alert('Endereço indisponível', 'Não conseguimos localizar este endereço no mapa. Escolha outro ou busque de novo.');
+      return;
+    }
+    const p: LocalPoint = { ...bruto, ...seguro };
     setEditingField((field) => {
       if (field === 'origin') setOrigin(p);
       else if (field === 'destination') setDestinationLocal(p);
