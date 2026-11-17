@@ -7,6 +7,9 @@ import { CorridasService } from '../../src/corridas/corridas.service';
 import { WalletsService } from '../../src/wallets/wallets.service';
 import { CategoryPricingEngine } from '../../src/pricing-engine/category-pricing.engine';
 import { BillingPlansService } from '../../src/billing-plans/billing-plans.service';
+import { RotaEstimativaService, estimativaLinhaReta } from '../../src/corridas/cotacao/rota-estimativa.service';
+import { SettingsService } from '../../src/settings/settings.service';
+import { OperationalRulesService } from '../../src/operational-rules/operational-rules.service';
 import { comBanco } from './helpers/api';
 
 // Etapa 6 (fechamento financeiro) — prova contra o Postgres REAL (memória do
@@ -101,6 +104,15 @@ beforeAll(async () => {
       CorridasService, WalletsService,
       { provide: CategoryPricingEngine, useValue: pricingDuble },
       { provide: BillingPlansService, useValue: billingDuble },
+      // Rota planejada determinística (linha reta) — sem Google Maps no teste.
+      // O dublê genérico devolveria undefined, e o RotaEstimativaService real
+      // sempre devolve uma rota.
+      { provide: RotaEstimativaService, useValue: { calcular: jest.fn(async (_t: string, pontos: any[]) => estimativaLinhaReta(pontos)) } },
+      // Tenant sintético sem nenhuma configuração salva → o serviço cai nos
+      // padrões de produto (o SettingsService real devolve {} nesse caso).
+      { provide: SettingsService, useValue: { findAll: jest.fn(async () => ({})), update: jest.fn(async () => undefined) } },
+      // Regra Operacional padrão de rede (D1: motorista 80 / franquia 20, Matriz 0).
+      { provide: OperationalRulesService, useValue: { resolve: jest.fn(async () => ({ percentualMotorista: 100 - PCT_COMISSAO, percentualFranquia: PCT_COMISSAO, percentualMatriz: 0 })) } },
     ],
   })
     .useMocker((token) => {

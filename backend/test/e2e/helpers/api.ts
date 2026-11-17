@@ -68,6 +68,31 @@ export async function comBanco<T>(fn: (db: Client) => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * MASTER_ADMIN efêmero, só para JWT mintado. A JwtStrategy recusa papel da
+ * Matriz sem MFA ativo (MFA_REQUIRED_ROLES), e um banco recém-semeado só tem
+ * admins sem MFA. Por isso a suíte cria o próprio admin com `mfa_enabled = true`
+ * em vez de depender de dado ambiente ou ligar MFA numa conta real. O hash de
+ * senha não é bcrypt (login por senha impossível), e a conta deve ser apagada no
+ * afterAll com `removerUsuario`.
+ */
+export async function criarMasterE2E(): Promise<UsuarioFixture> {
+  return comBanco(async (db) => (await db.query(
+    `INSERT INTO users (name, email, password_hash, role, status, mfa_enabled)
+     VALUES ('E2E Master', $1, 'e2e-sem-login', 'MASTER_ADMIN', 'ATIVO', true)
+     RETURNING id, email, role, tenant_id AS "tenantId", token_version AS "tokenVersion"`,
+    [`e2e.master.${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 8)}@techdriver.test`],
+  )).rows[0]);
+}
+
+export async function removerUsuario(id: string | undefined): Promise<void> {
+  if (!id) return;
+  await comBanco(async (db) => {
+    await db.query(`DELETE FROM audit_logs WHERE user_id = $1`, [id]).catch(() => undefined);
+    await db.query(`DELETE FROM users WHERE id = $1`, [id]);
+  });
+}
+
 export async function buscarUsuarioAtivo(role: string): Promise<UsuarioFixture | null> {
   return comBanco(async (db) => {
     const r = await db.query(

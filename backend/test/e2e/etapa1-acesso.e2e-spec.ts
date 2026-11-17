@@ -1,9 +1,9 @@
 import { randomUUID } from 'crypto';
 import { JwtService } from '@nestjs/jwt';
-import { api, buscarUsuarioAtivo, comBanco, mintarJwt, UsuarioFixture } from './helpers/api';
+import { api, comBanco, criarMasterE2E, mintarJwt, removerUsuario, UsuarioFixture } from './helpers/api';
 
 // Etapa 1 do programa de correção (acesso, cadastro e segurança) contra a API
-// real do container. Fixture: uma operação própria clonada da Catanduva (slug
+// real do container. Fixture: uma franquia sintética criada do zero (slug
 // único, cidade fictícia), com categoria tarifada, modalidade, contrato e tipo
 // de documento — tudo removido no fim. Nenhum segredo é impresso.
 
@@ -52,29 +52,33 @@ async function usuarioPorEmail(email: string): Promise<UsuarioFixture & { perfis
   )).rows[0]);
 }
 
+let master: UsuarioFixture | undefined;
+
+// Fixtures criadas do zero (não clona franquia nenhuma): um banco recém-semeado
+// só tem a Holding, e a suíte não pode depender de dado de dev que só existia
+// num banco antigo. A operação A cumpre exatamente os itens bloqueantes do
+// TenantReadinessService (ATIVO, cidade+estado, categoria tarifada, dinheiro
+// habilitado, contrato de parceria, tipo de documento, modalidade).
 beforeAll(async () => {
+  master = await criarMasterE2E();
   await comBanco(async (db) => {
-    const clone = (novo: Record<string, unknown>) => JSON.stringify(novo);
-    await db.query(
-      `INSERT INTO tenants SELECT r.* FROM tenants t CROSS JOIN LATERAL jsonb_populate_record(NULL::tenants, to_jsonb(t) || $1::jsonb) r WHERE t.slug = 'techdriver-catanduva'`,
-      [clone({ id: TENANT, slug: `e2e-etapa1-${TS}`, name: `E2E Etapa1 ${TS}`, city: `CidadeE2E${TS}`, document: null, referral_code: `E1${TS}`.slice(0, 12), status: 'ATIVO', enabled_payment_methods: null })],
+    const novoTenant = (id: string, sufixo: string, ref: string) => db.query(
+      `INSERT INTO tenants (id, name, slug, contact_email, city, state, status, tenant_type, referral_code, enabled_payment_methods)
+       VALUES ($1, $2, $3, $4, $5, 'SP', 'ATIVO', 'FRANQUIA', $6, NULL)`,
+      [id, `E2E Etapa1${sufixo} ${TS}`, `e2e-etapa1${sufixo.toLowerCase()}-${TS}`, `e2e.tenant${sufixo.toLowerCase()}.${TS}@techdriver.test`, `CidadeE2E${sufixo}${TS}`, ref.slice(0, 12)],
     );
-    await db.query(
-      `INSERT INTO tenants SELECT r.* FROM tenants t CROSS JOIN LATERAL jsonb_populate_record(NULL::tenants, to_jsonb(t) || $1::jsonb) r WHERE t.slug = 'techdriver-catanduva'`,
-      [clone({ id: TENANT_B, slug: `e2e-etapa1b-${TS}`, name: `E2E Etapa1 B ${TS}`, city: `CidadeE2EB${TS}`, document: null, referral_code: `E2${TS}`.slice(0, 12), status: 'ATIVO' })],
-    );
+    await novoTenant(TENANT, '', `E1${TS}`);
+    await novoTenant(TENANT_B, 'B', `E2${TS}`);
     categoriaId = randomUUID();
     await db.query(
-      `INSERT INTO service_categories SELECT r.* FROM service_categories c CROSS JOIN LATERAL jsonb_populate_record(NULL::service_categories, to_jsonb(c) || $1::jsonb) r
-        WHERE c.tenant_id = (SELECT id FROM tenants WHERE slug = 'techdriver-catanduva') AND c.active AND c.vehicle_type = 'CARRO' AND c.deleted_at IS NULL
-          AND (c.base_fare > 0 OR c.price_per_km > 0 OR c.minimum_fare > 0) LIMIT 1`,
-      [clone({ id: categoriaId, tenant_id: TENANT })],
+      `INSERT INTO service_categories (id, tenant_id, name, active, vehicle_type, base_fare, price_per_km, minimum_fare)
+       VALUES ($1, $2, 'Carro E2E', true, 'CARRO', 5, 2, 8)`,
+      [categoriaId, TENANT],
     );
     planoId = randomUUID();
     await db.query(
-      `INSERT INTO driver_billing_plans SELECT r.* FROM driver_billing_plans p CROSS JOIN LATERAL jsonb_populate_record(NULL::driver_billing_plans, to_jsonb(p) || $1::jsonb) r
-        WHERE p.tenant_id = (SELECT id FROM tenants WHERE slug = 'techdriver-catanduva') LIMIT 1`,
-      [clone({ id: planoId, tenant_id: TENANT, active: false })],
+      `INSERT INTO driver_billing_plans (id, tenant_id, name, active) VALUES ($1, $2, 'Modalidade E2E', false)`,
+      [planoId, TENANT],
     );
     contratoId = randomUUID();
     await db.query(
@@ -89,6 +93,7 @@ beforeAll(async () => {
 }, 60000);
 
 afterAll(async () => {
+  await removerUsuario(master?.id);
   await comBanco(async (db) => {
     const users = (await db.query(`SELECT id FROM users WHERE tenant_id = $1`, [TENANT])).rows.map((r) => r.id);
     const del = async (sql: string, p: unknown[]) => { try { await db.query(sql, p); } catch { /* best effort */ } };
@@ -308,7 +313,6 @@ describe('Etapa 1 — escopo de tenant (T-01)', () => {
 
 describe('Etapa 1 — reaceite de termos (RN-040 / TELA-08)', () => {
   it('Matriz publica versão nova → passageiro passa a ter pendência; aceite zera a pendência', async () => {
-    const master = await buscarUsuarioAtivo('MASTER_ADMIN');
     const pub = await api('POST', '/legal-terms', {
       token: mintarJwt(master!),
       body: { publico: 'PASSAGEIRO', documentType: 'REGRAS_USO', versao: '999.999', titulo: 'Regras E2E', conteudo: 'Versão de teste E2E (removida ao fim).' },
