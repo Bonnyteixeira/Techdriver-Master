@@ -141,7 +141,7 @@ Leitura pela Etapa 6: `WHERE ride_id = :corridaId AND tenant_id = :tenantId ORDE
 |---|---|---|---|---|---|---|---|---|---|
 | P2-01 | A | Chat da corrida nos dois sentidos e ligação mascarada | 5 | P2 | 5 | ✅ (chat; ligação com interface + Noop, adapter real ⏸ B-04) | F5-05, RN-061 | 7847930a, 2628bf44 | ver F5-05 e RN-061 |
 | P2-02 | D | Alteração de destino com novo preço | 5 | P2 | 5 | ⬜ | ↪ RN-062 | | |
-| P2-03 | C | Compartilhar viagem (link público com token, sem PII além do necessário, expira no fim da corrida) | 5 | P2 | 5 | ⬜ | F5-16, TELA-29 | | |
+| P2-03 | C | Compartilhar viagem (link público com token, sem PII além do necessário, expira no fim da corrida) | 5 | P2 | 5 | ❌ fora de escopo — decisão do dono (2026-11-17): o site é apenas institucional e a plataforma não terá compartilhamento de viagem; não implementar | F5-16, TELA-29 | | |
 | P2-04 | A | Gorjeta e tags de avaliação; fonte única da nota do passageiro | 7 | P2 | 7 | ⏸ | RN-067, F7-03, F7-05 | 108f971, 5dd6b64, 4bd824a | filhos F7-03 ✅, F7-05 ✅, RN-067 ⏸ (Pix/cartão da gorjeta) |
 | P2-05 | A | Capacidade, pet e bagagem na categoria; `includedDistanceKm`/`includedTimeMinutes`; dinâmica por demanda | 2 | P2 | 3 | ✅ | RN-077, F2-03, F2-12 | ↪ filhos | ↪ RN-077, F2-03, F2-12 |
 | P2-06 | D | Alternância de perfil passageiro ↔ motorista | 0 | P2 | 1 | ✅ (↪ RN-075) | ↪ RN-075 | 0999ebd | ↪ |
@@ -231,7 +231,7 @@ Toda RN, ao fechar, também precisa estar em `doc/BUSINESS_RULES.md` (a consolid
 | TELA-26 | D | `PASSENGER_BOARDING_PIN` | Passageiro | P0 | 5 | ✅ (↪ P0-20) | ↪ P0-20 | aa9401e | |
 | TELA-27 | D | `DRIVER_BOARDING_PIN_INPUT` | Motorista | P0 | 5 | ✅ (↪ P0-20) | ↪ P0-20 | aa9401e | |
 | TELA-28 | D | `PASSENGER_CHANGE_DESTINATION` | Passageiro | P2 | 5 | ⬜ | ↪ RN-062 | | |
-| TELA-29 | D | `PASSENGER_SHARE_TRIP` | Passageiro | P2 | 5 | ⬜ | ↪ P2-03 | | |
+| TELA-29 | D | `PASSENGER_SHARE_TRIP` | Passageiro | P2 | 5 | ❌ fora de escopo — decisão do dono (2026-11-17): o site é apenas institucional e a plataforma não terá compartilhamento de viagem; não implementar | ↪ P2-03 | | |
 | TELA-30 | D | `ActiveRideResumeGate` (boot) | Ambos | P0 | 5 | ✅ (↪ P0-19) | ↪ P0-19 | ecb0c48 | |
 | TELA-31 | D | `DRIVER_CASH_COLLECTION` | Motorista | P1 | 6 | ✅ | ↪ RN-064 | 2c21125 | ↪ RN-064 |
 | TELA-32 | C | `DRIVER_RIDE_SUMMARY` (resumo reabrível, linhas que somam o total, cupom e % do modelo) | Motorista | P1 | 6 | ✅ | F6-07 | c807cd4 | backend/src/corridas/fechamento/resumo-motorista.spec.ts (3); corridas.service.spec.ts › TELA-32 — resumo reabrível; F6-01 — 409 CORRIDA_JA_FINALIZADA; mobile/.../rideLifecycle.service.test.ts › TELA-32 / F6-01 (4) |
@@ -447,7 +447,7 @@ Rastreabilidade linha a linha da auditoria (seção 2). Linha totalmente coberta
 | F5-13 | D | Alterar destino com recálculo (❌) | P2 | 5 | ⬜ | ↪ RN-062 | | |
 | F5-14 | D | Mapa em tela cheia, passageiro (❌) | P0 | 5 | ✅ (↪ P0-18) | ↪ P0-18 | e6f7db0 | |
 | F5-15 | D | PIN de embarque, app (❌) | P0 | 5 | ✅ (↪ P0-20) | ↪ P0-20 | aa9401e | |
-| F5-16 | D | Compartilhar viagem (❌) | P2 | 5 | ⬜ | ↪ P2-03 | | |
+| F5-16 | D | Compartilhar viagem (❌) | P2 | 5 | ❌ fora de escopo — decisão do dono (2026-11-17): o site é apenas institucional e a plataforma não terá compartilhamento de viagem; não implementar | ↪ P2-03 | | |
 | F5-17 | D | Cancelamento pelo passageiro (🟡): motivo e confirmação; motivo sem validação | P1 | 5 | ✅ (status alinhado pela Etapa 9; motivo de outro papel → 400 no e2e) | ↪ RN-056, TELA-23 | 009ec6a, 903d0d5 | ↪; e2e etapa9 › 6 |
 | F5-18 | D | Taxa de cancelamento por categoria (❌) | P1 | 5 | ✅ (status alinhado pela Etapa 9; taxa por status e tempo no e2e) | ↪ RN-055 | 6fe1732, dbab933 | ↪; e2e etapa9 › 6 |
 | F5-19 | D | Cancelamento pelo motorista (❌) | P1 | 5 | ✅ (status alinhado pela Etapa 9; redespacho no e2e) | ↪ RN-056, TELA-24 | 009ec6a, 7dc61e1 | ↪; e2e etapa9 › 7 |
