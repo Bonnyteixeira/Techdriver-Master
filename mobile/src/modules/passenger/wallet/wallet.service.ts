@@ -1,5 +1,6 @@
 import { api } from '@core/api/axios';
 import { Endpoints } from '@core/api/endpoints';
+import { normalizarCarteira, normalizarTransacoes } from '@shared/utils/decimaisDaApi';
 import { WalletBalanceDto, WalletTransactionDto, WalletTopupDto, WalletCouponDto } from './wallet.types';
 
 // Módulo Carteira — único lugar do app que sabe recarregar saldo. A tela de
@@ -8,12 +9,12 @@ import { WalletBalanceDto, WalletTransactionDto, WalletTopupDto, WalletCouponDto
 export const walletService = {
   async getWallet(): Promise<WalletBalanceDto> {
     const { data } = await api.get(Endpoints.PASSENGER_WALLET);
-    return data.data;
+    return normalizarCarteira(data.data);
   },
 
   async getTransactions(page = 1, limit = 20): Promise<{ data: WalletTransactionDto[]; meta: { total: number; page: number; limit: number; totalPages: number } }> {
     const { data } = await api.get(Endpoints.PASSENGER_WALLET_TRANSACTIONS, { params: { page, limit } });
-    return data.data;
+    return data.data ? { ...data.data, data: normalizarTransacoes(data.data.data) } : data.data;
   },
 
   // Recarga real via Pix — confirmação é sempre via webhook do gateway

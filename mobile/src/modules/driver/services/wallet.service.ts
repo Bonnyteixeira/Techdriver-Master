@@ -1,5 +1,6 @@
 import { api } from '@core/api/axios';
 import { Endpoints } from '@core/api/endpoints';
+import { normalizarCarteira, normalizarTransacoes } from '@shared/utils/decimaisDaApi';
 
 export type ExtratoStatusFilter = 'FINALIZADA' | 'CANCELADA' | undefined;
 export type ExtratoPeriodo = 'hoje' | 'semana' | 'mes' | undefined;
@@ -25,7 +26,7 @@ export interface ModalidadeOperacional {
 export const walletService = {
   async getMinhaCarteira() {
     const { data } = await api.get(Endpoints.WALLET_ME);
-    return data.data as {
+    return normalizarCarteira(data.data) as {
       wallet: { id: string; balance: number; balanceBlocked: number; pixKey: string | null };
       totalRecebido: number;
       totalSacado: number;
@@ -35,7 +36,7 @@ export const walletService = {
 
   async getExtrato(page = 1, limit = 20, filtros: ExtratoFiltros = {}) {
     const { data } = await api.get(Endpoints.WALLET_ME_TRANSACTIONS, { params: { ...filtros, page, limit } });
-    return data as { data: any[]; meta: { total: number; page: number; limit: number; totalPages: number } };
+    return { ...data, data: normalizarTransacoes(data?.data) } as { data: any[]; meta: { total: number; page: number; limit: number; totalPages: number } };
   },
 
   async solicitarSaque(amount: number, pixKey?: string) {

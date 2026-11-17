@@ -2,6 +2,7 @@ import type { EsperaEmbarque } from '@modules/shared/ride-wait/esperaCorrida';
 import type { EtaCorrida } from '../rides/etaCorrida';
 import { api } from '@core/api/axios';
 import { Endpoints } from '@core/api/endpoints';
+import { normalizarCarteira } from '@shared/utils/decimaisDaApi';
 import {
   RideServiceCategoryDto, CustomServiceOptionDto, PlaceSuggestionDto, PlaceDetailsDto,
   FavoritePlaceDto, RecentDestinationDto, RideEstimateDto, RideStopPoint, CouponValidationDto,
@@ -90,7 +91,7 @@ export const rideRequestService = {
   // (wallet.service.ts), não desta tela.
   async getWallet(): Promise<WalletBalanceDto> {
     const { data } = await api.get(Endpoints.PASSENGER_WALLET);
-    return data.data;
+    return normalizarCarteira(data.data);
   },
 
   // ─── Estimativa (BR-RIDE-024 — recalculada a cada mudança) ──────────────
