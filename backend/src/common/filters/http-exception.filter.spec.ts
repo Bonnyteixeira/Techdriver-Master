@@ -1,4 +1,4 @@
-import { ArgumentsHost, BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { ArgumentsHost, BadRequestException, ConflictException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { HttpExceptionFilter } from './http-exception.filter';
 import * as sentry from '../observability/sentry';
 
@@ -85,6 +85,27 @@ describe('HttpExceptionFilter (P9 — observabilidade)', () => {
     const { host: host2, response: response2 } = makeHost();
     filter.catch(new ConflictException({ code: 'X', message: 'y', details: ['lista não vale'] }), host2);
     expect(response2.json).toHaveBeenCalledWith(expect.not.objectContaining({ details: expect.anything() }));
+  });
+
+  // Portão G8 (e2e Etapa 1): `canal` do 503 de OTP era descartado aqui e o app
+  // nunca sabia por qual canal o envio falhou.
+  it('repassa campos extras do corpo da exceção (canal, documentos, corridaId), mas o envelope sempre vence', () => {
+    const { host, response } = makeHost();
+    filter.catch(new ServiceUnavailableException({
+      code: 'OTP_CHANNEL_NOT_CONFIGURED', canal: 'WHATSAPP', message: 'indisponível',
+      statusCode: 200, success: true, path: '/forjado', requestId: 'forjado', timestamp: 'forjado',
+    }), host);
+    const corpo = response.json.mock.calls[0][0];
+    expect(corpo).toEqual(expect.objectContaining({ code: 'OTP_CHANNEL_NOT_CONFIGURED', canal: 'WHATSAPP', message: 'indisponível', statusCode: 503, success: false, path: '/qualquer' }));
+    expect(corpo.requestId).not.toBe('forjado');
+    expect(corpo.timestamp).not.toBe('forjado');
+    expect(corpo).not.toHaveProperty('error');
+  });
+
+  it('exceção com mensagem string não ganha campos extras', () => {
+    const { host, response } = makeHost();
+    filter.catch(new NotFoundException('não encontrado'), host);
+    expect(Object.keys(response.json.mock.calls[0][0]).sort()).toEqual(['errors', 'message', 'path', 'requestId', 'statusCode', 'success', 'timestamp']);
   });
 
   it('captura e reporta uma exceção não-HTTP (erro inesperado) como 500, em vez de deixar escapar sem tratamento', () => {

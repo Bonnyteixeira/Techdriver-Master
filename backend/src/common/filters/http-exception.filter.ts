@@ -40,6 +40,12 @@ function statusDoBodyParser(exception: unknown): number | null {
   return typeof e.status === 'number' && e.status >= 400 && e.status < 500 ? e.status : null;
 }
 
+// Montados pelo próprio filtro — nunca vêm do corpo da exceção. `error` é o
+// rótulo HTTP padrão do Nest ("Bad Request"), redundante com statusCode.
+const CAMPOS_DO_ENVELOPE = new Set([
+  'success', 'statusCode', 'code', 'details', 'message', 'errors', 'error', 'timestamp', 'path', 'requestId',
+]);
+
 function isPoolExhaustionError(exception: unknown): boolean {
   const message = exception instanceof Error ? exception.message : String(exception);
   return POOL_EXHAUSTION_PATTERNS.some((p) => p.test(message));
@@ -69,6 +75,12 @@ export class HttpExceptionFilter implements ExceptionFilter {
     // RN-036 — detalhes estruturados opcionais (ex.: pendências de prontidão
     // do tenant), para o app decidir a tela sem interpretar a mensagem.
     let details: Record<string, unknown> | undefined;
+    // Campos extras do corpo que quem lançou a HttpException montou de
+    // propósito como contrato público (ex.: `canal` do 503 de OTP, `documentos`
+    // do 409 TERMS_VERSION_OUTDATED, `corridaId` do 409 CORRIDA_JA_FINALIZADA).
+    // Antes eram descartados aqui e o app nunca os recebia (achado no portão
+    // G8, e2e Etapa 1). Os campos do envelope abaixo sempre vencem.
+    let extras: Record<string, unknown> = {};
     if (isHttpException) {
       const exceptionResponse = exception.getResponse();
       message = typeof exceptionResponse === 'string' ? exceptionResponse : (exceptionResponse as any).message || 'Erro interno do servidor';
@@ -78,6 +90,11 @@ export class HttpExceptionFilter implements ExceptionFilter {
       code = typeof exceptionResponse === 'object' ? (exceptionResponse as any).code : undefined;
       const d = typeof exceptionResponse === 'object' ? (exceptionResponse as any).details : undefined;
       details = d && typeof d === 'object' && !Array.isArray(d) ? d : undefined;
+      if (exceptionResponse && typeof exceptionResponse === 'object' && !Array.isArray(exceptionResponse)) {
+        extras = Object.fromEntries(
+          Object.entries(exceptionResponse as Record<string, unknown>).filter(([k]) => !CAMPOS_DO_ENVELOPE.has(k)),
+        );
+      }
     } else if (statusBodyParser) {
       message = statusBodyParser === 413 ? 'Corpo da requisição acima do limite permitido.' : 'Corpo da requisição inválido.';
       code = statusBodyParser === 413 ? 'PAYLOAD_TOO_LARGE' : 'INVALID_BODY';
@@ -107,6 +124,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     }
 
     response.status(status).json({
+      ...extras,
       success: false,
       statusCode: status,
       ...(code ? { code } : {}),
