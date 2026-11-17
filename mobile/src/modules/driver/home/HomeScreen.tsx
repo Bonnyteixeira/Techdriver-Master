@@ -325,10 +325,13 @@ function createStyles(c: ThemeColors) {
 
     // "Status Operacional da Cidade" — indicador discreto, canto superior
     // direito, abaixo da topBar (não disputa espaço com os 3 ícones).
+    // No FLUXO, abaixo da topBar (antes absoluto em top:62, que ignorava o
+    // recuo da área segura e podia cobrir os ícones — mesmo achado da Home
+    // do passageiro no Galaxy A54, 2026-11-17).
     statusPill: {
-      position: 'absolute',
-      top: 62,
-      right: 16,
+      alignSelf: 'flex-end',
+      marginRight: 16,
+      marginTop: -2,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
@@ -349,6 +352,7 @@ function createStyles(c: ThemeColors) {
 export default function HomeScreen() {
   const navigation = useNavigation<any>();
   const isOnline = useAppStore((s) => s.isOnline);
+  const unreadNotifications = useAppStore((s) => s.unreadNotifications);
   const setIsOnline = useAppStore((s) => s.setIsOnline);
   const [menuOpen, setMenuOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
@@ -651,12 +655,6 @@ export default function HomeScreen() {
 
       {/* ── Top bar ── */}
       <SafeAreaView edges={['top']} style={styles.topBarWrap}>
-        {statusOperacional && (
-          <View style={styles.statusPill}>
-            <View style={[styles.statusDot, { backgroundColor: STATUS_LABEL[statusOperacional.nivel].color }]} />
-            <Text style={styles.statusPillText}>{STATUS_LABEL[statusOperacional.nivel].label}</Text>
-          </View>
-        )}
         <View style={styles.topBar}>
           <TouchableOpacity style={styles.iconBtn} onPress={() => setMenuOpen(true)} activeOpacity={0.8}>
             <HamburgerIcon />
@@ -676,9 +674,20 @@ export default function HomeScreen() {
               <View style={{ width: 20, height: 2.5, backgroundColor: colors.text, borderRadius: 1 }} />
               <View style={{ width: 6, height: 6, borderRadius: 3, borderWidth: 1.5, borderColor: colors.text, marginTop: 1.5 }} />
             </View>
-            <View style={styles.notifBadge}><Text style={styles.notifBadgeText}>3</Text></View>
+            {/* Contagem real de não lidas (mesma do passageiro) — antes era um "3" fixo. */}
+            {unreadNotifications > 0 && (
+              <View style={styles.notifBadge}><Text style={styles.notifBadgeText}>{unreadNotifications > 9 ? '9+' : unreadNotifications}</Text></View>
+            )}
           </TouchableOpacity>
         </View>
+
+        {/* "Status Operacional da Cidade" — no fluxo, logo abaixo da topBar. */}
+        {statusOperacional && (
+          <View style={styles.statusPill}>
+            <View style={[styles.statusDot, { backgroundColor: STATUS_LABEL[statusOperacional.nivel].color }]} />
+            <Text style={styles.statusPillText}>{STATUS_LABEL[statusOperacional.nivel].label}</Text>
+          </View>
+        )}
 
         {/* ── Carrossel de estatísticas — aberto/fechado por um único ícone,
             estilo Uber Driver (resumo do dia sempre no topo, não preso ao

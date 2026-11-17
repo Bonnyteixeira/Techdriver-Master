@@ -153,11 +153,14 @@ function createStyles(c: ThemeColors) {
 
     // Indicador discreto de disponibilidade — "N motoristas próximos",
     // logo abaixo da top bar (não disputa espaço com os ícones).
+    // No FLUXO, não absoluto: antes `position:absolute; top:62` ignorava o
+    // recuo da área segura (absoluto não soma o padding da SafeAreaView) e,
+    // com barra de status visível ou câmera na tela, a faixa cobria o botão
+    // de menu — visto no Galaxy A54 (2026-11-17).
     availabilityPill: {
-      position: 'absolute',
-      top: 62,
-      left: 16,
-      right: 90,
+      marginLeft: 16,
+      marginRight: 90,
+      marginTop: -2,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
