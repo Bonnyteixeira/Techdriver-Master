@@ -1,6 +1,5 @@
 import { api } from '@core/api/axios';
 import { Endpoints } from '@core/api/endpoints';
-import { RideCategory, Ride } from '@types-app/ride';
 
 export interface PassengerMeDto {
   id: string;
@@ -40,40 +39,7 @@ export const passengerService = {
     const { data } = await api.get(Endpoints.PASSENGER_NEARBY_DRIVERS, { params: { lat, lng } });
     return data.data;
   },
-
-  async getRideCategories(
-    originLat: number,
-    originLng: number,
-    destLat: number,
-    destLng: number,
-  ): Promise<RideCategory[]> {
-    const { data } = await api.get('/rides/categories', {
-      params: { originLat, originLng, destLat, destLng },
-    });
-    return data.data;
-  },
-
-  async requestRide(payload: {
-    originAddress: string;
-    originLat: number;
-    originLng: number;
-    destAddress: string;
-    destLat: number;
-    destLng: number;
-    categoryId: string;
-    paymentMethod: string;
-    paymentMethodId?: string;
-  }): Promise<Ride> {
-    const { data } = await api.post(Endpoints.RIDE_REQUEST, payload);
-    return data.data;
-  },
-
-  async getRideHistory(): Promise<Ride[]> {
-    const { data } = await api.get(Endpoints.RIDES);
-    return data.data.items;
-  },
-
-  async rateRide(rideId: string, rating: number, comment?: string): Promise<void> {
-    await api.post(Endpoints.RIDE_RATE(rideId), { rating, comment });
-  },
+  // AN-53 — getRideCategories/requestRide/getRideHistory/rateRide (rotas
+  // /rides/* que não existem no backend) removidos: sem nenhum chamador. O
+  // fluxo real usa /corridas/* (rideRequest.service, history, ratings).
 };

@@ -298,11 +298,8 @@ export const Endpoints = {
   URBAN_EVENTS: '/urban-intelligence/urban-events',
   URBAN_ZONAS_MOVIMENTO: '/urban-intelligence/zonas-movimento',
 
-  // Rides
-  RIDES: '/rides',
-  RIDE_BY_ID: (id: string) => `/rides/${id}`,
-  RIDE_REQUEST: '/rides/request',
-  RIDE_RATE: (id: string) => `/rides/${id}/rate`,
+  // AN-53 — chaves /rides/* removidas: o backend não tem essas rotas e nada
+  // mais as usava. O fluxo de corrida real usa CORRIDA_* (/corridas/*).
 
   // Payments
   PAYMENT_METHODS: '/payments/methods',
