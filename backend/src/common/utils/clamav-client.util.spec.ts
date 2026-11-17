@@ -75,4 +75,49 @@ describe('scanBuffer (achado real — antivírus ausente no upload)', () => {
     const result = await scanBuffer(Buffer.from('teste'), 2000);
     expect(result.status).toBe('unavailable');
   });
+
+  // Achado real (2026-11-16): um engasgo de 15 s sob carga recusava a foto de
+  // perfil. Falha de comunicação ganha 1 nova tentativa; veredito não.
+  it('falha de comunicação na 1ª tentativa e sucesso na 2ª → "clean" (nova tentativa)', async () => {
+    let conexoes = 0;
+    server = createServer((socket: Socket) => {
+      conexoes++;
+      if (conexoes === 1) { socket.destroy(); return; } // 1ª: derruba sem responder
+      let received = Buffer.alloc(0);
+      socket.on('data', (chunk) => {
+        received = Buffer.concat([received, chunk]);
+        if (received.length >= 4 && received.readUInt32BE(received.length - 4) === 0 && received.length > 13) socket.end('stream: OK\0');
+      });
+    });
+    await new Promise<void>((r) => server!.listen(0, '127.0.0.1', () => r()));
+    const addr = server.address();
+    process.env.CLAMAV_HOST = '127.0.0.1';
+    process.env.CLAMAV_PORT = String(typeof addr === 'object' && addr ? addr.port : 0);
+
+    const result = await scanBuffer(Buffer.from('foto de perfil'), 2000);
+    expect(result.status).toBe('clean');
+    expect(conexoes).toBe(2);
+  });
+
+  it('veredito "infected" NUNCA é repetido (uma conexão só)', async () => {
+    let conexoes = 0;
+    const fake = await startFakeClamd(() => { conexoes++; return 'stream: Eicar-Signature FOUND\0'; });
+    server = fake.server;
+    process.env.CLAMAV_HOST = '127.0.0.1';
+    process.env.CLAMAV_PORT = String(fake.port);
+    const result = await scanBuffer(Buffer.from('X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR'));
+    expect(result).toEqual({ status: 'infected', signature: 'Eicar-Signature' });
+    expect(conexoes).toBe(1);
+  });
+
+  it('todas as tentativas falham → continua "unavailable" (fail-closed preservado para quem chama)', async () => {
+    let conexoes = 0;
+    server = createServer((socket: Socket) => { conexoes++; socket.destroy(); });
+    await new Promise<void>((r) => server!.listen(0, '127.0.0.1', () => r()));
+    const addr = server.address();
+    process.env.CLAMAV_HOST = '127.0.0.1';
+    process.env.CLAMAV_PORT = String(typeof addr === 'object' && addr ? addr.port : 0);
+    expect((await scanBuffer(Buffer.from('x'), 2000)).status).toBe('unavailable');
+    expect(conexoes).toBe(2);
+  });
 });

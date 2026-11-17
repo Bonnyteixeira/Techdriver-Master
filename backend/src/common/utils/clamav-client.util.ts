@@ -21,7 +21,19 @@ export function isClamAvConfigured(): boolean {
   return Boolean(process.env.CLAMAV_HOST);
 }
 
-export function scanBuffer(buffer: Buffer, timeoutMs = 15000): Promise<ClamAvScanResult> {
+// Uma falha de COMUNICAÇÃO com o clamd (timeout, conexão recusada/caída,
+// resposta truncada) ganha mais uma tentativa antes de virar 'unavailable'.
+// Achado real (2026-11-16): sob pico de carga na máquina uma varredura passou
+// dos 15 s e a foto de perfil foi recusada, embora o clamd respondesse em
+// ~100 ms segundos depois. Veredito do clamd ('clean'/'infected') nunca é
+// repetido, e se todas as tentativas falharem quem chama continua recusando
+// o arquivo (fail-closed inalterado).
+const TENTATIVAS_PADRAO = 2;
+const ESPERA_ENTRE_TENTATIVAS_MS = 500;
+
+export async function scanBuffer(
+  buffer: Buffer, timeoutMs = 15000, tentativas = TENTATIVAS_PADRAO,
+): Promise<ClamAvScanResult> {
   const host = process.env.CLAMAV_HOST;
   const port = Number(process.env.CLAMAV_PORT || 3310);
 
@@ -30,9 +42,22 @@ export function scanBuffer(buffer: Buffer, timeoutMs = 15000): Promise<ClamAvSca
       avisouIndisponivel = true;
       logger.warn('CLAMAV_HOST não configurada — scan de antivírus em upload está DESLIGADO. Configure antes de operar com usuários reais.');
     }
-    return Promise.resolve({ status: 'unavailable' });
+    return { status: 'unavailable' };
   }
 
+  let resultado: ClamAvScanResult = { status: 'unavailable' };
+  for (let tentativa = 1; tentativa <= Math.max(1, tentativas); tentativa++) {
+    resultado = await escanearUmaVez(buffer, host, port, timeoutMs);
+    if (resultado.status !== 'unavailable') return resultado;
+    if (tentativa < tentativas) {
+      logger.warn(`clamd indisponível na tentativa ${tentativa}/${tentativas} — tentando de novo.`);
+      await new Promise((r) => setTimeout(r, ESPERA_ENTRE_TENTATIVAS_MS));
+    }
+  }
+  return resultado;
+}
+
+function escanearUmaVez(buffer: Buffer, host: string, port: number, timeoutMs: number): Promise<ClamAvScanResult> {
   return new Promise((resolve) => {
     const socket = new Socket();
     let resposta = Buffer.alloc(0);
