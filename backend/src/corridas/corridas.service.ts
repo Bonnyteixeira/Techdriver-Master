@@ -76,6 +76,7 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { MetricsService } from '../observability/metrics.service';
 import { StorageService } from '../storage/storage.service';
 import { validateChatAttachment } from '../common/validators/safe-chat-attachment.util';
+import { executarComoTenant } from '../common/rls/rls-context';
 import {
   PIN_MAX_TENTATIVAS, conferirEmbarque, embarqueParaPassageiro, gerarPinEmbarque, gerarCodigoEmbarque as gerarCodigoEmbarqueSeguro,
   semSegredosDeEmbarque,
@@ -1556,7 +1557,18 @@ export class CorridasService {
   // (ela continua existindo e disponível pra atribuição manual); é só o
   // motor de busca automática que não roda. Extraído de create() pra também
   // ser chamado depois da confirmação de pagamento assíncrona (Pix).
-  private async iniciarDespacho(corrida: Corrida, excluirMotoristas?: string[], redespacho = false): Promise<void> {
+  private iniciarDespacho(corrida: Corrida, excluirMotoristas?: string[], redespacho = false): Promise<void> {
+    // Achado no e2e da Etapa 9 com RLS real (2026-11-17): o despacho também é
+    // disparado no request de um MOTORISTA (desistência → redespacho, RN-056).
+    // No contexto de posse dele a política `rls_posse` de `motoristas`/
+    // `veiculos` só mostra a PRÓPRIA linha, então o motor não via nenhum outro
+    // motorista e a corrida ficava em BUSCANDO_MOTORISTA sem convocar ninguém,
+    // sem erro. A busca é o servidor agindo pela franquia: roda no escopo do
+    // tenant da corrida (nunca bypass), seja qual for o contexto de quem disparou.
+    return executarComoTenant(corrida.tenantId, 'despacho', () => this.iniciarDespachoNoTenant(corrida, excluirMotoristas, redespacho));
+  }
+
+  private async iniciarDespachoNoTenant(corrida: Corrida, excluirMotoristas?: string[], redespacho = false): Promise<void> {
     // Missão Enterprise Gold (achado C2 — Regras Operacionais,
     // `exigirAprovacaoOperacional`) — nasce em PENDENTE quando algum serviço
     // anexado exige; o motor automático de despacho não roda até um
@@ -4475,7 +4487,9 @@ export class CorridasService {
     // sempre anterior ao vencimento da oferta nova).
     const gerais = await this.dispatchService.getGerais(atual.tenantId).catch(() => null);
     if (gerais?.reencaminharRecusadas !== false) {
-      await this.processarDispatchFollowUp(id, { reagendar: false })
+      // Mesmo achado do iniciarDespacho: o repasse nasce no request do motorista
+      // que recusou, e no contexto de posse dele o próximo elegível é invisível.
+      await executarComoTenant(atual.tenantId, 'despacho-repasse', () => this.processarDispatchFollowUp(id, { reagendar: false }))
         .catch((err) => this.logger.warn(`Repasse imediato após recusa falhou (corrida ${id}): ${(err as Error).message}`));
     }
     return this.findOne(id);

@@ -47,6 +47,7 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { MetricsService } from '../observability/metrics.service';
 import { StorageService } from '../storage/storage.service';
 import * as chatAttachment from '../common/validators/safe-chat-attachment.util';
+import { contextoRls, executarComContexto } from '../common/rls/rls-context';
 
 jest.mock('../common/validators/safe-chat-attachment.util');
 const mockValidateChatAttachment = chatAttachment.validateChatAttachment as jest.Mock;
@@ -3062,6 +3063,25 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         expect(mockNotificationsService.notifyRideCancelled).not.toHaveBeenCalledWith(
           expect.anything(), 'user-pass-1', expect.anything(), expect.anything(), expect.anything(), expect.anything(),
         );
+      });
+
+      // Achado no e2e da Etapa 9 com RLS real: o redespacho nascia no contexto
+      // de POSSE do motorista que desistiu, onde `rls_posse` de `motoristas` só
+      // mostra a própria linha — o motor não via ninguém para convocar. A busca
+      // tem que rodar no escopo do TENANT da corrida, nunca no do motorista.
+      it('motorista desiste → o redespacho roda no escopo do tenant da corrida, não na posse do motorista', async () => {
+        mockCorridasRepo.update.mockResolvedValue({ affected: 1 });
+        const contextos: unknown[] = [];
+        mockDispatchService.resolveEffectiveDispatchConfig.mockImplementationOnce(async () => {
+          contextos.push(contextoRls());
+          return { metodo: 'PROXIMIDADE', tempoAceiteSeg: 15, raioInicialKm: 3, raioMaximoKm: 10, incrementoKm: 1, tempoEntreExpansoesSeg: 10, expandirAutomatico: true };
+        });
+        await executarComContexto(
+          { tipo: 'posse', tenantId: 'tenant-A', userId: 'user-1', papel: Role.DRIVER, origem: 'teste' } as any,
+          () => cancelarComo(CancelamentoMotivo.MOTORISTA_CANCELOU, { sub: 'user-1', role: Role.DRIVER, tenantId: 'tenant-A' }),
+        );
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(contextos).toEqual([expect.objectContaining({ tipo: 'tenant', tenantId: 'tenant-A', origem: 'despacho' })]);
       });
 
       it('cancelamento pela operação (sem requester) também avisa o passageiro', async () => {
