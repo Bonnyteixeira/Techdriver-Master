@@ -4,8 +4,10 @@ import { Eye, EyeOff, LogIn, AlertCircle, ShieldCheck, ArrowLeft, Car, Copy, Loa
 import { useAuth } from "../../contexts/AuthContext";
 import { useTheme } from "../../contexts/ThemeContext";
 import { mfaSetupStart, MfaSetupResponse } from "../../services/auth.service";
-import loginDark from "../../../assets/login-dark.png";
-import loginLight from "../../../assets/login-light.png";
+// WebP (~150 KB) em vez do PNG original (~2 MB): a imagem institucional era o
+// maior peso da tela de login e atrasava a primeira pintura.
+import loginDark from "../../../assets/login-dark.webp";
+import loginLight from "../../../assets/login-light.webp";
 
 const REMEMBER_EMAIL_KEY = "techdriver-remember-email";
 // Site institucional (porta de entrada do sistema) — botão "Voltar ao Site".

@@ -39,8 +39,8 @@ como leads no painel.
   <img src="docs/screenshots/painel-dashboard-corporativo.jpg" alt="Painel — Dashboard Corporativo" width="100%" />
 </p>
 <p align="center">
-  <img src="frontend/assets/login-light.png" alt="Painel TechDriver — login, tema claro" width="49%" />
-  <img src="frontend/assets/login-dark.png" alt="Painel TechDriver — login, tema escuro" width="49%" />
+  <img src="frontend/assets/login-light.webp" alt="Painel TechDriver — login, tema claro" width="49%" />
+  <img src="frontend/assets/login-dark.webp" alt="Painel TechDriver — login, tema escuro" width="49%" />
 </p>
 
 ### App mobile (passageiro + motorista)
