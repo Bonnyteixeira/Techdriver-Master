@@ -2313,6 +2313,13 @@ export class CorridasService {
       if (convocados.length > 0 && !convocados.includes(motoristaId)) {
         throw new ForbiddenException('Você não foi convocado para esta corrida');
       }
+      // AN-58 — quem recusou ou desistiu desta corrida (RN-056: vai para
+      // motoristas_recusaram no redespacho) não a pega de volta. Logo depois
+      // da desistência a lista de convocados ainda está vazia (o redespacho
+      // roda em seguida) e o mesmo motorista conseguia aceitar de novo.
+      if ((corridaAtual.motoristasRecusaram ?? []).includes(motoristaId)) {
+        throw new ConflictException({ code: 'OFFER_DECLINED', message: 'Você recusou ou desistiu desta corrida — ela foi repassada a outro motorista.' });
+      }
     }
 
     // 3ª passada (red-team): a validação de integridade motorista×veículo×tenant
