@@ -11,6 +11,12 @@ E2E_DB_USER="$(docker exec techdriver_backend printenv DB_MIGRATION_USERNAME)"
 E2E_DB_PASSWORD="$(docker exec techdriver_backend printenv DB_MIGRATION_PASSWORD)"
 E2E_DB_NAME="$(docker exec techdriver_backend printenv DB_NAME)"
 export JWT_SECRET E2E_DB_USER E2E_DB_PASSWORD E2E_DB_NAME
+# Papel da APLICAÇÃO (techdriver_app, sujeito à RLS) — para as provas de banco
+# que precisam da política valendo (o migrator é dono das tabelas e a ignora).
+# É o usuário com que o PgBouncer abre as conexões de servidor do backend.
+E2E_APP_DB_USER="$(docker exec techdriver_pgbouncer printenv DB_USER)"
+E2E_APP_DB_PASSWORD="$(docker exec techdriver_pgbouncer printenv DB_PASSWORD)"
+export E2E_APP_DB_USER E2E_APP_DB_PASSWORD
 # Postgres direto (porta publicada pelo compose em 127.0.0.1:5434) — o
 # PgBouncer recusa conexões de script ("bouncer config error").
 export E2E_DB_HOST="${E2E_DB_HOST:-127.0.0.1}"
