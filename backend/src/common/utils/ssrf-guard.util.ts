@@ -44,6 +44,11 @@ function isBlockedIp(ip: string): boolean {
 // de DNS rebinding. Agora retorna o(s) IP(s) já validados; o chamador deve
 // fixar a conexão real neles (ver PinnedFetchOptions/fetchPinned), nunca
 // deixar o cliente HTTP resolver o hostname de novo.
+// Erro do guard com mensagem própria pra mostrar ao usuário (antes caía no
+// catch genérico do chamador como "não foi possível contatar o servidor" —
+// quem informava um servidor na rede local achava que estava fora do ar).
+export class SsrfBlockedError extends Error {}
+
 export interface ResolvedAddress {
   address: string;
   family: 4 | 6;
@@ -54,10 +59,10 @@ export async function assertPublicUrl(rawUrl: string): Promise<ResolvedAddress[]
   try {
     parsed = new URL(rawUrl);
   } catch {
-    throw new Error('URL inválida.');
+    throw new SsrfBlockedError('URL inválida.');
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('Apenas URLs http/https são permitidas.');
+    throw new SsrfBlockedError('Apenas URLs http/https são permitidas.');
   }
   // WHATWG URL devolve IPv6 literal COM colchetes (`[2001:db8::1]`) — sem
   // tirá-los, isIPv6() dava false e o valor ia para dns.lookup(), que no Linux
@@ -67,7 +72,7 @@ export async function assertPublicUrl(rawUrl: string): Promise<ResolvedAddress[]
   const hostname = parsed.hostname.startsWith('[') && parsed.hostname.endsWith(']')
     ? parsed.hostname.slice(1, -1)
     : parsed.hostname;
-  if (hostname === 'localhost') throw new Error('Endereço não permitido (rede interna).');
+  if (hostname === 'localhost') throw new SsrfBlockedError('Endereço não permitido (rede interna).');
 
   let addresses: ResolvedAddress[];
   if (isIPv4(hostname)) {
@@ -79,11 +84,11 @@ export async function assertPublicUrl(rawUrl: string): Promise<ResolvedAddress[]
       const results = await lookup(hostname, { all: true });
       addresses = results.map((r) => ({ address: r.address, family: r.family as 4 | 6 }));
     } catch {
-      throw new Error('Não foi possível resolver o endereço informado.');
+      throw new SsrfBlockedError('Não foi possível resolver o endereço informado.');
     }
   }
   if (addresses.length === 0 || addresses.some((a) => isBlockedIp(a.address))) {
-    throw new Error('Endereço não permitido (rede interna/reservada).');
+    throw new SsrfBlockedError('Endereço não permitido (rede interna/reservada).');
   }
   return addresses;
 }

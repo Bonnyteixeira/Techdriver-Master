@@ -132,8 +132,13 @@ export const whatsappService = {
     await settingsService.update(updates);
     return whatsappService.get();
   },
-  async testarConexao(): Promise<ConfigWhatsApp> {
-    const atual = await whatsappService.get();
+  // `form` = o que está digitado na tela agora. Antes estes três métodos
+  // reliam SEMPRE a config salva no servidor — quem preenchia provedor/URL/
+  // API Key e clicava em "Gerar QR Code"/"Testar Conexão" antes de "Salvar"
+  // (que pede senha) mandava tudo vazio e nunca via o QR ("Informe a URL
+  // Base…"), mesmo com o botão habilitado pelos campos da tela.
+  async testarConexao(form?: ConfigWhatsApp): Promise<ConfigWhatsApp> {
+    const atual = form ?? await whatsappService.get();
     const resultado = await testWhatsAppKey(atual.fornecedor, atual.urlBase, atual.apiKey);
     await settingsService.update({
       WHATSAPP_STATUS: resultado.valid ? "CONECTADO" : "ERRO",
@@ -141,8 +146,8 @@ export const whatsappService = {
     });
     return whatsappService.get();
   },
-  async gerarQrCode(): Promise<{ config: ConfigWhatsApp; qrCodeBase64: string | null; message: string }> {
-    const atual = await whatsappService.get();
+  async gerarQrCode(form?: ConfigWhatsApp): Promise<{ config: ConfigWhatsApp; qrCodeBase64: string | null; message: string }> {
+    const atual = form ?? await whatsappService.get();
     const instance = atual.instanceName || "techdriver";
     const resultado = await gerarWhatsAppQr(atual.fornecedor, atual.urlBase, atual.apiKey, instance);
     await settingsService.update({
@@ -152,8 +157,8 @@ export const whatsappService = {
     const config = await whatsappService.get();
     return { config, qrCodeBase64: resultado.available ? resultado.qrCodeBase64 ?? null : null, message: resultado.message };
   },
-  async consultarStatusQr(): Promise<{ connected: boolean; state: string }> {
-    const atual = await whatsappService.get();
+  async consultarStatusQr(form?: ConfigWhatsApp): Promise<{ connected: boolean; state: string }> {
+    const atual = form ?? await whatsappService.get();
     const instance = atual.instanceName || "techdriver";
     const resultado = await statusWhatsAppQr(atual.fornecedor, atual.urlBase, atual.apiKey, instance);
     if (resultado.connected) {

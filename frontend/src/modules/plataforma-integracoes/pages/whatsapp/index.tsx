@@ -34,39 +34,59 @@ const WhatsApp: React.FC = () => {
     setTimeout(() => setSalvo(false), 2500);
   };
 
+  // Do servidor só vêm os campos de STATUS — o resto continua sendo o que está
+  // digitado na tela (ainda não salvo), senão a resposta apagaria o formulário.
+  const aplicarStatus = (novo: ConfigWhatsApp) =>
+    setConfig((c) => (c ? { ...c, status: novo.status, ultimaConexao: novo.ultimaConexao, instanceName: novo.instanceName } : novo));
+
   const gerarQrCode = async () => {
+    if (!config) return;
     setGerando(true);
     setQrImagem(null);
     setQrMensagem(null);
-    const { config: novo, qrCodeBase64, message } = await whatsappService.gerarQrCode();
-    setConfig(novo);
-    setQrImagem(qrCodeBase64);
-    setQrMensagem(message);
-    setGerando(false);
+    try {
+      const { config: novo, qrCodeBase64, message } = await whatsappService.gerarQrCode(config);
+      aplicarStatus(novo);
+      setQrImagem(qrCodeBase64);
+      setQrMensagem(message);
+    } catch {
+      setQrMensagem("Não foi possível gerar o QR Code agora — verifique sua conexão com o painel e tente de novo.");
+    } finally {
+      setGerando(false);
+    }
   };
 
   const testarConexao = async () => {
+    if (!config) return;
     setTestando(true);
     setTesteResultado(null);
-    const antes = await whatsappService.get();
-    const novo = await whatsappService.testarConexao();
-    setConfig(novo);
-    setTesteResultado({ valid: novo.status === "CONECTADO", message: novo.status === "CONECTADO" ? "Conexão confirmada." : `Não foi possível confirmar a conexão com ${antes.fornecedor || "o provedor"}.` });
-    setTestando(false);
+    try {
+      const novo = await whatsappService.testarConexao(config);
+      aplicarStatus(novo);
+      setTesteResultado({ valid: novo.status === "CONECTADO", message: novo.status === "CONECTADO" ? "Conexão confirmada." : `Não foi possível confirmar a conexão com ${config.fornecedor || "o provedor"}.` });
+    } catch {
+      setTesteResultado({ valid: false, message: "Não foi possível testar a conexão agora — tente de novo." });
+    } finally {
+      setTestando(false);
+    }
   };
 
   // Enquanto há um QR pendente de leitura, consulta o status real da sessão a cada 4s.
   const pollingRef = useRef(false);
+  const configRef = useRef(config);
+  configRef.current = config;
   useEffect(() => {
     if (config?.status !== "CONECTANDO" || !qrImagem || pollingRef.current) return;
     pollingRef.current = true;
     const interval = setInterval(() => {
-      void whatsappService.consultarStatusQr().then((status) => {
+      if (!configRef.current) return;
+      void whatsappService.consultarStatusQr(configRef.current).then((status) => {
         if (status.connected) {
           setQrImagem(null);
-          carregar();
+          setQrMensagem("WhatsApp conectado. Clique em Salvar para manter esta integração (o código de verificação do cadastro sai por ela).");
+          void whatsappService.get().then(aplicarStatus);
         }
-      });
+      }).catch(() => {});
     }, 4000);
     return () => { clearInterval(interval); pollingRef.current = false; };
   }, [config?.status, qrImagem]);
@@ -165,6 +185,9 @@ const WhatsApp: React.FC = () => {
                 <QrCode size={14} className={gerando ? "animate-pulse" : ""} /> {gerando ? "Gerando..." : "Gerar QR Code"}
               </button>
             </div>
+            {!qrMensagem && suportaQr && (!config.urlBase.trim() || !config.apiKey.trim()) && (
+              <p className="text-xs text-amber-400">Preencha a URL Base e a API Key acima para gerar o QR Code.</p>
+            )}
             {qrMensagem && <p className="text-xs text-neutral-400">{qrMensagem}</p>}
           </div>
           <div className="mt-4 grid grid-cols-2 gap-3 text-sm">

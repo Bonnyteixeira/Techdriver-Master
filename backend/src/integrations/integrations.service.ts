@@ -1,6 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { Agent } from 'undici';
-import { assertPublicUrl, ResolvedAddress } from '../common/utils/ssrf-guard.util';
+import { assertPublicUrl, ResolvedAddress, SsrfBlockedError } from '../common/utils/ssrf-guard.util';
+
+// A URL Base do WhatsApp precisa ser um endereço PÚBLICO (proteção anti-SSRF):
+// servidor em localhost/rede local (192.168.x, 10.x, nome de container Docker)
+// é recusado de propósito — diz isso com todas as letras em vez de "fora do ar".
+function mensagemBloqueio(e: SsrfBlockedError): string {
+  return /não permitido/i.test(e.message)
+    ? `${e.message} A URL Base precisa ser um endereço público (ex.: https://evolution.seudominio.com.br) — servidores em localhost ou na rede local são bloqueados por segurança.`
+    : e.message;
+}
 
 export interface TestResult {
   valid: boolean;
@@ -383,7 +392,8 @@ export class IntegrationsService {
           };
         }
       }
-    } catch {
+    } catch (e) {
+      if (e instanceof SsrfBlockedError) return { valid: false, message: mensagemBloqueio(e) };
       return { valid: false, message: 'Não foi possível contatar o servidor informado (URL inválida, offline, ou bloqueio de rede).' };
     }
   }
@@ -397,14 +407,27 @@ export class IntegrationsService {
     try {
       if (provider === 'Evolution API') {
         // Cria a instância (idempotente — se já existir, a Evolution API retorna erro que é ignorado) e conecta.
-        await fetchWithTimeout(`${base}/instance/create`, {
+        // `integration` é OBRIGATÓRIO na Evolution API v2 (sem ele o create
+        // responde 400 "Invalid integration", a instância nunca nasce e o
+        // connect abaixo dá 404 — o QR nunca aparecia). A v1 ignora o campo.
+        const criada = await fetchWithTimeout(`${base}/instance/create`, {
           method: 'POST',
           headers: { apikey: key, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ instanceName: instance, qrcode: true }),
+          body: JSON.stringify({ instanceName: instance, qrcode: true, integration: 'WHATSAPP-BAILEYS' }),
         }).catch(() => null);
+        if (criada && (criada.status === 401 || criada.status === 403)) {
+          return { available: false, message: `Evolution API recusou a apikey (HTTP ${criada.status}) — confira a API Key global do servidor.` };
+        }
 
         const res = await fetchWithTimeout(`${base}/instance/connect/${encodeURIComponent(instance)}`, { headers: { apikey: key } });
-        if (res.status !== 200) return { available: false, message: `Evolution API respondeu ${res.status} ao solicitar o QR Code.` };
+        if (res.status !== 200) {
+          return {
+            available: false,
+            message: res.status === 404
+              ? `Evolution API não encontrou a instância "${instance}" (HTTP 404) — confira a URL Base e a API Key.`
+              : `Evolution API respondeu ${res.status} ao solicitar o QR Code.`,
+          };
+        }
         const body: any = await res.json();
         const qr = body?.base64 || body?.qrcode?.base64;
         if (!qr) return { available: false, message: 'Evolution API não retornou um QR Code (a instância já pode estar conectada).' };
@@ -421,7 +444,8 @@ export class IntegrationsService {
       }
 
       return { available: false, message: `Pareamento por QR Code não é suportado pelo provedor "${provider}" — utilize o método API Key.` };
-    } catch {
+    } catch (e) {
+      if (e instanceof SsrfBlockedError) return { available: false, message: mensagemBloqueio(e) };
       return { available: false, message: 'Não foi possível contatar o servidor informado para gerar o QR Code.' };
     }
   }
