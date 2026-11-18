@@ -61,9 +61,15 @@ export default function GlobalDevNavBar() {
   if (!active || !active.routeNames) return null;
 
   const { routeNames } = active;
-  const index = active.index ?? 0;
+  // Posição da tela ATUAL na lista de telas declaradas — não `active.index`,
+  // que é a posição no HISTÓRICO da pilha. Com rota inicial ≠ primeira
+  // declarada (ex.: Auth começando na Selfie do cadastro), usar o índice do
+  // histórico fazia o ▶ pular pra telas sem relação (MFA, troca de senha) e
+  // abrir telas que exigem params sem eles (crash na confirmação do telefone).
+  const currentName = active.routes?.[active.index ?? 0]?.name;
+  const pos = currentName ? routeNames.indexOf(currentName) : -1;
   const canGoBackHere = navigationRef.canGoBack();
-  const nextNameHere = index < routeNames.length - 1 ? routeNames[index + 1] : undefined;
+  const nextNameHere = pos >= 0 && pos < routeNames.length - 1 ? routeNames[pos + 1] : undefined;
 
   // Fronteiras entre Navigators (ver resolveScreen() em AppNavigator.tsx) —
   // sem isso, "próximo" no fim do Onboarding ou do Auth não tinha pra onde ir.

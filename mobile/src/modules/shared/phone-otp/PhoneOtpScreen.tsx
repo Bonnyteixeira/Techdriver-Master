@@ -7,16 +7,31 @@ import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/component
 import { useTheme, ThemeColors } from '@shared/theme';
 import { useAppStore } from '@store/app.store';
 import { isTenantIndisponivel, rotaServicoIndisponivel } from '@modules/shared/service-unavailable/serviceAvailability';
+import { Routes } from '@navigation/routes';
+import { usePassengerRegistrationStore } from '@modules/passenger-registration/passengerRegistration.store';
+import { useDriverRegistrationStore } from '@modules/driver-registration/driverRegistration.store';
 import { CanalOtp, canalDoErro, mensagemOtp, nomeCanal, OtpPurpose, phoneOtpService, usePhoneVerificationStore } from './phoneOtp';
+
+type OtpParams = { phone?: string; purpose?: OtpPurpose; next?: string };
 
 // RN-038 / TELA-03 (PASSENGER_REG_PHONE_OTP) e TELA-04 (DRIVER_REG_PHONE_OTP)
 // — confirma o telefone do cadastro com o código enviado por WhatsApp (canal
 // padrão, D4 revisada) ou SMS — o backend diz qual na resposta. Params:
 // { phone, purpose, next } — `next` é a rota da etapa seguinte do wizard.
+// A tela também abre SEM params (ex.: ▶ da GlobalDevNavBar, que navega pela
+// lista de rotas sem parâmetros) — antes isso derrubava o app com
+// "Cannot read property 'phone' of undefined". Sem params, o telefone vem do
+// cadastro em andamento e purpose/next são deduzidos pelo nome da rota.
 export default function PhoneOtpScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { phone, purpose, next } = route.params as { phone: string; purpose: OtpPurpose; next: string };
+  const params = (route.params ?? {}) as OtpParams;
+  const ehMotorista = route.name === Routes.DRIVER_REG_PHONE_OTP;
+  const phoneCadastroPassageiro = usePassengerRegistrationStore((st) => st.personal.phone);
+  const phoneCadastroMotorista = useDriverRegistrationStore((st) => st.personal.phone);
+  const phone = params.phone || (ehMotorista ? phoneCadastroMotorista : phoneCadastroPassageiro) || '';
+  const purpose: OtpPurpose = params.purpose ?? (ehMotorista ? 'CADASTRO_MOTORISTA' : 'CADASTRO_PASSAGEIRO');
+  const next = params.next ?? (ehMotorista ? Routes.DRIVER_REG_ADDRESS : Routes.PASSENGER_REG_ADDRESS);
   const tenantId = useAppStore((s) => s.tenantId);
   const setVerified = usePhoneVerificationStore((s) => s.setVerified);
   const { colors } = useTheme();
@@ -32,6 +47,7 @@ export default function PhoneOtpScreen() {
 
   const enviar = useCallback(async () => {
     if (!tenantId) { setErro('Escolha sua cidade antes de continuar o cadastro.'); return; }
+    if (!phone) { setErro('Informe seu telefone na etapa anterior para receber o código.'); return; }
     setEnviando(true);
     setErro(null);
     try {
@@ -79,10 +95,15 @@ export default function PhoneOtpScreen() {
     <ScreenBackground>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
-          <ScreenHeader title="Confirme seu telefone" subtitle={canal ? `Código enviado por ${nomeCanal(canal)}` : 'Enviando o código…'} onBack={() => navigation.goBack()} />
+          <ScreenHeader title="Confirme seu telefone" subtitle={subtitulo(enviando, !!verificationId, canal, !!erro)} onBack={() => navigation.goBack()} />
           <View style={s.card}>
             <View style={s.iconRing}><MessageSquareText size={26} color={colors.turquoise} /></View>
-            <Text style={s.body}>{textoEnvio(canal)}<Text style={s.bold}>{phone}</Text>.{canal !== 'SMS' ? ' Abra o WhatsApp deste número para ver a mensagem.' : ''}</Text>
+            {phone ? (
+              <Text style={s.body}>
+                {textoEnvio(enviando, !!verificationId, canal, !!erro)}<Text style={s.bold}>{phone}</Text>.
+                {verificationId && canal !== 'SMS' ? ' Abra o WhatsApp deste número para ver a mensagem.' : ''}
+              </Text>
+            ) : null}
             <Input dark label="Código" value={code} onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))}
               keyboardType="number-pad" maxLength={6} placeholder="000000" />
             <TouchableOpacity style={[s.btn, (conferindo || !verificationId) && s.btnDisabled]} onPress={confirmar} disabled={conferindo || !verificationId} activeOpacity={0.85}>
@@ -104,8 +125,18 @@ export default function PhoneOtpScreen() {
   );
 }
 
-function textoEnvio(canal: CanalOtp | null): string {
-  if (!canal) return 'Estamos enviando um código de 6 dígitos para ';
+// Só afirma "enviado" quando o backend devolveu um verificationId — antes,
+// numa falha (503) o canal vinha do erro e a tela dizia "Código enviado por
+// WhatsApp / Enviamos um código…" logo acima de "envio indisponível".
+function subtitulo(enviando: boolean, enviado: boolean, canal: CanalOtp | null, falhou: boolean): string {
+  if (!enviando && enviado && canal) return `Código enviado por ${nomeCanal(canal)}`;
+  if (!enviando && falhou) return 'Código não enviado';
+  return 'Enviando o código…';
+}
+
+function textoEnvio(enviando: boolean, enviado: boolean, canal: CanalOtp | null, falhou: boolean): string {
+  if (enviando || (!enviado && !falhou)) return 'Estamos enviando um código de 6 dígitos para ';
+  if (!enviado) return 'Não conseguimos enviar o código para ';
   return canal === 'SMS' ? 'Enviamos um código de 6 dígitos por SMS para ' : 'Enviamos um código de 6 dígitos pelo WhatsApp para ';
 }
 
