@@ -1,5 +1,5 @@
 import { File } from 'expo-file-system';
-import { api } from '@core/api/axios';
+import { api, TIMEOUT_CADASTRO_MS } from '@core/api/axios';
 import { Endpoints } from '@core/api/endpoints';
 import { secureStorage } from '@core/storage/secureStore';
 import {
@@ -77,7 +77,11 @@ export const passengerRegistrationService = {
       referralCode: payload.referralCode?.trim() ? payload.referralCode.trim().toUpperCase() : undefined,
     };
 
-    const { data } = await api.post(Endpoints.PASSENGER_REGISTER, body);
+    // Prazo próprio: a selfie passa pelo antivírus no backend (até 15s por
+    // tentativa, 2 tentativas). Com o padrão de 10s o app desistia, mostrava
+    // "Não foi possível concluir o cadastro" e a conta era criada mesmo assim
+    // — a nova tentativa caía em "e-mail já cadastrado".
+    const { data } = await api.post(Endpoints.PASSENGER_REGISTER, body, { timeout: TIMEOUT_CADASTRO_MS });
     const result = data.data as { access_token: string; refresh_token: string; user: unknown; passageiro: unknown };
 
     // Login automático — o cadastro já retorna sessão válida, sem precisar

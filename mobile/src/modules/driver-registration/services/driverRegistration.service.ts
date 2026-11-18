@@ -1,5 +1,5 @@
 import { File } from 'expo-file-system';
-import { api } from '@core/api/axios';
+import { api, TIMEOUT_CADASTRO_MS } from '@core/api/axios';
 import { Endpoints } from '@core/api/endpoints';
 import { secureStorage } from '@core/storage/secureStore';
 import {
@@ -69,13 +69,14 @@ export const driverRegistrationService = {
     const body = await montarCorpo(payload);
     delete (body as any).email; delete (body as any).password; delete (body as any).tenantId;
     if (!body.phoneVerificationToken) delete (body as any).phoneVerificationToken;
-    const { data } = await api.post(Endpoints.DRIVER_REGISTER_EXISTING, body);
+    const { data } = await api.post(Endpoints.DRIVER_REGISTER_EXISTING, body, { timeout: TIMEOUT_CADASTRO_MS });
     return data.data as { motorista: { status: string } };
   },
 
   async register(payload: RegisterDriverPayload) {
     const body = await montarCorpo(payload);
-    const { data } = await api.post(Endpoints.DRIVER_REGISTER, body);
+    // Fotos/documentos passam pelo antivírus no backend — ver TIMEOUT_CADASTRO_MS.
+    const { data } = await api.post(Endpoints.DRIVER_REGISTER, body, { timeout: TIMEOUT_CADASTRO_MS });
     const result = data.data as { access_token: string; refresh_token: string; user: unknown; motorista: unknown };
 
     // Login automático — o cadastro já retorna sessão válida, sem precisar
