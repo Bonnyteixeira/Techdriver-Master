@@ -54,6 +54,18 @@ export interface ResolvedAddress {
   family: 4 | 6;
 }
 
+// SSRF_ALLOWED_INTERNAL_HOSTS="evolution,outro" — lido a cada chamada (barato,
+// e o teste consegue trocar o env). IP literal e localhost nunca entram.
+export function hostInternoPermitido(hostname: string): boolean {
+  const h = hostname.trim().toLowerCase();
+  if (!h || h === 'localhost' || isIPv4(h) || isIPv6(h)) return false;
+  return (process.env.SSRF_ALLOWED_INTERNAL_HOSTS ?? '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean)
+    .includes(h);
+}
+
 export async function assertPublicUrl(rawUrl: string): Promise<ResolvedAddress[]> {
   let parsed: URL;
   try {
@@ -73,6 +85,21 @@ export async function assertPublicUrl(rawUrl: string): Promise<ResolvedAddress[]
     ? parsed.hostname.slice(1, -1)
     : parsed.hostname;
   if (hostname === 'localhost') throw new SsrfBlockedError('Endereço não permitido (rede interna).');
+
+  // Exceção EXPLÍCITA da infraestrutura (nunca do painel): serviços internos
+  // do próprio compose que o backend precisa alcançar — hoje só a Evolution
+  // API (WhatsApp self-hosted, host "evolution" na rede Docker). Só nomes de
+  // host exatos (nunca IP/faixa); a conexão continua presa aos IPs resolvidos
+  // aqui (pinnedDispatcher), sem nova resolução de DNS no fetch.
+  if (hostInternoPermitido(hostname)) {
+    try {
+      const results = await lookup(hostname, { all: true });
+      if (results.length > 0) return results.map((r) => ({ address: r.address, family: r.family as 4 | 6 }));
+    } catch {
+      // cai no erro abaixo
+    }
+    throw new SsrfBlockedError('Não foi possível resolver o endereço informado.');
+  }
 
   let addresses: ResolvedAddress[];
   if (isIPv4(hostname)) {

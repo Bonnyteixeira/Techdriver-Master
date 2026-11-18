@@ -1,4 +1,36 @@
-import { assertPublicUrl } from './ssrf-guard.util';
+import { assertPublicUrl, hostInternoPermitido } from './ssrf-guard.util';
+
+// DNS simulado: "evolution" e "postgres" resolvem para IP da rede Docker.
+jest.mock('dns/promises', () => ({
+  lookup: jest.fn(async (host: string) => {
+    if (host === 'evolution' || host === 'postgres') return [{ address: '172.18.0.9', family: 4 }];
+    throw new Error('ENOTFOUND');
+  }),
+}));
+
+describe('SSRF_ALLOWED_INTERNAL_HOSTS (Evolution API no compose)', () => {
+  const antes = process.env.SSRF_ALLOWED_INTERNAL_HOSTS;
+  afterEach(() => { process.env.SSRF_ALLOWED_INTERNAL_HOSTS = antes; });
+
+  it('sem a variável, host interno continua bloqueado', async () => {
+    delete process.env.SSRF_ALLOWED_INTERNAL_HOSTS;
+    await expect(assertPublicUrl('http://evolution:8080')).rejects.toThrow('Endereço não permitido (rede interna/reservada).');
+  });
+
+  it('libera SÓ o host listado, preso ao IP resolvido', async () => {
+    process.env.SSRF_ALLOWED_INTERNAL_HOSTS = 'evolution';
+    await expect(assertPublicUrl('http://evolution:8080/instance/connect/x')).resolves.toEqual([{ address: '172.18.0.9', family: 4 }]);
+    await expect(assertPublicUrl('http://postgres:5432')).rejects.toThrow('Endereço não permitido (rede interna/reservada).');
+  });
+
+  it('nunca libera IP literal nem localhost, mesmo se listados', () => {
+    process.env.SSRF_ALLOWED_INTERNAL_HOSTS = '127.0.0.1, localhost, 169.254.169.254, EVOLUTION';
+    expect(hostInternoPermitido('127.0.0.1')).toBe(false);
+    expect(hostInternoPermitido('localhost')).toBe(false);
+    expect(hostInternoPermitido('169.254.169.254')).toBe(false);
+    expect(hostInternoPermitido('evolution')).toBe(true);
+  });
+});
 
 describe('assertPublicUrl (achado real — SSRF em testWhatsApp/urlBase)', () => {
   it('rejeita esquemas diferentes de http/https', async () => {
