@@ -208,11 +208,27 @@ const HomeMap = forwardRef<HomeMapHandle, HomeMapProps>(function HomeMap(
         }
         if (!granted || cancelled) return;
 
+        // Achado no teste no aparelho: a leitura nova do GPS (Balanced) pode
+        // levar vários segundos e, nesse meio-tempo, o centro geocodificado da
+        // cidade da franquia ocupava o mapa (com um nome de cidade fictício o
+        // Google casou outra cidade — o passageiro em Catanduva via Birigui).
+        // A última posição conhecida responde na hora e já centra no lugar certo.
+        const centrar = (coords: { latitude: number; longitude: number }) => {
+          const alvo = { ...coords, latitudeDelta: ZOOM_DELTA, longitudeDelta: ZOOM_DELTA };
+          setRegion(alvo);
+          setMyCoords(coords);
+          // region é controlado, mas um onRegionChangeComplete atrasado da
+          // posição anterior podia sobrescrevê-lo — mover a câmera de fato.
+          mapRef.current?.animateToRegion(alvo, 300);
+        };
+        const ultima = await Location.getLastKnownPositionAsync({ maxAge: 5 * 60_000 }).catch(() => null);
+        if (cancelled) return;
+        if (ultima) centrar({ latitude: ultima.coords.latitude, longitude: ultima.coords.longitude });
+
         const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
         if (cancelled) return;
         const coords = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
-        setRegion({ ...coords, latitudeDelta: ZOOM_DELTA, longitudeDelta: ZOOM_DELTA });
-        setMyCoords(coords);
+        if (!ultima || posicaoMudou({ latitude: ultima.coords.latitude, longitude: ultima.coords.longitude }, coords)) centrar(coords);
 
         // COMP-F1-01 — a gota do passageiro era uma foto do primeiro GPS: quem
         // andava com o app aberto via o pin parado onde abriu. Agora segue a
