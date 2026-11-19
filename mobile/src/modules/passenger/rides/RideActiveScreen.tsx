@@ -15,6 +15,7 @@ import PassengerLiveMap from './PassengerLiveMap';
 import { EventoPosicaoMotorista, aplicarEventoPosicao, posicaoVelha } from './posicaoAoVivo';
 import { rotaDaCorridaPassageiro } from './rotaDaCorrida';
 import { Car } from 'lucide-react-native';
+import { recolhidoAposMudanca } from '@modules/driver/rides/cardRecolhivel';
 import { descricaoVeiculo, fotoDoMotorista, modeloECorDoVeiculo } from './dadosMotorista';
 import { ETA_INTERVALO_MS, EtaCorrida, textoEta } from './etaCorrida';
 import { situacaoEspera, textoEsperaPassageiro } from '@modules/shared/ride-wait/esperaCorrida';
@@ -268,6 +269,17 @@ export default function RideActiveScreen() {
   const podeCancel = CANCELABLE_STATUSES.has(statusAtual);
   const statusLabel = STATUS_LABEL[statusAtual] ?? 'Em corrida';
 
+  // Pedido do dono (2026-11-18): quando a corrida começa o card some e o mapa
+  // fica em tela cheia — mesma regra do motorista (cardRecolhivel.ts). Uma
+  // barra fina reabre os detalhes; o SOS segue flutuante sobre o mapa.
+  const [cardRecolhido, setCardRecolhido] = useState(false);
+  const faseAnteriorRef = useRef<string | null>(null);
+  const faseCard = statusAtual === 'EM_ANDAMENTO' ? 'in_progress' : statusAtual;
+  useEffect(() => {
+    setCardRecolhido((atual) => recolhidoAposMudanca(faseAnteriorRef.current, faseCard, atual));
+    faseAnteriorRef.current = faseCard;
+  }, [faseCard]);
+
   if (loading) {
     return (
       <View style={s.loadingWrap}>
@@ -320,8 +332,33 @@ export default function RideActiveScreen() {
         </View>
       )}
 
+      {cardRecolhido ? (
+        <TouchableOpacity
+          style={s.barraRecolhida}
+          onLayout={(e) => setSheetHeight(e.nativeEvent.layout.height)}
+          onPress={() => setCardRecolhido(false)}
+          activeOpacity={0.85}
+          accessibilityRole="button"
+          accessibilityLabel={`${statusLabel}${linhaEta ? `. ${linhaEta}` : ''}. Mostrar detalhes da corrida`}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={s.barraRecolhidaTitulo} numberOfLines={1}>{statusLabel}</Text>
+            {!!linhaEta && <Text style={s.barraRecolhidaSub} numberOfLines={1}>{linhaEta}</Text>}
+          </View>
+          <Text style={s.barraRecolhidaAcao}>▲ Detalhes</Text>
+        </TouchableOpacity>
+      ) : (
       <View style={s.sheet} onLayout={(e) => setSheetHeight(e.nativeEvent.layout.height)}>
-        <View style={s.sheetHandle} />
+        <TouchableOpacity
+          onPress={() => setCardRecolhido(true)}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel="Recolher o card e ver o mapa inteiro"
+          hitSlop={{ top: 8, bottom: 8, left: 40, right: 40 }}
+        >
+          <View style={s.sheetHandle} />
+          <Text style={s.recolherTexto}>▼ Ver mapa</Text>
+        </TouchableOpacity>
 
         {/* Pedido do dono (2026-11-18): ao encontrar o motorista, a foto dele
             e a do veículo cadastrado em destaque, com a placa bem visível —
@@ -431,6 +468,7 @@ export default function RideActiveScreen() {
           consultarTaxa={() => rideRequestService.consultarTaxaCancelamento(corridaId)}
         />
       </View>
+      )}
     </View>
   );
 }
@@ -475,6 +513,20 @@ function createStyles(colors: ThemeColors, theme: ThemeMode) {
     },
 
     driverRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
+    recolherTexto: { fontSize: 12, fontWeight: '700', color: accentText, textAlign: 'center', marginTop: -6, marginBottom: 8 },
+    barraRecolhida: {
+      position: 'absolute', bottom: 0, left: 0, right: 0,
+      flexDirection: 'row', alignItems: 'center',
+      backgroundColor: colors.authSurface,
+      borderTopLeftRadius: 20, borderTopRightRadius: 20,
+      borderWidth: 1, borderColor: colors.authBorder,
+      paddingHorizontal: 20, paddingTop: 14, paddingBottom: 28,
+      shadowColor: '#000', shadowOffset: { width: 0, height: -4 },
+      shadowOpacity: 0.35, shadowRadius: 12, elevation: 14,
+    },
+    barraRecolhidaTitulo: { fontSize: 15, fontWeight: '700', color: colors.text },
+    barraRecolhidaSub: { fontSize: 12, color: colors.authTextSecondary, marginTop: 2 },
+    barraRecolhidaAcao: { fontSize: 13, fontWeight: '700', color: accentText, marginLeft: 12 },
     fotoStack: { width: 84, height: 64, marginRight: 12, flexShrink: 0 },
     avatar: {
       width: 64, height: 64, borderRadius: 32,

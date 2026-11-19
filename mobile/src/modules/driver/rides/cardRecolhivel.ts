@@ -18,11 +18,15 @@ export function tituloDaFase(fase: string): string {
 }
 
 /**
- * Estado do card ao mudar de fase: uma fase NOVA sempre reabre o card (há uma
- * ação nova a fazer — Cheguei, Iniciar, Finalizar); na mesma fase vale a
- * escolha do motorista.
+ * Estado do card ao mudar de fase. Pedido do dono (2026-11-18): quando a
+ * corrida COMEÇA ('in_progress') o card some sozinho e o mapa fica em tela
+ * cheia (barra fina "▲ Mostrar" para reabrir). Qualquer outra fase nova reabre
+ * o card (há uma ação nova a fazer — Cheguei, Iniciar, Finalizar); na mesma
+ * fase vale a escolha do motorista.
  */
 export function recolhidoAposMudanca(faseAnterior: string | null, faseAtual: string, recolhidoAtual: boolean): boolean {
-  if (faseAnterior !== null && faseAnterior !== faseAtual) return false;
+  const faseNova = faseAnterior !== faseAtual;
+  if (faseNova && faseAtual === 'in_progress') return true;
+  if (faseAnterior !== null && faseNova) return false;
   return recolhidoAtual;
 }

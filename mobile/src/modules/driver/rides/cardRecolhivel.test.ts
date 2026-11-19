@@ -1,9 +1,16 @@
 import { recolhidoAposMudanca, tituloDaFase } from './cardRecolhivel';
 
 describe('F5-09 — card da etapa recolhível sobre o mapa em tela cheia (PRD mobile §14.3)', () => {
-  it('fase nova sempre reabre o card (ação nova a fazer)', () => {
+  it('fase nova com ação reabre o card (Cheguei, Iniciar, Finalizar)', () => {
     expect(recolhidoAposMudanca('en_route', 'waiting', true)).toBe(false);
     expect(recolhidoAposMudanca('in_progress', 'finish', true)).toBe(false);
+  });
+
+  it('corrida iniciada: o card some sozinho e o mapa fica em tela cheia (pedido do dono)', () => {
+    expect(recolhidoAposMudanca('waiting', 'in_progress', false)).toBe(true);
+    expect(recolhidoAposMudanca('parada', 'in_progress', false)).toBe(true);
+    // App reaberto já com a corrida em andamento (retomada): idem.
+    expect(recolhidoAposMudanca(null, 'in_progress', false)).toBe(true);
   });
 
   it('na mesma fase respeita a escolha do motorista', () => {
