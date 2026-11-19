@@ -95,16 +95,17 @@ export class RegisterDriverDto {
 
   @ApiProperty({ description: 'Validade da CNH (YYYY-MM-DD)' }) @IsDateString({}, { message: 'Validade da CNH inválida' }) cnhValidade: string;
 
-  // Endereço (Etapa de Endereço) — opcional, nenhum campo bloqueia o
-  // cadastro (mesmo raciocínio de RegisterPassengerDto/BR-PASS-002).
-  @ApiPropertyOptional() @IsOptional() @IsString() zipCode?: string;
+  // Endereço (Etapa de Endereço) — OBRIGATÓRIO (decisão do dono, 2026-11-18;
+  // mesma regra de RegisterPassengerDto/BR-PASS-002 revisada). País e
+  // complemento seguem opcionais.
+  @ApiProperty() @IsString() @Matches(/^\d{5}-?\d{3}$/, { message: 'CEP inválido' }) zipCode: string;
   @ApiPropertyOptional() @IsOptional() @IsString() country?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() address?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() addressNumber?: string;
+  @ApiProperty() @IsString() @IsNotEmpty({ message: 'Endereço obrigatório' }) address: string;
+  @ApiProperty() @IsString() @IsNotEmpty({ message: 'Número do endereço obrigatório' }) addressNumber: string;
   @ApiPropertyOptional() @IsOptional() @IsString() addressComplement?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() neighborhood?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() city?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() state?: string;
+  @ApiProperty() @IsString() @IsNotEmpty({ message: 'Bairro obrigatório' }) neighborhood: string;
+  @ApiProperty() @IsString() @IsNotEmpty({ message: 'Cidade obrigatória' }) city: string;
+  @ApiProperty() @IsString() @IsNotEmpty({ message: 'Estado obrigatório' }) state: string;
 
   // ─── Etapa 01 — Foto de perfil ─────────────────────────────────────────
   @ApiPropertyOptional() @IsOptional() @IsSafeFileBase64() selfieBase64?: string;

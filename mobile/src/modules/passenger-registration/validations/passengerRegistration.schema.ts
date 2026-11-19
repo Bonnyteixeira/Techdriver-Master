@@ -68,12 +68,17 @@ export function validateCredentials(password: string, confirmPassword: string) {
   return errors;
 }
 
-// Endereço é opcional (BR-PASS-002) — só bloqueia se o CEP foi digitado pela
-// metade (autopreenchimento via ViaCEP exige os 8 dígitos completos).
+// BR-PASS-002 (revisada 2026-11-18, decisão do dono): endereço OBRIGATÓRIO
+// — antes era opcional e a etapa podia ser pulada. Complemento segue opcional.
 export function validateAddress(form: PersonalData) {
   const errors: Partial<Record<keyof PersonalData, string>> = {};
   const cepDigits = form.zipCode.replace(/\D/g, '');
-  if (cepDigits.length > 0 && cepDigits.length !== 8) errors.zipCode = 'CEP inválido';
+  if (cepDigits.length !== 8) errors.zipCode = cepDigits.length ? 'CEP inválido' : 'CEP obrigatório';
+  if (!form.address.trim()) errors.address = 'Endereço obrigatório';
+  if (!form.addressNumber.trim()) errors.addressNumber = 'Número obrigatório';
+  if (!form.neighborhood.trim()) errors.neighborhood = 'Bairro obrigatório';
+  if (!form.city.trim()) errors.city = 'Cidade obrigatória';
+  if (!form.state.trim()) errors.state = 'Estado obrigatório';
   return errors;
 }
 

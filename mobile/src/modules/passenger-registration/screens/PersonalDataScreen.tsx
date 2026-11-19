@@ -68,33 +68,33 @@ export default function PersonalDataScreen() {
 
             <View style={styles.row}>
               <View style={styles.half}>
-                <Input dark label="Nome" value={form.name}
+                <Input dark required label="Nome" value={form.name}
                   onChangeText={(v) => update('name', v)}
                   autoCapitalize="words" placeholder="Seu nome" error={errors.name} />
               </View>
               <View style={styles.half}>
-                <Input dark label="Sobrenome" value={form.lastName}
+                <Input dark required label="Sobrenome" value={form.lastName}
                   onChangeText={(v) => update('lastName', v)}
                   autoCapitalize="words" placeholder="Sobrenome" error={errors.lastName} />
               </View>
             </View>
 
-            <Input dark label="E-mail" value={form.email}
+            <Input dark required label="E-mail" value={form.email}
               onChangeText={(v) => update('email', v.toLowerCase())}
               keyboardType="email-address" autoCapitalize="none"
               placeholder="seu@email.com" error={errors.email} />
 
-            <Input dark label="Telefone" value={form.phone}
+            <Input dark required label="Telefone" value={form.phone}
               onChangeText={(v) => update('phone', maskPhone(v))}
               keyboardType="phone-pad" maxLength={15}
               placeholder="(11) 99999-9999" error={errors.phone} />
 
-            <Input dark label="CPF" value={form.cpf}
+            <Input dark required label="CPF" value={form.cpf}
               onChangeText={(v) => update('cpf', maskCPF(v))}
               keyboardType="numeric" maxLength={14}
               placeholder="000.000.000-00" error={errors.cpf} />
 
-            <Input dark label="Data de nascimento" value={form.birthDate}
+            <Input dark required label="Data de nascimento" value={form.birthDate}
               onChangeText={(v) => update('birthDate', maskDate(v))}
               keyboardType="numeric" maxLength={10}
               placeholder="dd/mm/aaaa" error={errors.birthDate} />

@@ -7,15 +7,23 @@ interface InputProps extends TextInputProps {
   label?: string;
   error?: string;
   dark?: boolean;
+  /** Campo obrigatório: asterisco vermelho no rótulo (e "obrigatório" no leitor de tela). */
+  required?: boolean;
 }
 
 // forwardRef: necessário pra fluxo de foco entre campos (ex.: "next" no
 // teclado do e-mail pulando pro campo de senha) — sem isso não dá pra
 // chamar .focus() de fora do componente.
-const Input = forwardRef<TextInput, InputProps>(function Input({ label, error, dark = false, style, ...props }, ref) {
+const Input = forwardRef<TextInput, InputProps>(function Input({ label, error, dark = false, required = false, style, ...props }, ref) {
   const [focused, setFocused] = useState(false);
   const { colors } = useTheme();
   const inputStyles = useThemedStyles(createInputStyles);
+  const rotulo = (estilo: object) => label ? (
+    <Text style={estilo} accessibilityLabel={required ? `${label}, obrigatório` : label}>
+      {label}{required ? <Text style={{ color: colors.error }}> *</Text> : null}
+    </Text>
+  ) : null;
+  const a11yLabel = props.accessibilityLabel ?? (label ? (required ? `${label}, obrigatório` : label) : undefined);
 
   // Achado real: `style` entrava só via {...props} DEPOIS do array de estilo
   // base, então qualquer chamador que passasse `style` (ex.: padding extra
@@ -25,7 +33,7 @@ const Input = forwardRef<TextInput, InputProps>(function Input({ label, error, d
   if (dark) {
     return (
       <View style={inputStyles.container}>
-        {label && <Text style={inputStyles.labelDark}>{label}</Text>}
+        {rotulo(inputStyles.labelDark)}
         <TextInput
           ref={ref}
           style={[
@@ -38,6 +46,7 @@ const Input = forwardRef<TextInput, InputProps>(function Input({ label, error, d
           onBlur={() => setFocused(false)}
           placeholderTextColor={colors.authPlaceholder}
           {...props}
+          accessibilityLabel={a11yLabel}
         />
         {error && <Text style={inputStyles.errorText}>{error}</Text>}
       </View>
@@ -46,7 +55,7 @@ const Input = forwardRef<TextInput, InputProps>(function Input({ label, error, d
 
   return (
     <View style={inputStyles.container}>
-      {label && <Text style={inputStyles.label}>{label}</Text>}
+      {rotulo(inputStyles.label)}
       <TextInput
         ref={ref}
         style={[
@@ -59,6 +68,7 @@ const Input = forwardRef<TextInput, InputProps>(function Input({ label, error, d
         onBlur={() => setFocused(false)}
         placeholderTextColor={colors.textDisabled}
         {...props}
+        accessibilityLabel={a11yLabel}
       />
       {error && <Text style={inputStyles.errorText}>{error}</Text>}
     </View>

@@ -72,8 +72,15 @@ export function isFutureOrToday(ddmmyyyy: string): boolean {
 // (autopreenchimento via ViaCEP exige os 8 dígitos completos).
 export function validateAddress(form: AddressData) {
   const errors: Partial<Record<keyof AddressData, string>> = {};
+  // Endereço OBRIGATÓRIO (decisão do dono, 2026-11-18) — antes a etapa podia
+  // ser pulada. Complemento segue opcional.
   const cepDigits = form.zipCode.replace(/\D/g, '');
-  if (cepDigits.length > 0 && cepDigits.length !== 8) errors.zipCode = 'CEP inválido';
+  if (cepDigits.length !== 8) errors.zipCode = cepDigits.length ? 'CEP inválido' : 'CEP obrigatório';
+  if (!form.address.trim()) errors.address = 'Endereço obrigatório';
+  if (!form.addressNumber.trim()) errors.addressNumber = 'Número obrigatório';
+  if (!form.neighborhood.trim()) errors.neighborhood = 'Bairro obrigatório';
+  if (!form.city.trim()) errors.city = 'Cidade obrigatória';
+  if (!form.state.trim()) errors.state = 'Estado obrigatório';
   return errors;
 }
 

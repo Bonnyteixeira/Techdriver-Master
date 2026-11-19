@@ -156,7 +156,7 @@ describe('Etapa 1 — OTP de telefone (RN-038)', () => {
 function corpoPassageiro(extra: Record<string, unknown> = {}) {
   return {
     tenantId: TENANT, name: 'Passageira', lastName: 'E2E', email: EMAIL_PASS, phone: FONE_PASS, cpf: CPF_PASSAGEIRO,
-    birthDate: '1990-01-01', password: SENHA, biometricOptIn: false,
+    birthDate: '1990-01-01', password: SENHA, biometricOptIn: false, zipCode: '15810-476', address: 'Rua Caldas Novas', addressNumber: '95', neighborhood: 'Cidade Jardim', city: 'Catanduva', state: 'SP',
     paymentPreferences: { aceitaDinheiro: true },
     consents: { termosUso: true, politicaPrivacidade: true, lgpd: true, regrasUso: true, marketing: false },
     termos: ['TERMOS_USO', 'POLITICA_PRIVACIDADE', 'LGPD', 'REGRAS_USO'].map((documentType) => ({ documentType, versao: '1.0' })),
@@ -216,7 +216,7 @@ describe('Etapa 1 — login e prontidão do tenant (RN-036)', () => {
 function corpoMotorista(tok: string, extra: Record<string, unknown> = {}) {
   return {
     tenantId: TENANT, name: 'Motorista E2E', email: EMAIL_MOT, phone: FONE_MOT, phoneVerificationToken: tok,
-    cpf: CPF_MOTORISTA, birthDate: '1985-05-05', sexo: 'MASCULINO',
+    cpf: CPF_MOTORISTA, birthDate: '1985-05-05', sexo: 'MASCULINO', zipCode: '15810-476', address: 'Rua Caldas Novas', addressNumber: '95', neighborhood: 'Cidade Jardim', city: 'Catanduva', state: 'SP',
     cnhNumero: `9${TS.replace(/\D/g, '').padEnd(10, '7')}`.slice(0, 11), cnhCategoria: 'B', cnhValidade: '2099-12-31',
     vehicle: { marca: 'Fiat', modelo: 'Argo', ano: 2022, cor: 'Prata', placa: `E2E${TS.slice(-4).toUpperCase()}`.slice(0, 7), serviceCategoryId: categoriaId },
     vehiclePhotos: [{ tipo: 'FRONTAL', dataUrl: PNG }, { tipo: 'TRASEIRA', dataUrl: PNG }],

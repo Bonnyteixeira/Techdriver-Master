@@ -84,13 +84,6 @@ export default function AddressScreen() {
     navigation.navigate(Routes.PASSENGER_REG_CREDENTIALS);
   };
 
-  const handleSkip = () => {
-    setPersonal({
-      zipCode: '', country: '', address: '', addressNumber: '', addressComplement: '', neighborhood: '', city: '', state: '',
-    });
-    navigation.navigate(Routes.PASSENGER_REG_CREDENTIALS);
-  };
-
   return (
     <ScreenBackground>
       <View style={styles.container}>
@@ -103,12 +96,12 @@ export default function AddressScreen() {
             </Text>
             <Text style={styles.section}>Endereço</Text>
             <Text style={styles.hint}>
-              Opcional — digite seu CEP e completamos o país, estado, cidade e endereço pra você. Você pode pular esta etapa e adicionar depois.
+              Digite seu CEP e completamos o país, estado, cidade e endereço pra você. Campos com <Text style={{ color: colors.error }}>*</Text> são obrigatórios.
             </Text>
 
             <View style={styles.cepRow}>
               <View style={styles.cepInput}>
-                <Input dark label="CEP" value={form.zipCode}
+                <Input dark required label="CEP" value={form.zipCode}
                   onChangeText={handleCepChange}
                   keyboardType="numeric" maxLength={9}
                   placeholder="00000-000" error={errors.zipCode} />
@@ -119,15 +112,15 @@ export default function AddressScreen() {
 
             <Input dark label="País" value={form.country} editable={false} />
 
-            <Input dark label="Endereço" value={form.address}
+            <Input dark required label="Endereço" value={form.address}
               onChangeText={(v) => update('address', v)}
-              placeholder="Rua, avenida..." />
+              placeholder="Rua, avenida..." error={errors.address} />
 
             <View style={styles.row}>
               <View style={styles.half}>
-                <Input dark label="Número" value={form.addressNumber}
+                <Input dark required label="Número" value={form.addressNumber}
                   onChangeText={(v) => update('addressNumber', v)}
-                  keyboardType="numeric" placeholder="123" />
+                  keyboardType="numeric" placeholder="123" error={errors.addressNumber} />
               </View>
               <View style={styles.half}>
                 <Input dark label="Complemento" value={form.addressComplement}
@@ -136,29 +129,25 @@ export default function AddressScreen() {
               </View>
             </View>
 
-            <Input dark label="Bairro" value={form.neighborhood}
+            <Input dark required label="Bairro" value={form.neighborhood}
               onChangeText={(v) => update('neighborhood', v)}
-              placeholder="Bairro" />
+              placeholder="Bairro" error={errors.neighborhood} />
 
             <View style={styles.row}>
               <View style={styles.half}>
-                <Input dark label="Cidade" value={form.city}
+                <Input dark required label="Cidade" value={form.city}
                   onChangeText={(v) => update('city', v)}
-                  placeholder="Sua cidade" />
+                  placeholder="Sua cidade" error={errors.city} />
               </View>
               <View style={styles.half}>
-                <Input dark label="Estado" value={form.state}
+                <Input dark required label="Estado" value={form.state}
                   onChangeText={(v) => update('state', v.toUpperCase())}
-                  maxLength={2} autoCapitalize="characters" placeholder="UF" />
+                  maxLength={2} autoCapitalize="characters" placeholder="UF" error={errors.state} />
               </View>
             </View>
 
             <TouchableOpacity style={styles.btnPrimary} onPress={handleNext} activeOpacity={0.85}>
               <Text style={styles.btnText}>Continuar  →</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.skipBtn} onPress={handleSkip}>
-              <Text style={styles.skipText}>Pular esta etapa</Text>
             </TouchableOpacity>
           </ScrollView>
         </KeyboardAvoidingView>

@@ -58,15 +58,17 @@ export class RegisterPassengerDto {
   @ApiProperty() @IsNotEmpty() @IsString() cpf: string;
   @ApiProperty() @IsDateString() birthDate: string;
 
-  // Endereço — opcional, nenhum campo bloqueia o cadastro (BR-PASS-002).
-  @ApiPropertyOptional() @IsOptional() @IsString() zipCode?: string;
+  // Endereço — OBRIGATÓRIO (BR-PASS-002 revisada em 2026-11-18, decisão do
+  // dono; antes era opcional e a etapa podia ser pulada no app). País e
+  // complemento seguem opcionais.
+  @ApiProperty() @IsString() @Matches(/^\d{5}-?\d{3}$/, { message: 'CEP inválido' }) zipCode: string;
   @ApiPropertyOptional() @IsOptional() @IsString() country?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() address?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() addressNumber?: string;
+  @ApiProperty() @IsString() @IsNotEmpty({ message: 'Endereço obrigatório' }) address: string;
+  @ApiProperty() @IsString() @IsNotEmpty({ message: 'Número do endereço obrigatório' }) addressNumber: string;
   @ApiPropertyOptional() @IsOptional() @IsString() addressComplement?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() neighborhood?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() city?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() state?: string;
+  @ApiProperty() @IsString() @IsNotEmpty({ message: 'Bairro obrigatório' }) neighborhood: string;
+  @ApiProperty() @IsString() @IsNotEmpty({ message: 'Cidade obrigatória' }) city: string;
+  @ApiProperty() @IsString() @IsNotEmpty({ message: 'Estado obrigatório' }) state: string;
 
   // ─── Etapa 01 — Verificação de identidade ───────────────────────────────
   @ApiPropertyOptional() @IsOptional() @IsSafeFileBase64() selfieBase64?: string;
