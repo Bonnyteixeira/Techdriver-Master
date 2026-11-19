@@ -3263,7 +3263,14 @@ export class CorridasService {
     const novo = dto.recebido ? 'RECEBIDO' : 'NAO_PAGO';
     const claim = await this.corridasRepository.update(
       { id: corridaId, dinheiroStatus: 'PENDENTE' } as any,
-      { dinheiroStatus: novo, dinheiroValorRecebido: valorRecebido, dinheiroTroco: troco, dinheiroConfirmadoAt: new Date() },
+      {
+        dinheiroStatus: novo, dinheiroValorRecebido: valorRecebido, dinheiroTroco: troco, dinheiroConfirmadoAt: new Date(),
+        // Achado no teste ponta a ponta: a corrida em dinheiro ficava com
+        // pagamentoStatus PENDENTE para sempre — o recibo do painel mostrava
+        // "Dinheiro · Pendente" numa corrida paga, e "não pagou" nunca virava
+        // RECUSADO (Segurança & Risco conta não-pagamentos por esse status).
+        pagamentoStatus: dto.recebido ? PagamentoStatus.APROVADO : PagamentoStatus.RECUSADO,
+      },
     );
     if (!claim.affected) {
       const atual = await this.findOne(corridaId);

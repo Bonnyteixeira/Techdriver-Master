@@ -2618,7 +2618,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         await service.confirmarDinheiroComoMotorista('corrida-1', 'user-mot', { recebido: true, valorRecebido: 50 });
         expect(mockCorridasRepo.update).toHaveBeenCalledWith(
           { id: 'corrida-1', dinheiroStatus: 'PENDENTE' },
-          expect.objectContaining({ dinheiroStatus: 'RECEBIDO', dinheiroValorRecebido: 50, dinheiroTroco: 2.5 }),
+          expect.objectContaining({ dinheiroStatus: 'RECEBIDO', dinheiroValorRecebido: 50, dinheiroTroco: 2.5, pagamentoStatus: PagamentoStatus.APROVADO }),
         );
       });
 
@@ -2639,7 +2639,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       it('não pagou: devolve a comissão ao motorista, estorna a retenção da franquia e audita', async () => {
         mockCorridasRepo.findOne.mockResolvedValue(finalizadaDinheiro());
         await service.confirmarDinheiroComoMotorista('corrida-1', 'user-mot', { recebido: false });
-        expect(mockCorridasRepo.update).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ dinheiroStatus: 'NAO_PAGO', dinheiroTroco: null }));
+        expect(mockCorridasRepo.update).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ dinheiroStatus: 'NAO_PAGO', dinheiroTroco: null, pagamentoStatus: PagamentoStatus.RECUSADO }));
         expect(mockWalletsService.creditSettlement).toHaveBeenCalledWith(expect.objectContaining({
           ownerId: 'motorista-1', amount: 9.5, referenceId: 'corrida-1', type: 'ESTORNO',
         }));
