@@ -140,12 +140,18 @@ export default function LoginScreen() {
     secureStorage.setRememberMe(next).catch(() => {});
   };
 
-  // Login pela digital/rosto — só aparece quando este aparelho guarda a
-  // credencial biométrica (ativada no cadastro, no modal pós-login ou em
-  // Segurança) e a biometria do sistema continua disponível.
+  // Login pela digital/rosto (passageiro e motorista — mesma tela). Pedido do
+  // dono (2026-11-18): o botão aparece SEMPRE que o aparelho tem biometria
+  // cadastrada — antes só aparecia se ela já tivesse sido ativada neste
+  // aparelho, e quem nunca ativou não via opção nenhuma. Sem a credencial
+  // ainda, o toque explica que a 1ª vez é com senha e reabre a oferta de
+  // ativação logo após esse login (a digital precisa ficar vinculada à conta
+  // — nunca dá pra pular a senha na primeira vez).
   const [bioIcon, setBioIcon] = useState<BiometricIconType | null>(null);
+  const [bioCredencial, setBioCredencial] = useState(false);
   const [bioLoading, setBioLoading] = useState(false);
   const [bioMessage, setBioMessage] = useState<string | null>(null);
+  const [bioAviso, setBioAviso] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -154,7 +160,10 @@ export default function LoginScreen() {
           authService.hasBiometricLoginCredential(),
           biometrics.isAvailable(),
         ]);
-        if (hasCredential && available) setBioIcon(await biometrics.getIconType());
+        if (available) {
+          setBioCredencial(hasCredential);
+          setBioIcon(await biometrics.getIconType());
+        }
       } catch {
         // sem biometria — só o login por e-mail e senha
       }
@@ -163,6 +172,11 @@ export default function LoginScreen() {
 
   const handleBiometricLogin = async () => {
     setBioMessage(null);
+    if (!bioCredencial) {
+      await secureStorage.clearBiometricPromptSeen().catch(() => {});
+      setBioAviso(`Para ativar o acesso por ${bioIcon === 'face' ? 'reconhecimento facial' : 'digital'}, entre uma vez com e-mail e senha. Logo em seguida vamos pedir a sua ${bioIcon === 'face' ? 'face' : 'digital'} para ativar.`);
+      return;
+    }
     setBioLoading(true);
     try {
       await loginWithBiometrics();
@@ -301,6 +315,9 @@ export default function LoginScreen() {
               </TouchableOpacity>
             )}
             {bioMessage && <Text style={styles.bioMessage}>{bioMessage}</Text>}
+            {bioAviso && !bioMessage && (
+              <Text style={[styles.bioMessage, { color: accentText }]} accessibilityLiveRegion="polite">{bioAviso}</Text>
+            )}
           </View>
 
         </KeyboardAvoidingView>

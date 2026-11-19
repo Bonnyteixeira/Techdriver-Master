@@ -98,6 +98,13 @@ export const secureStorage = {
     await SecureStore.setItemAsync(StorageKeys.BIOMETRIC_PROMPT_SEEN, 'true');
   },
 
+  // Tocou em "Entrar com digital" no login sem ter a digital ativada neste
+  // aparelho: a oferta de ativação volta a aparecer depois do próximo login
+  // com senha, mesmo que antes tenha sido recusada.
+  async clearBiometricPromptSeen(): Promise<void> {
+    await SecureStore.deleteItemAsync(StorageKeys.BIOMETRIC_PROMPT_SEEN);
+  },
+
   // "Permanecer Conectado" — padrão true (comportamento de sempre); só
   // grava algo quando o motorista desativa, pra não escrever no boot de
   // todo mundo que nunca mexeu na tela de Segurança.
