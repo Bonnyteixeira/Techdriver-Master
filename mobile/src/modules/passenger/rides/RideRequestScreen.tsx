@@ -125,6 +125,7 @@ export default function RideRequestScreen() {
   const [query, setQuery] = useState('');
   const [suggestions, setSuggestions] = useState<PlaceSuggestionDto[]>([]);
   const [searching, setSearching] = useState(false);
+  const [buscaIndisponivel, setBuscaIndisponivel] = useState(false);
   const sessionTokenRef = useRef(genSessionToken());
 
   const [recent, setRecent] = useState<RecentDestinationDto[]>([]);
@@ -300,12 +301,14 @@ export default function RideRequestScreen() {
 
   // ── Autocomplete (Places API New) — debounced enquanto digita ──
   useEffect(() => {
-    if (phase !== 'search' || !query.trim()) { setSuggestions([]); setSearching(false); return; }
+    if (phase !== 'search' || !query.trim()) { setSuggestions([]); setSearching(false); setBuscaIndisponivel(false); return; }
     setSearching(true);
     const id = setTimeout(() => {
       rideRequestService.placesAutocomplete(query, sessionTokenRef.current, origin?.lat, origin?.lng)
-        .then(setSuggestions)
-        .catch(() => setSuggestions([]))
+        .then((r) => { setSuggestions(r); setBuscaIndisponivel(false); })
+        // Falha (sem chave do Google, Google fora, rede) NÃO é "nenhum
+        // resultado" — antes o passageiro achava que o endereço não existia.
+        .catch(() => { setSuggestions([]); setBuscaIndisponivel(true); })
         .finally(() => setSearching(false));
     }, AUTOCOMPLETE_DEBOUNCE_MS);
     return () => clearTimeout(id);
@@ -573,7 +576,11 @@ export default function RideRequestScreen() {
           <ScrollView style={s.searchList} keyboardShouldPersistTaps="handled">
             {showingResults ? (
               suggestions.length === 0 && !searching ? (
-                <Text style={s.emptyHint}>Nenhum resultado para "{query}"</Text>
+                <Text style={s.emptyHint}>
+                  {buscaIndisponivel
+                    ? 'Busca de endereços indisponível no momento. Tente de novo em instantes.'
+                    : `Nenhum resultado para "${query}"`}
+                </Text>
               ) : (
                 suggestions.map((sug) => (
                   <TouchableOpacity key={sug.placeId} style={s.resultRow} onPress={() => handlePickSuggestion(sug)} activeOpacity={0.7}>

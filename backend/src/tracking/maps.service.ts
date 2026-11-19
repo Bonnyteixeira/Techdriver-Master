@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SettingsService } from '../settings/settings.service';
 
@@ -269,8 +269,18 @@ export class MapsService {
     input: string, sessionToken: string, lat?: number, lng?: number,
     restricao?: { sul: number; oeste: number; norte: number; leste: number } | null,
   ): Promise<PlaceSuggestion[]> {
+    if (!input.trim()) return [];
     const apiKey = await this.resolveApiKey();
-    if (!apiKey || !input.trim()) return [];
+    // Achado no teste no aparelho: sem chave (ou com o Google recusando) a
+    // busca devolvia sucesso com lista vazia e o app dizia "Nenhum resultado
+    // para …", como se o endereço não existisse. Agora é 503 explícito.
+    if (!apiKey) {
+      throw new ServiceUnavailableException({
+        code: 'MAPS_NOT_CONFIGURED',
+        message: 'Busca de endereços indisponível no momento.',
+      });
+    }
+    let data: any;
     try {
       const params = new URLSearchParams({
         input, key: apiKey, language: 'pt-BR', components: 'country:br', sessiontoken: sessionToken,
@@ -282,20 +292,21 @@ export class MapsService {
         params.set('radius', '30000');
       }
       const res = await fetch(`https://maps.googleapis.com/maps/api/place/autocomplete/json?${params}`);
-      const data = await res.json() as any;
-      if (data.status !== 'OK') {
-        if (data.status !== 'ZERO_RESULTS') this.logger.warn(`Places Autocomplete falhou (${data.status}) ${data.error_message ?? ''}`.trim());
-        return [];
-      }
-      return (data.predictions ?? []).map((p: any) => ({
-        placeId: p.place_id,
-        mainText: p.structured_formatting?.main_text ?? p.description ?? '',
-        secondaryText: p.structured_formatting?.secondary_text ?? null,
-      }));
+      data = await res.json();
     } catch (err) {
       this.logger.error('Places Autocomplete error:', err.message);
-      return [];
+      throw new ServiceUnavailableException({ code: 'MAPS_UNAVAILABLE', message: 'Busca de endereços indisponível no momento.' });
     }
+    if (data?.status === 'ZERO_RESULTS') return [];
+    if (data?.status !== 'OK') {
+      this.logger.warn(`Places Autocomplete falhou (${data?.status}) ${data?.error_message ?? ''}`.trim());
+      throw new ServiceUnavailableException({ code: 'MAPS_UNAVAILABLE', message: 'Busca de endereços indisponível no momento.' });
+    }
+    return (data.predictions ?? []).map((p: any) => ({
+      placeId: p.place_id,
+      mainText: p.structured_formatting?.main_text ?? p.description ?? '',
+      secondaryText: p.structured_formatting?.secondary_text ?? null,
+    }));
   }
 
   // Resolve um placeId escolhido nas sugestões pra lat/lng+endereço formatado

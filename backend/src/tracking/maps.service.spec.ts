@@ -70,6 +70,22 @@ describe('MapsService.placesAutocomplete — COMP-F1-03', () => {
     expect(url.searchParams.get('location')).toBeNull();
   });
 
+  it('sem chave do Google: 503 MAPS_NOT_CONFIGURED (antes: lista vazia = "Nenhum resultado")', async () => {
+    settings.findAll.mockResolvedValue({});
+    await expect(maps.placesAutocomplete('rua', 's1')).rejects.toMatchObject({ status: 503, response: { code: 'MAPS_NOT_CONFIGURED' } });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('Google recusa (REQUEST_DENIED): 503 MAPS_UNAVAILABLE', async () => {
+    fetchMock.mockResolvedValue({ json: async () => ({ status: 'REQUEST_DENIED', error_message: 'key inválida' }) });
+    await expect(maps.placesAutocomplete('rua', 's1')).rejects.toMatchObject({ status: 503, response: { code: 'MAPS_UNAVAILABLE' } });
+  });
+
+  it('ZERO_RESULTS continua sendo lista vazia (endereço realmente não encontrado)', async () => {
+    fetchMock.mockResolvedValue({ json: async () => ({ status: 'ZERO_RESULTS' }) });
+    await expect(maps.placesAutocomplete('xyz', 's1')).resolves.toEqual([]);
+  });
+
   it('sem área configurada: só o viés pela posição do passageiro (como antes)', async () => {
     await maps.placesAutocomplete('rua', 's1', -21.1, -47.8, null);
     const url = new URL(fetchMock.mock.calls[0][0]);
