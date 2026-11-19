@@ -5,7 +5,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
-import { ScreenBackground, ScreenHeader } from '@shared/components';
+import { ScreenBackground, ScreenHeader, LOGO_CLIP_TOP } from '@shared/components';
 import { useAuth } from '@core/auth/AuthContext';
 import { getSocket, entrarNaSalaDaCorrida, aoReconectar } from '@core/api/socket';
 import { mensagemDeFalhaDeCarga, mensagemDoServidor } from '@shared/utils/falhaDeCarga';
@@ -136,7 +136,9 @@ export default function ChatCorridaScreen() {
 function createStyles(c: ThemeColors, theme: ThemeMode) {
   const textColor = theme === 'gold' ? c.authText : c.text;
   return StyleSheet.create({
-    container: { flex: 1 },
+    // Título e mensagens abaixo da logo (pedido do dono, 2026-11-18): antes o
+    // cabeçalho ficava acima da logo e as conversas passavam por cima dela.
+    container: { flex: 1, paddingTop: LOGO_CLIP_TOP },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     lista: { paddingHorizontal: 16, paddingBottom: 12, flexGrow: 1 },
     vazio: { textAlign: 'center', color: c.authTextSecondary, marginTop: 24, fontSize: 13 },

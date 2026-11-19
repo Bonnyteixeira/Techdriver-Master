@@ -18,6 +18,13 @@ import { ThemeContext } from '@shared/theme';
 // devem reservar este espaço como paddingTop pra não cobrir a logo.
 export const LOGO_SAFE_TOP = Dimensions.get('window').height * 0.16;
 
+// Onde a logo TERMINA (19% + folga). Achado no teste no aparelho (2026-11-18):
+// com só `paddingTop: LOGO_SAFE_TOP` dentro do ScrollView, o conteúdo começa
+// abaixo da logo mas, ao rolar, passa POR CIMA dela. Telas roláveis devem
+// começar a área de rolagem aqui (`style={{ marginTop: LOGO_CLIP_TOP }}` no
+// ScrollView): o conteúdo some ao chegar na logo em vez de cobri-la.
+export const LOGO_CLIP_TOP = Dimensions.get('window').height * 0.2;
+
 // Correção Gold (relatado: "menu lateral do tema gold não dá pra ler os
 // textos"): a imagem de fundo do Gold (Background-Gold.png) é clara/creme,
 // igual à família "auth" do tema — mas os tokens genéricos (text/surface/

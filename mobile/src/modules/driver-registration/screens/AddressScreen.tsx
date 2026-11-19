@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, KeyboardAvoidingV
 import { useNavigation } from '@react-navigation/native';
 import { Input } from '@shared/components/Input';
 import { StepHeader } from '@shared/components/StepHeader';
-import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
+import { ScreenBackground, LOGO_CLIP_TOP } from '@shared/components';
 import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { maskCEP } from '@shared/utils/masks';
 import { Routes } from '@navigation/routes';
@@ -16,8 +16,9 @@ function createStyles(c: ThemeColors, theme: ThemeMode) {
   const textColor = theme === 'gold' ? c.authText : c.text;
   const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
-    container: { flex: 1 },
-    scroll: { flexGrow: 1, paddingHorizontal: 20, paddingTop: LOGO_SAFE_TOP, paddingBottom: 32 },
+    container: { flex: 1 },
+    scrollArea: { flex: 1, marginTop: LOGO_CLIP_TOP },
+    scroll: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 32 },
     title: { fontSize: 22, fontWeight: '700', color: textColor, marginBottom: 14 },
     titleAccent: { color: accentText },
     section: { fontSize: 13, fontWeight: '700', color: accentText, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 8 },
@@ -95,7 +96,7 @@ export default function AddressScreen() {
     <ScreenBackground>
       <View style={styles.container}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-          <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+          <ScrollView style={styles.scrollArea} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
             <StepHeader current={STEP.ADDRESS} total={TOTAL_REGISTRATION_STEPS} onBack={() => navigation.goBack()} />
 
             <Text style={styles.title}>
