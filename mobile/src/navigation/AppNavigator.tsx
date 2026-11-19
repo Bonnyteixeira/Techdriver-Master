@@ -149,8 +149,11 @@ export default function AppNavigator() {
       {isDriverActive && <DriverRideOfferOverlay />}
       {/* P0-17 — GPS e alerta de oferta em segundo plano enquanto Online. */}
       {isDriverActive && <GpsSegundoPlanoController />}
-      {/* P0-19 — retomada da corrida em curso; só depois dos gates de boot. */}
-      {sessaoApp && termosPendentes?.length === 0 && primerPendente === false
+      {/* P0-19 — retomada da corrida em curso; só depois dos gates de boot E
+          com o onboarding concluído — senão navegava para a corrida com a
+          raiz ainda no Onboarding ("NAVIGATE … was not handled", achado no
+          teste no aparelho) e o passageiro não via a corrida em andamento. */}
+      {onboardingDone && sessaoApp && termosPendentes?.length === 0 && primerPendente === false
         && (user?.role === 'passenger' || driverOperational === true) && <ActiveRideResumeGate key={user?.id} />}
     </NavigationContainer>
   );
