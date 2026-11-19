@@ -19,9 +19,14 @@ import { TenantReadinessService } from '../tenants/tenant-readiness.service';
 import { PhoneVerificationService } from '../phone-verification/phone-verification.service';
 import { PhoneVerificationPurpose } from '../phone-verification/entities/phone-verification.entity';
 import { PublicoTermo } from '../legal-terms/entities/legal-term.entity';
+import { StorageService } from '../storage/storage.service';
+import { StoredFile } from '../storage/storage-provider.interface';
+import { nomeArquivoSeguro, validarImagemDataUrl } from '../common/utils/imagem-segura.util';
 
 // Marketing é opt-in avulso (não é documento legal versionado).
 const MARKETING_OPT_IN_VERSION = 'opt-in';
+// Mesmo teto do autocadastro do motorista (driver-registration.service.ts).
+const SELFIE_MAX_BYTES = 3 * 1024 * 1024;
 
 export interface PassengerRegistrationResult {
   access_token: string;
@@ -41,7 +46,22 @@ export class PassengerRegistrationService {
     private readonly legalTermsService: LegalTermsService,
     private readonly phoneVerificationService: PhoneVerificationService,
     private readonly tenantReadiness: TenantReadinessService,
+    private readonly storage: StorageService,
   ) {}
+
+  // Achado no teste ponta a ponta (2026-11-18): a selfie era gravada como
+  // base64 montado à mão direto em profile_photo_url — sem validar o tipo
+  // real da imagem e sem passar pelo StorageService, então viajava inteira em
+  // toda oferta ao motorista mesmo com STORAGE_PROVIDER=s3. Agora segue o
+  // mesmo caminho do motorista (F0-04).
+  private async subirSelfie(base64OuDataUrl: string, tenantId: string): Promise<StoredFile> {
+    const dataUrl = /^data:/.test(base64OuDataUrl) ? base64OuDataUrl : `data:image/jpeg;base64,${base64OuDataUrl}`;
+    const img = await validarImagemDataUrl(dataUrl, SELFIE_MAX_BYTES);
+    return this.storage.upload({
+      dataUrl: img.dataUrl, fileName: nomeArquivoSeguro(undefined, `selfie.${img.mime.split('/')[1]}`),
+      mimeType: img.mime, folder: `passageiros/${tenantId}`,
+    });
+  }
 
   async register(dto: RegisterPassengerDto, ip?: string): Promise<PassengerRegistrationResult> {
     if (!isValidCpf(dto.cpf)) throw new BadRequestException('CPF inválido');
@@ -71,6 +91,8 @@ export class PassengerRegistrationService {
       TERMOS_USO: !!termosUso, POLITICA_PRIVACIDADE: !!politicaPrivacidade, LGPD: !!lgpd, REGRAS_USO: !!regrasUso,
     };
     const termosAceitos = (dto.termos ?? []).filter((t) => mapaBool[t.documentType] !== false);
+
+    const selfie = dto.selfieBase64 ? await this.subirSelfie(dto.selfieBase64, dto.tenantId) : null;
 
     const { user, passageiro } = await this.dataSource.transaction(async (manager: EntityManager) => {
       const termosVigentes = await this.legalTermsService.validarAceites(PublicoTermo.PASSAGEIRO, termosAceitos, manager);
@@ -163,7 +185,7 @@ export class PassengerRegistrationService {
           city: dto.city ?? tenant.city,
           state: dto.state ?? tenant.state,
           status: PassageiroStatus.ATIVO,
-          profilePhotoUrl: dto.selfieBase64 ? `data:image/jpeg;base64,${stripDataUriPrefix(dto.selfieBase64)}` : undefined,
+          profilePhotoUrl: selfie?.url ?? undefined,
           referralCode,
           referredBy,
           aceitaDinheiro: dto.paymentPreferences.aceitaDinheiro,
@@ -206,6 +228,11 @@ export class PassengerRegistrationService {
       });
 
       return { user: savedUser, passageiro: savedPassageiro };
+    }).catch(async (err) => {
+      // Cadastro recusado (e-mail/CPF duplicado, termos, OTP…): não deixa a
+      // selfie órfã no storage.
+      if (selfie) await this.storage.delete(selfie.provider, selfie.key).catch(() => undefined);
+      throw err;
     });
 
     // Efeitos colaterais não-transacionais (sessão + consentimentos + auditoria
@@ -236,9 +263,4 @@ export class PassengerRegistrationService {
     const safeUser = await this.usersService.findOne(user.id);
     return { ...tokens, user: safeUser, passageiro };
   }
-}
-
-function stripDataUriPrefix(value: string): string {
-  const match = value.match(/^data:[^;]+;base64,(.*)$/s);
-  return match ? match[1] : value;
 }

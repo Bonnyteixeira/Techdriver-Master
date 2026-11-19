@@ -1,3 +1,4 @@
+import { StorageService } from '../storage/storage.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getDataSourceToken } from '@nestjs/typeorm';
 import { PassengerRegistrationService } from './passenger-registration.service';
@@ -33,6 +34,12 @@ const mockLegalTerms = { validarAceites: jest.fn(), registrarAceites: jest.fn() 
 const mockReferralsService = { registrarIndicacaoPassageiro: jest.fn() };
 const mockUsersService = { findOne: jest.fn() };
 
+// Selfie passa pelo StorageService (provider local devolve a própria data URL).
+const mockStorage = {
+  upload: jest.fn(async (i: any) => ({ url: i.dataUrl, key: null, provider: 'local' })),
+  delete: jest.fn(async () => undefined),
+};
+
 describe('PassengerRegistrationService', () => {
   let service: PassengerRegistrationService;
 
@@ -49,6 +56,7 @@ describe('PassengerRegistrationService', () => {
         { provide: TenantReadinessService, useValue: mockReadiness },
         { provide: ReferralsService, useValue: mockReferralsService },
         { provide: UsersService, useValue: mockUsersService },
+        { provide: StorageService, useValue: mockStorage },
       ],
     }).compile();
 
@@ -118,6 +126,40 @@ describe('PassengerRegistrationService', () => {
     expect(repos.passageiro.create).toHaveBeenCalledWith(expect.objectContaining({
       referralCode: expect.stringMatching(/^[A-Z0-9]{6}$/),
     }));
+  });
+
+  // Teste ponta a ponta (2026-11-18): selfie era base64 cru gravado à mão no
+  // banco, sem validar a imagem — agora passa pelo StorageService.
+  describe('selfie', () => {
+    const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+    it('sobe pelo StorageService e grava a url devolvida', async () => {
+      const { manager, repos } = buildManagerMock();
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+      mockStorage.upload.mockResolvedValueOnce({ url: 'https://cdn.exemplo/selfie.png', key: 'k1', provider: 's3' });
+
+      await service.register(baseDto({ selfieBase64: PNG }));
+
+      expect(mockStorage.upload).toHaveBeenCalledWith(expect.objectContaining({ mimeType: 'image/png', folder: expect.stringMatching(/^passageiros\//) }));
+      expect(repos.passageiro.create).toHaveBeenCalledWith(expect.objectContaining({ profilePhotoUrl: 'https://cdn.exemplo/selfie.png' }));
+    });
+
+    it('arquivo que não é imagem é recusado antes de qualquer gravação', async () => {
+      await expect(service.register(baseDto({ selfieBase64: 'data:image/png;base64,' + Buffer.from('nao sou imagem').toString('base64') })))
+        .rejects.toThrow();
+      expect(mockStorage.upload).not.toHaveBeenCalled();
+      expect(mockDataSource.transaction).not.toHaveBeenCalled();
+    });
+
+    it('cadastro recusado na transação apaga a selfie já enviada (sem arquivo órfão)', async () => {
+      const { manager, repos } = buildManagerMock();
+      repos.tenant.findOne.mockResolvedValue(null);
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+      mockStorage.upload.mockResolvedValueOnce({ url: 'https://cdn.exemplo/s.png', key: 'k2', provider: 's3' });
+
+      await expect(service.register(baseDto({ selfieBase64: PNG }))).rejects.toThrow();
+      expect(mockStorage.delete).toHaveBeenCalledWith('s3', 'k2');
+    });
   });
 
   it('grava userId do Passageiro apontando pro User recém-criado (gap real: Passageiro não tinha vínculo com a conta de login)', async () => {

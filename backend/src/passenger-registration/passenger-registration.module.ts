@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { LgpdModule } from '../lgpd/lgpd.module';
 import { ReferralsModule } from '../referrals/referrals.module';
+import { StorageModule } from '../storage/storage.module';
 import { PassengerRegistrationService } from './passenger-registration.service';
 import { PassengerRegistrationController } from './passenger-registration.controller';
 
@@ -9,7 +10,7 @@ import { PassengerRegistrationController } from './passenger-registration.contro
 // DataSource.getRepository()/dataSource.transaction() direto — mesmo padrão
 // de DriverRegistrationModule (driver-registration/driver-registration.module.ts).
 @Module({
-  imports: [AuthModule, LgpdModule, ReferralsModule],
+  imports: [AuthModule, LgpdModule, ReferralsModule, StorageModule],
   controllers: [PassengerRegistrationController],
   providers: [PassengerRegistrationService],
 })
