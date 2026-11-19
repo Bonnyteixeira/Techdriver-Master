@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Alert, Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { connectSocket, getSocket } from '@core/api/socket';
 import { navigationRef, navegarNoApp } from '@navigation/navigationRef';
 import { Routes } from '@navigation/routes';
@@ -75,7 +76,19 @@ async function ensureAndroidChannels() {
 // Emuladores Android com Google Play também podem receber push. Caso o ambiente
 // não suporte token nativo, a chamada abaixo falha e o log torna a configuração
 // ausente visível, em vez de o painel aparentar uma entrega bem-sucedida.
+export function rodandoNoExpoGo(): boolean {
+  return Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+}
+
 async function registerDeviceToken() {
+  // Expo Go (SDK 53+) NÃO suporta push remoto — getDevicePushTokenAsync
+  // sempre falha lá. Antes isso virava o alerta "Push não configurado … confira
+  // a configuração do Firebase", e o dono do produto ia conferir uma chave
+  // FCM que estava certa. Só o APK de verdade (dev build/EAS) registra token.
+  if (rodandoNoExpoGo()) {
+    console.info('[push] Expo Go não suporta push remoto — o registro do token só acontece no APK (dev build/EAS).');
+    return;
+  }
   const current = await Notifications.getPermissionsAsync();
   let status = current.status;
   if (status !== 'granted') {
