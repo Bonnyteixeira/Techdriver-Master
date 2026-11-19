@@ -67,6 +67,15 @@ export default function TermsScreen() {
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const toggle = (field: keyof typeof consents) => setConsents((c) => ({ ...c, [field]: !c[field] }));
+  const aceiteUnico = consents.termosUso && consents.politicaPrivacidade && consents.lgpd && consents.regrasUso;
+  const toggleAceiteUnico = () => {
+    const v = !aceiteUnico;
+    setConsents((c) => ({ ...c, termosUso: v, politicaPrivacidade: v, lgpd: v, regrasUso: v }));
+    if (v) setErrors({});
+  };
+  const erroAceiteUnico = errors.termosUso || errors.politicaPrivacidade || errors.lgpd || errors.regrasUso
+    ? 'Para criar a conta, é preciso aceitar os termos.'
+    : undefined;
 
   // Diferente do motorista (que tem status PENDENTE/EM_ANALISE e por isso
   // mostra uma tela de conclusão própria), o passageiro já sai ATIVO — não
@@ -168,24 +177,15 @@ export default function TermsScreen() {
             </Text>
           </ScrollView>
 
+          {/* Aceite ÚNICO (pedido do dono, 2026-11-18) — antes eram 4 caixas.
+              Marcar aqui registra os 4 consentimentos e cada termo com a
+              versão (o backend segue gravando um a um: rastreabilidade LGPD).
+              O tratamento de dados e os avisos da corrida ficam explícitos
+              no texto; ofertas de marketing seguem opcionais e separadas
+              (consentimento livre, LGPD art. 8º). */}
           <View style={styles.checkRow}>
-            <Checkbox dark checked={consents.termosUso} onToggle={() => toggle('termosUso')} error={errors.termosUso}>
-              Li e aceito os Termos de Uso
-            </Checkbox>
-          </View>
-          <View style={styles.checkRow}>
-            <Checkbox dark checked={consents.politicaPrivacidade} onToggle={() => toggle('politicaPrivacidade')} error={errors.politicaPrivacidade}>
-              Li e aceito a Política de Privacidade
-            </Checkbox>
-          </View>
-          <View style={styles.checkRow}>
-            <Checkbox dark checked={consents.lgpd} onToggle={() => toggle('lgpd')} error={errors.lgpd}>
-              Autorizo o tratamento dos meus dados pessoais (LGPD)
-            </Checkbox>
-          </View>
-          <View style={styles.checkRow}>
-            <Checkbox dark checked={consents.regrasUso} onToggle={() => toggle('regrasUso')} error={errors.regrasUso}>
-              Li e aceito as Regras de Utilização do Serviço
+            <Checkbox dark checked={aceiteUnico} onToggle={toggleAceiteUnico} error={erroAceiteUnico}>
+              Li e aceito os Termos de Uso, a Política de Privacidade e as Regras de Utilização do Serviço, autorizo o tratamento dos meus dados pessoais (LGPD) e o envio de notificações sobre as minhas corridas.
             </Checkbox>
           </View>
           <View style={styles.checkRow}>

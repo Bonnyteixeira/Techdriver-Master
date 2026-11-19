@@ -125,12 +125,17 @@ export default function ContractScreen() {
             {!scrolledToEnd && <Text style={styles.scrollHint}>Role até o fim para continuar</Text>}
 
             <View style={styles.footer}>
-              <Checkbox checked={termsAccepted} onToggle={() => setTermsAccepted((v) => !v)} dark>
+              {/* Aceite ÚNICO (mesmo padrão do passageiro, pedido do dono em
+                  2026-11-18): marca contrato + LGPD juntos; o backend segue
+                  recebendo os dois aceites separados (contractAccepted/lgpdAccepted). */}
+              <Checkbox
+                checked={termsAccepted && dataAccepted}
+                onToggle={() => { const v = !(termsAccepted && dataAccepted); setTermsAccepted(v); setDataAccepted(v); }}
+                dark
+              >
                 Li e concordo com os{' '}
-                <Text style={styles.accent}>termos do Contrato de Parceria</Text>
-              </Checkbox>
-              <Checkbox checked={dataAccepted} onToggle={() => setDataAccepted((v) => !v)} dark>
-                Autorizo o <Text style={styles.accent}>tratamento dos meus dados</Text> conforme a LGPD
+                <Text style={styles.accent}>termos do Contrato de Parceria</Text>, autorizo o{' '}
+                <Text style={styles.accent}>tratamento dos meus dados</Text> conforme a LGPD e o envio de notificações sobre corridas e ofertas de viagem.
               </Checkbox>
 
               <TouchableOpacity
