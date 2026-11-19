@@ -40,6 +40,15 @@ export default function PassengerLiveMap({
   const chaveEnquadramento = `${emViagem}-${!!motorista}`;
   useEffect(() => {
     if (!enquadrar.length) return;
+    // Achado no teste no aparelho: com um ponto só (posição do motorista
+    // ainda não chegou), fitToCoordinates ia ao zoom MÁXIMO — o passageiro via
+    // prédios em 3D e nunca o carro. Um ponto só = zoom de bairro.
+    if (enquadrar.length === 1) {
+      mapRef.current?.animateToRegion({
+        latitude: enquadrar[0].lat, longitude: enquadrar[0].lng, latitudeDelta: 0.012, longitudeDelta: 0.012,
+      }, 400);
+      return;
+    }
     mapRef.current?.fitToCoordinates(
       enquadrar.map((p) => ({ latitude: p.lat, longitude: p.lng })),
       { edgePadding: { top: 120, right: 60, bottom: bottomInset + 40, left: 60 }, animated: true },
