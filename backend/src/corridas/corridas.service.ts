@@ -3938,14 +3938,34 @@ export class CorridasService {
     const distanciaEmbarqueKm = posicaoMotorista && corrida.origemLat != null && corrida.origemLng != null
       ? +haversineKm(Number(posicaoMotorista.lat), Number(posicaoMotorista.lng), Number(corrida.origemLat), Number(corrida.origemLng)).toFixed(1)
       : 0;
-    const distanciaCorridaKm = corrida.origemLat != null && corrida.origemLng != null && corrida.destinoLat != null && corrida.destinoLng != null
-      ? +haversineKm(Number(corrida.origemLat), Number(corrida.origemLng), Number(corrida.destinoLat), Number(corrida.destinoLng)).toFixed(1)
-      : 0;
+    // RN-041 — corrida nascida de cotação mostra o preço TRAVADO nela (rota
+    // real, mesmos números que o passageiro aceitou e que finalizar() cobra).
+    // Antes estas telas recalculavam em linha reta: o passageiro confirmava
+    // R$ 14,20 e, depois do aceite, via "Valor estimado: R$ 12,20" (motorista
+    // idem, inclusive no ganho dele).
+    const cotacao = corrida.cotacaoId && this.cotacoes
+      ? await this.cotacoes.daCorrida(corrida.cotacaoId, corrida.tenantId).catch(() => null)
+      : null;
+    const distanciaCorridaKm = cotacao
+      ? +Number(cotacao.distanciaKm).toFixed(1)
+      : corrida.origemLat != null && corrida.origemLng != null && corrida.destinoLat != null && corrida.destinoLng != null
+        ? +haversineKm(Number(corrida.origemLat), Number(corrida.origemLng), Number(corrida.destinoLat), Number(corrida.destinoLng)).toFixed(1)
+        : 0;
     const tempoEmbarqueMin = kmParaMinutos(distanciaEmbarqueKm);
-    const tempoCorridaMin = kmParaMinutos(distanciaCorridaKm);
+    const tempoCorridaMin = cotacao ? Math.round(Number(cotacao.tempoMin)) : kmParaMinutos(distanciaCorridaKm);
 
-    const { categoria, servicosSolicitados, tarifaBase, totalServicos, taxasAdicionais, total } =
+    const calculado =
       await this.calcularTarifaPorDistancia(corrida.tenantId, distanciaCorridaKm, tempoCorridaMin, corrida.categoriaId, corrida.serviceOptionIds);
+    const { categoria, servicosSolicitados } = calculado;
+    let { tarifaBase, totalServicos, taxasAdicionais, total } = calculado;
+    if (cotacao) {
+      tarifaBase = Number(cotacao.tarifaBase);
+      totalServicos = Number(cotacao.totalServicos);
+      taxasAdicionais = Number(cotacao.taxasAdicionais);
+      total = Number(cotacao.total);
+    } else if (corrida.valorCotado != null) {
+      total = Number(corrida.valorCotado);
+    }
 
     return {
       categoria, servicosSolicitados, posicaoMotorista,
