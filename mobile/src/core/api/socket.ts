@@ -32,6 +32,12 @@ export function getSocket(): Socket {
   socket = io(url, {
     path,
     transports: ['websocket', 'polling'],
+    // Sem isto o cliente NÃO cai para polling quando o WebSocket falha — e
+    // em dev o app fala com o backend pelo proxy do Metro (/backend-proxy),
+    // que só repassa HTTP comum (sem `upgrade`): nenhum evento em tempo real
+    // chegava (chat, posição do motorista). Em produção o WebSocket conecta
+    // de primeira e nada muda.
+    tryAllTransports: true,
     autoConnect: false,
     auth: async (cb) => cb({ token: await secureStorage.getToken() }),
   });
