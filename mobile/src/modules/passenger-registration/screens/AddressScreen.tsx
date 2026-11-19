@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Input } from '@shared/components/Input';
@@ -54,6 +54,19 @@ export default function AddressScreen() {
   const [cepNotFound, setCepNotFound] = useState(false);
 
   const update = (field: keyof typeof form, value: string) => setForm((f) => ({ ...f, [field]: value }));
+  // Vermelho só onde falta dado obrigatório: um campo já marcado perde o erro
+  // assim que fica válido (inclusive pelo autopreenchimento do CEP) — antes a
+  // borda vermelha ficava até o próximo toque em Continuar. Campo nunca
+  // marcado não fica vermelho antes do Continuar.
+  useEffect(() => {
+    setErrors((prev) => {
+      if (!Object.keys(prev).length) return prev;
+      const atual = validateAddress(form as any) as Record<string, string | undefined>;
+      const prox: Record<string, string> = {};
+      for (const k of Object.keys(prev)) if (atual[k]) prox[k] = atual[k] as string;
+      return prox;
+    });
+  }, [form]);
 
   // CEP — autopreenchimento (ViaCEP), mesmo padrão de driver/account/EditProfileScreen.
   const handleCepChange = async (value: string) => {
