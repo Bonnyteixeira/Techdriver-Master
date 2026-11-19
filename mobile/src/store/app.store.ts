@@ -32,6 +32,11 @@ type AppState = {
   // chegar notification.new via socket) e NotificationsScreen.tsx (sincroniza
   // com meta.unread real ao carregar a lista, zera ao ler).
   unreadNotifications: number;
+  // "Voltar" na 1ª etapa de um cadastro: o Onboarding remonta direto na
+  // escolha de perfil (onde fica "Já tem uma conta? Entrar"), não na Splash.
+  // Sessão — nunca persistido.
+  onboardingNaEscolhaDePerfil: boolean;
+  voltarParaEscolhaDePerfil: () => void;
   setOnboardingDone: (done: boolean) => void;
   setPendingRole: (role: 'passenger' | 'driver' | null) => void;
   setLanguage: (lang: 'pt' | 'en' | 'es') => void;
@@ -61,7 +66,9 @@ export const useAppStore = create<AppState>()(
       city: '',
       tenantId: null,
       unreadNotifications: 0,
-      setOnboardingDone: (done) => set({ onboardingDone: done }),
+      onboardingNaEscolhaDePerfil: false,
+      voltarParaEscolhaDePerfil: () => set({ onboardingNaEscolhaDePerfil: true, pendingRole: null, onboardingDone: false }),
+      setOnboardingDone: (done) => set(done ? { onboardingDone: true, onboardingNaEscolhaDePerfil: false } : { onboardingDone: false }),
       setPendingRole: (pendingRole) => set({ pendingRole }),
       setLanguage: (language) => set({ language }),
       setIsOnline: (isOnline) => set({ isOnline }),

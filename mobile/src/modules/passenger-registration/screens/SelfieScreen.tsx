@@ -4,6 +4,7 @@ import {
   Alert, ScrollView, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { useVoltarDoCadastro } from '@shared/hooks/useVoltarDoCadastro';
 import * as ImagePicker from 'expo-image-picker';
 import { Routes } from '@navigation/routes';
 import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
@@ -55,6 +56,7 @@ function createStyles(c: ThemeColors, theme: ThemeMode) {
 
 export default function SelfieScreen() {
   const navigation = useNavigation<any>();
+  const voltar = useVoltarDoCadastro();
   const { selfieUri, setSelfieUri } = usePassengerRegistrationStore();
   const [photo, setPhoto] = useState(selfieUri);
   const { colors, theme } = useTheme();
@@ -97,7 +99,7 @@ export default function SelfieScreen() {
       <View style={styles.container}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
           <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-            <StepHeader current={STEP.SELFIE} total={TOTAL_REGISTRATION_STEPS} onBack={() => navigation.goBack()} />
+            <StepHeader current={STEP.SELFIE} total={TOTAL_REGISTRATION_STEPS} onBack={voltar} />
 
             <Text style={styles.title}>
               Criar <Text style={styles.titleAccent}>sua conta</Text>

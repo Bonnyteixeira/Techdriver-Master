@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { View, Text, Image, TouchableOpacity, StyleSheet, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { useVoltarDoCadastro } from '@shared/hooks/useVoltarDoCadastro';
 import { Routes } from '@navigation/routes';
 import { useTheme, ThemeColors, ThemeMode } from '@shared/theme';
 import { StepHeader } from '@shared/components/StepHeader';
@@ -55,6 +56,7 @@ function createStyles(c: ThemeColors, theme: ThemeMode) {
 
 export default function ProfilePhotoScreen() {
   const navigation = useNavigation<any>();
+  const voltar = useVoltarDoCadastro();
   const { colors, theme } = useTheme();
   const styles = useMemo(() => createStyles(colors, theme), [colors, theme]);
   const selfieUri = useDriverRegistrationStore((s) => s.selfieUri);
@@ -76,7 +78,7 @@ export default function ProfilePhotoScreen() {
     <View style={styles.container}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-          <StepHeader current={STEP.PHOTO} total={TOTAL_REGISTRATION_STEPS} onBack={() => navigation.goBack()} />
+          <StepHeader current={STEP.PHOTO} total={TOTAL_REGISTRATION_STEPS} onBack={voltar} />
 
           <Text style={styles.title}>
             Cadastro <Text style={styles.titleAccent}>Motorista</Text>
