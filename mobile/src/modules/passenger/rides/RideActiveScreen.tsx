@@ -14,7 +14,8 @@ import { embarqueParaMostrar } from './embarquePassageiro';
 import PassengerLiveMap from './PassengerLiveMap';
 import { EventoPosicaoMotorista, aplicarEventoPosicao, posicaoVelha } from './posicaoAoVivo';
 import { rotaDaCorridaPassageiro } from './rotaDaCorrida';
-import { descricaoVeiculo, fotoDoMotorista } from './dadosMotorista';
+import { Car } from 'lucide-react-native';
+import { descricaoVeiculo, fotoDoMotorista, modeloECorDoVeiculo } from './dadosMotorista';
 import { ETA_INTERVALO_MS, EtaCorrida, textoEta } from './etaCorrida';
 import { situacaoEspera, textoEsperaPassageiro } from '@modules/shared/ride-wait/esperaCorrida';
 import CancelarCorridaModal from '@modules/shared/ride-cancel/CancelarCorridaModal';
@@ -97,6 +98,10 @@ export default function RideActiveScreen() {
   const [view, setView] = useState<RidePassengerViewDto | null>(null);
   const [status, setStatus] = useState<RideStatusDto | null>(null);
   const [loading, setLoading] = useState(true);
+  // Foto que não carrega (URL quebrada/expirada) cai na inicial / ícone de
+  // carro — antes ficava um círculo vazio.
+  const [fotoMotoristaFalhou, setFotoMotoristaFalhou] = useState(false);
+  const [fotoCarroFalhou, setFotoCarroFalhou] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [folhaCancelar, setFolhaCancelar] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -276,7 +281,9 @@ export default function RideActiveScreen() {
   const embarque = statusAtual === 'EM_ANDAMENTO' ? null : embarqueParaMostrar(view);
   const initial = motorista?.name?.trim()?.charAt(0)?.toUpperCase() ?? '?';
   const fotoMotorista = fotoDoMotorista(motorista?.fotoUrl);
+  const fotoCarro = fotoDoMotorista(veiculo?.fotoUrl);
   const carro = descricaoVeiculo(veiculo);
+  const modeloCor = modeloECorDoVeiculo(veiculo);
   const ponto = (lat: number | null | undefined, lng: number | null | undefined) =>
     lat != null && lng != null ? { lat: Number(lat), lng: Number(lng) } : null;
   const origem = ponto(view?.origemLat, view?.origemLng);
@@ -316,23 +323,34 @@ export default function RideActiveScreen() {
       <View style={s.sheet} onLayout={(e) => setSheetHeight(e.nativeEvent.layout.height)}>
         <View style={s.sheetHandle} />
 
-        <View style={s.driverRow}>
-          <View style={s.avatar}>
-            {fotoMotorista
-              ? <Image source={{ uri: fotoMotorista }} style={s.avatarImg} accessibilityLabel={`Foto de ${motorista?.name ?? 'motorista'}`} />
-              : <Text style={s.avatarText}>{initial}</Text>}
+        {/* Pedido do dono (2026-11-18): ao encontrar o motorista, a foto dele
+            e a do veículo cadastrado em destaque, com a placa bem visível —
+            é o que o passageiro confere na rua antes de embarcar. */}
+        <View style={s.driverRow} accessible accessibilityLabel={`${motorista?.name ?? 'Motorista'}, nota ${motorista?.rating != null ? motorista.rating.toFixed(1) : 'sem nota'}. ${carro ?? ''}`}>
+          <View style={s.fotoStack}>
+            <View style={s.avatar}>
+              {fotoMotorista && !fotoMotoristaFalhou
+                ? <Image source={{ uri: fotoMotorista }} style={s.avatarImg} onError={() => setFotoMotoristaFalhou(true)} />
+                : <Text style={s.avatarText}>{initial}</Text>}
+            </View>
+            <View style={s.carroThumb}>
+              {fotoCarro && !fotoCarroFalhou
+                ? <Image source={{ uri: fotoCarro }} style={s.carroImg} onError={() => setFotoCarroFalhou(true)} />
+                : <Car size={22} color={colors.turquoise} />}
+            </View>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={s.driverName}>{motorista?.name ?? 'Motorista'}</Text>
+            <Text style={s.driverName} numberOfLines={1}>{motorista?.name ?? 'Motorista'}</Text>
             <View style={s.driverMeta}>
               <Text style={s.star}>★</Text>
               <Text style={s.rating}> {motorista?.rating != null ? motorista.rating.toFixed(1) : '—'}</Text>
-              {!!carro && <Text style={s.car} numberOfLines={1}> · {carro}</Text>}
+              {!!view?.categoria?.name && <Text style={s.car} numberOfLines={1}> · {view.categoria.name}</Text>}
             </View>
+            {!!modeloCor && <Text style={s.carModelo} numberOfLines={1}>{modeloCor}</Text>}
           </View>
-          {!!view?.categoria?.name && (
-            <View style={s.catBadge}>
-              <Text style={s.catText}>{view.categoria.name}</Text>
+          {!!veiculo?.placa && (
+            <View style={s.placaBox}>
+              <Text style={s.placaTexto}>{veiculo.placa.trim().toUpperCase()}</Text>
             </View>
           )}
         </View>
@@ -457,15 +475,28 @@ function createStyles(colors: ThemeColors, theme: ThemeMode) {
     },
 
     driverRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
+    fotoStack: { width: 84, height: 64, marginRight: 12, flexShrink: 0 },
     avatar: {
-      width: 44, height: 44, borderRadius: 22,
+      width: 64, height: 64, borderRadius: 32,
       backgroundColor: colors.avatarPurple,
-      alignItems: 'center', justifyContent: 'center',
-      marginRight: 12, flexShrink: 0,
+      alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
     },
-    avatarText: { fontSize: 18, fontWeight: '700', color: colors.text },
-    avatarImg: { width: 44, height: 44, borderRadius: 22 },
-    driverName: { fontSize: 15, fontWeight: '700', color: colors.text, marginBottom: 3 },
+    avatarText: { fontSize: 24, fontWeight: '700', color: colors.text },
+    avatarImg: { width: 64, height: 64, borderRadius: 32 },
+    carroThumb: {
+      position: 'absolute', right: 0, bottom: -2,
+      width: 42, height: 42, borderRadius: 21,
+      backgroundColor: colors.authBg, borderWidth: 2, borderColor: colors.authSurface,
+      alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
+    },
+    carroImg: { width: 42, height: 42 },
+    carModelo: { fontSize: 13, fontWeight: '600', color: colors.authTextSecondary, marginTop: 3 },
+    placaBox: {
+      marginLeft: 8, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8,
+      backgroundColor: colors.authBg, borderWidth: 1.5, borderColor: colors.authBorder,
+    },
+    placaTexto: { fontSize: 15, fontWeight: '800', letterSpacing: 1, color: colors.text },
+    driverName: { fontSize: 16, fontWeight: '700', color: colors.text, marginBottom: 3 },
     driverMeta: { flexDirection: 'row', alignItems: 'center' },
     star: { fontSize: 12, color: accentStar },
     rating: { fontSize: 12, fontWeight: '600', color: colors.text },
