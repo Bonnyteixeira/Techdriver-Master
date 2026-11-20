@@ -83,9 +83,14 @@ export class TenantReadinessService {
     const r = await this.avaliar(tenantId, manager);
     const ok = publico === 'PASSAGEIRO' ? r.prontoPassageiro : r.prontoMotorista;
     if (ok) return;
+    // Motorista bloqueado ≠ cidade fora do ar: passageiros podem já estar
+    // sendo atendidos — a mensagem diz exatamente o que falta liberar.
+    const message = publico === 'MOTORISTA' && r.prontoPassageiro
+      ? 'O cadastro de motoristas ainda não está liberado nesta cidade — a operação está concluindo a configuração. Tente novamente mais tarde.'
+      : 'Este serviço ainda não está disponível nesta cidade. Tente novamente mais tarde ou escolha outra cidade.';
     throw new ConflictException({
       code: TENANT_NOT_PRODUCTION_READY,
-      message: 'Este serviço ainda não está disponível nesta cidade. Tente novamente mais tarde ou escolha outra cidade.',
+      message,
       details: { pendencias: r.itens.filter((i) => !i.ok && i.bloqueiaPara.includes(publico)).map((i) => i.id) },
     });
   }

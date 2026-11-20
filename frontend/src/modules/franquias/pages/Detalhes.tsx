@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ArrowRightLeft, Loader2, Pencil, Save, Store } from "lucide-react";
 import { TransferirFranquiaDialog } from "../components/FranquiaDialogs";
+import ProntidaoAppCard from "../../../components/ProntidaoAppCard";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
@@ -321,6 +322,14 @@ const DetalhesFranquia: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* RN-036 — o que o app exige desta cidade (passageiro × motorista). */}
+      <ProntidaoAppCard
+        key={`${franquia.id}-${franquia.status}`}
+        tenantId={franquia.id}
+        contexto="matriz"
+        onIr={(rota) => (rota.startsWith("/franquias/") ? navigate(rota) : configurarComoFranquia(rota))}
+      />
 
       <div className="grid gap-4 xl:grid-cols-[1.5fr_1fr]">
         <Card className="relative overflow-hidden border-neutral-800/80 bg-gradient-to-b from-neutral-900 to-neutral-950" style={{ boxShadow: "0 16px 40px -28px #3C82FF55" }}>

@@ -39,6 +39,8 @@ import RankingFranquias from "../components/RankingFranquias";
 import { AlertasInteligentes, AtividadesRecentes } from "../components/FeedCorporativo";
 import ResumoFinanceiroCards from "../components/ResumoFinanceiro";
 import { useCarregamento } from "../../../hooks/useCarregamento";
+import ProntidaoAppCard from "../../../components/ProntidaoAppCard";
+import { useAuth } from "../../../contexts/AuthContext";
 
 const Carregando: React.FC = () => <p className="py-8 text-center text-sm text-neutral-500">Carregando...</p>;
 
@@ -46,6 +48,9 @@ const DashboardCorporativo: React.FC = () => {
   const navigate = useNavigate();
   const podeVer = useVisibilidadeModulos();
   const rede = useRedeVisao();
+  const { user } = useAuth();
+  // Admin da franquia vê o que falta para o app atender a cidade dele (RN-036).
+  const mostraProntidao = !rede.isMaster && !!rede.tenantId && ["TENANT_ADMIN", "FRANCHISEE"].includes(String(user?.role ?? ""));
 
   // Ao abrir o Dashboard, a Matriz sempre começa na TechDriver Holding, que é a
   // visão da rede inteira (ver RedeVisaoBar) — só na montagem, pra não brigar
@@ -265,6 +270,10 @@ const DashboardCorporativo: React.FC = () => {
         title="Dashboard Corporativo"
         subtitle="Centro de comando executivo da rede TechDriver — visão estratégica, operacional e financeira em tempo real."
       />
+
+      {mostraProntidao && (
+        <ProntidaoAppCard tenantId={rede.tenantId!} contexto="franquia" onIr={(rota) => navigate(rota)} ocultarQuandoPronto />
+      )}
 
       <div className="flex flex-nowrap gap-2 overflow-x-auto pb-1 print:hidden">
         {podeVer({ masterOnly: true }) && (

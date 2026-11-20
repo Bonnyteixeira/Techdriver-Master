@@ -199,6 +199,27 @@ export interface TransferOwnershipResult {
   welcomeEmailSent: boolean;
 }
 
+// ─── RN-036 — prontidão da operação para o APP (passageiro/motorista) ───
+// Mesma avaliação que o backend usa para recusar cadastro/login/corrida com
+// 409 TENANT_NOT_PRODUCTION_READY ("serviço indisponível nesta cidade").
+export interface ItemProntidaoApp {
+  id: string;
+  ok: boolean;
+  descricao: string;
+  bloqueiaPara: ("PASSAGEIRO" | "MOTORISTA")[];
+}
+export interface ProntidaoApp {
+  tenantId: string;
+  prontoPassageiro: boolean;
+  prontoMotorista: boolean;
+  itens: ItemProntidaoApp[];
+}
+
+export async function getProntidaoApp(tenantId: string): Promise<ProntidaoApp> {
+  const { data } = await api.get(`/franchisees/${tenantId}/production-readiness`);
+  return data.data as ProntidaoApp;
+}
+
 // ─── Wizard de cadastro em modo edição ───
 export interface WizardBillingPlan {
   id: string;

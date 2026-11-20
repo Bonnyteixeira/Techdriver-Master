@@ -58,6 +58,13 @@ describe('TenantReadinessService — RN-036', () => {
     }));
   });
 
+  it('motorista bloqueado com passageiro liberado: mensagem diz que é o cadastro de motoristas (não a cidade)', async () => {
+    const err: any = await montar(tenantOk, { ...contagensOk, contratos: 0 }).assertPronto('t1', 'MOTORISTA').catch((e) => e);
+    expect(err.getResponse().message).toMatch(/cadastro de motoristas ainda não está liberado/);
+    const err2: any = await montar(tenantOk, { ...contagensOk, categoriasComTarifa: 0 }).assertPronto('t1', 'MOTORISTA').catch((e) => e);
+    expect(err2.getResponse().message).toMatch(/não está disponível nesta cidade/);
+  });
+
   it('assertPronto passa quando pronto', async () => {
     await expect(montar(tenantOk, contagensOk).assertPronto('t1', 'PASSAGEIRO')).resolves.toBeUndefined();
   });
