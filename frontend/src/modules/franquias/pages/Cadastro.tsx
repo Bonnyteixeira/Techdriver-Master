@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, CheckCircle, AlertCircle, XCircle, Loader2, ChevronDown, Store } from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
@@ -8,15 +8,17 @@ import { Progress } from "../../../components/ui/progress";
 import { Card, CardContent, CardHeader, CardTitle } from "../../../components/ui/card";
 import GlobalHelp from "../../../components/help/GlobalHelp";
 import { MODULOS_E_ITENS } from "../../../lib/modulosPermissao";
+import type { ModuloDef } from "../../../lib/modulosPermissao";
 import { COUNTRIES, DEFAULT_COUNTRY } from "../../../lib/countries";
 import {
   onboardFranchise, testGoogleMapsKey,
   testGatewayKey, testAIKey, testWhatsAppKey, gerarWhatsAppQr, statusWhatsAppQr,
+  carregarWizardFranquia, salvarWizardFranquia,
 } from "../../../services/franchisees.service";
-import type { CreateTenantPayload, TenantType } from "../../../services/franchisees.service";
+import type { CreateTenantPayload, TenantType, WizardBillingPlan, WizardFranquiaDados } from "../../../services/franchisees.service";
 import type { BillingType } from "../../../services/billing-plans.service";
-import { roteamentoFinanceiroService, catalogoProvedores } from "../../../services/payment-providers.service";
-import type { CatalogoProvedor, ServicoGateway, ContextoNegocio, MetodoPagamento } from "../../../services/payment-providers.service";
+import { roteamentoFinanceiroService, catalogoProvedores, gatewaysService } from "../../../services/payment-providers.service";
+import type { CatalogoProvedor, ServicoGateway, ContextoNegocio, MetodoPagamento, Gateway, RegraRoteamento } from "../../../services/payment-providers.service";
 import { SERVICOS_GATEWAY } from "../../../services/payment-providers.service";
 
 const estados = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
@@ -43,6 +45,10 @@ interface GatewayDraft {
   descricao: string;
   servicos: ServicoGateway[];
   testado: "NAO_TESTADA" | "TESTANDO" | "CONECTADA" | "ERRO";
+  // Modo edição: gateway que já existe no banco (tempId === idReal). As
+  // credenciais dele não voltam para o wizard — continuam guardadas e são
+  // trocadas em Pagamentos/Plataforma; aqui ele pode ser testado ou removido.
+  idReal?: string;
 }
 
 // Payment Routing Engine (Fase 1): cada combinação contexto+método é uma
@@ -282,19 +288,14 @@ const STEPS = [
   "Revisão e Ativação",
 ];
 
-interface ModuloPermissaoDef {
-  id: string;
-  label: string;
-  itens: string[];
-}
+type ModuloPermissaoDef = ModuloDef;
 
-// Taxonomia única do sistema (lib/modulosPermissao.ts). `usuarios-administrativos`
-// fica de fora do wizard de franquia de propósito: é um recurso de nível Matriz
-// (gestão de cargos/usuários da rede), não algo que a Matriz "libera" para a
-// franquia operar.
-const MODULOS_PERMISSOES: ModuloPermissaoDef[] = MODULOS_E_ITENS.filter(
-  (m) => m.id !== "usuarios-administrativos",
-);
+// Taxonomia única do sistema (lib/modulosPermissao.ts) — TODOS os módulos do
+// painel aparecem aqui. Os `exclusivoMatriz` (Franquias, Usuários
+// Administrativos, Site Institucional) aparecem travados: administram a rede,
+// nunca são liberados para uma franquia.
+const MODULOS_PERMISSOES: ModuloPermissaoDef[] = MODULOS_E_ITENS;
+const MODULOS_LIBERAVEIS = MODULOS_PERMISSOES.filter((m) => !m.exclusivoMatriz);
 
 const PERMISSOES_ADMINISTRATIVAS = [
   "Criar Funcionários",
@@ -314,9 +315,11 @@ const PRESET_IDS: Record<Exclude<PresetModelo, "PERSONALIZADO">, string[]> = {
   // `categorias` é obrigatório em qualquer operação: a homologação da franquia é
   // bloqueada sem "≥1 categoria de corrida ativa" (backend TenantsService
   // .getActivationReadiness). Fica no preset mais enxuto também.
-  BASICA: ["categorias", "motoristas", "passageiros", "veiculos", "corridas", "financeiro"],
-  PROFISSIONAL: MODULOS_PERMISSOES.filter((m) => !MODULOS_CORPORATIVOS_APENAS.includes(m.id)).map((m) => m.id),
-  PREMIUM: MODULOS_PERMISSOES.map((m) => m.id),
+  // Dashboard e Gestão Operacional entram também: antes eram sempre visíveis
+  // (fora do wizard); agora são liberáveis, e uma franquia básica precisa deles.
+  BASICA: ["dashboard-corporativo", "categorias", "motoristas", "passageiros", "veiculos", "corridas", "financeiro", "gestao-operacional"],
+  PROFISSIONAL: MODULOS_LIBERAVEIS.filter((m) => !MODULOS_CORPORATIVOS_APENAS.includes(m.id)).map((m) => m.id),
+  PREMIUM: MODULOS_LIBERAVEIS.map((m) => m.id),
 };
 
 const PRESET_LABEL: Record<PresetModelo, string> = {
@@ -327,16 +330,16 @@ const PRESET_LABEL: Record<PresetModelo, string> = {
 };
 
 const PRESET_DESCRICAO: Record<PresetModelo, string> = {
-  BASICA: "Somente o essencial para operar: Motoristas, Passageiros, Veículos, Corridas e Financeiro.",
-  PROFISSIONAL: "Todos os módulos operacionais da plataforma, sem os módulos corporativos/administrativos da Matriz.",
-  PREMIUM: "Acesso completo a todos os módulos, subpáginas e funcionalidades disponíveis.",
+  BASICA: "Somente o essencial para operar: Dashboard, Categorias, Motoristas, Passageiros, Veículos, Corridas, Financeiro e Gestão Operacional.",
+  PROFISSIONAL: "Todos os módulos operacionais da plataforma, sem os módulos corporativos (Corporativo, Contabilidade, Analytics, RH, IA, Jurídico).",
+  PREMIUM: "Todos os módulos liberáveis para uma franquia, com todas as subpáginas. Os exclusivos da Matriz continuam travados.",
   PERSONALIZADO: "Configuração manual — marque módulo a módulo conforme a necessidade desta franquia.",
 };
 
 function montarModulosPermissoes(idsHabilitados: string[]): FormState["modulosPermissoes"] {
   const resultado: FormState["modulosPermissoes"] = {};
   MODULOS_PERMISSOES.forEach((mod) => {
-    const habilitado = idsHabilitados.includes(mod.id);
+    const habilitado = !mod.exclusivoMatriz && idsHabilitados.includes(mod.id);
     const itens: Record<string, boolean> = {};
     mod.itens.forEach((item) => { itens[item] = habilitado; });
     resultado[mod.id] = { habilitado, itens };
@@ -533,6 +536,190 @@ const initialState: FormState = {
 
 const STORAGE_KEY = "techdriver-franquias-cadastro-draft";
 
+// Dados do tenant que o wizard grava — mesmo mapeamento na criação e na edição.
+const UNIDADE_PARA_TIPO: Record<FormState["unitType"], TenantType | undefined> = {
+  "Franquia": "FRANQUIA",
+  "Unidade Própria": "PROPRIA",
+  "White Label": "WHITE_LABEL",
+  "": undefined,
+};
+
+function construirTenantPayloadDe(form: FormState): CreateTenantPayload {
+  return {
+    name: form.nomeFantasia,
+    legalName: form.razaoSocial,
+    tenantType: UNIDADE_PARA_TIPO[form.unitType],
+    document: form.cnpj,
+    stateRegistration: form.inscricaoEstadual || undefined,
+    municipalRegistration: form.inscricaoMunicipal || undefined,
+    contactEmail: form.responsavelEmail,
+    contactPhone: form.responsavelTelefone,
+    legalRepName: form.responsavelNome,
+    legalRepCpf: form.responsavelCPF,
+    legalRepRg: form.responsavelRG,
+    legalRepEmail: form.responsavelEmail,
+    legalRepPhone: form.responsavelTelefone,
+    zipCode: form.cep,
+    address: form.rua,
+    addressNumber: form.numero,
+    addressComplement: form.complemento || undefined,
+    neighborhood: form.bairro,
+    city: form.cidade,
+    state: form.estado,
+    // País/estado/cidade da operação — é exatamente o que a tela de
+    // Localização do app usa (GET /public/franchise-locations) pra listar
+    // onde o passageiro pode pedir corrida. `country` é código ISO (BR, US…).
+    country: form.pais || "BR",
+    enabledModules: form.modulosPermissoes,
+    appName: form.whiteLabelAppName || undefined,
+    primaryColor: form.whiteLabelPrimaryColor,
+    secondaryColor: form.whiteLabelSecondaryColor,
+    logoUrl: form.whiteLabelLogo || undefined,
+    iconUrl: form.whiteLabelIcon || undefined,
+    splashUrl: form.whiteLabelSplash || undefined,
+  };
+}
+
+// ─── Modo edição: dados salvos → estado do wizard ───────────────────────────
+const TIPO_PARA_UNIDADE: Record<TenantType, FormState["unitType"]> = {
+  FRANQUIA: "Franquia",
+  PROPRIA: "Unidade Própria",
+  WHITE_LABEL: "White Label",
+};
+
+const BILLING_PARA_MODELO: Record<WizardBillingPlan["billingType"], FormState["modelosOperacao"][number]> = {
+  MONTHLY_SUBSCRIPTION: "Assinatura",
+  DAILY_FEE: "Diária",
+  COMMISSION: "Porcentagem",
+  HYBRID: "Híbrido",
+};
+
+const numTexto = (v: unknown): string => (v === null || v === undefined || v === "" ? "" : String(Number(v)));
+const parcelas = (v: unknown): ParcelasOpcao => (["1", "2", "3", "4"].includes(String(v)) ? (String(v) as ParcelasOpcao) : "1");
+const meios = (v: any): MeiosPagamento => ({ pix: !!v?.pix, credito: !!v?.credito, debito: !!v?.debito, boleto: !!v?.boleto });
+
+function formDoWizard(
+  dados: WizardFranquiaDados,
+  gateways: Gateway[],
+  regras: RegraRoteamento[],
+): FormState {
+  const t = dados.tenant;
+  const r = dados.royalty;
+  const s = dados.settings;
+  const plano = (tipo: WizardBillingPlan["billingType"]) => dados.billingPlans.find((p) => p.billingType === tipo);
+  const ass = plano("MONTHLY_SUBSCRIPTION");
+  const dia = plano("DAILY_FEE");
+  const com = plano("COMMISSION");
+  const hib = plano("HYBRID");
+  const principal = dados.billingPlans.find((p) => p.active) ?? dados.billingPlans[0];
+
+  // enabledModules ausente/vazio = franquia sem restrição (ModuleAccessGuard
+  // libera tudo) → o wizard mostra tudo marcado, que é o efeito real.
+  const em = t.enabledModules && Object.keys(t.enabledModules).length > 0 ? (t.enabledModules as FormState["modulosPermissoes"]) : null;
+  const base = montarModulosPermissoes(em ? [] : MODULOS_PERMISSOES.map((m) => m.id));
+  const modulosPermissoes: FormState["modulosPermissoes"] = {};
+  for (const mod of MODULOS_PERMISSOES) {
+    const salvo = mod.exclusivoMatriz ? undefined : em?.[mod.id];
+    modulosPermissoes[mod.id] = salvo
+      ? { habilitado: !!salvo.habilitado, itens: Object.fromEntries(mod.itens.map((i) => [i, salvo.itens?.[i] ?? !!salvo.habilitado])) }
+      : base[mod.id];
+  }
+
+  const roteamentoDraft: Record<string, string | null> = {};
+  for (const op of OPERACOES_FINANCEIRAS) {
+    const regra = regras.find((x) => x.contexto === op.contexto && x.metodoPagamento === op.metodoPagamento);
+    roteamentoDraft[op.key] = regra?.gatewayPrioridade1 && gateways.some((g) => g.id === regra.gatewayPrioridade1) ? regra.gatewayPrioridade1 : null;
+  }
+
+  return {
+    ...initialState,
+    unitType: TIPO_PARA_UNIDADE[t.tenantType] ?? "Franquia",
+    razaoSocial: t.legalName ?? "",
+    nomeFantasia: t.name ?? "",
+    cnpj: t.document ?? "",
+    inscricaoEstadual: t.stateRegistration ?? "",
+    inscricaoMunicipal: t.municipalRegistration ?? "",
+    responsavelNome: t.legalRepName ?? "",
+    responsavelCPF: t.legalRepCpf ?? "",
+    responsavelRG: t.legalRepRg ?? "",
+    responsavelEmail: t.legalRepEmail ?? t.contactEmail ?? "",
+    responsavelTelefone: t.legalRepPhone ?? t.contactPhone ?? "",
+    pais: t.country || DEFAULT_COUNTRY,
+    cep: t.zipCode ?? "",
+    rua: t.address ?? "",
+    numero: t.addressNumber ?? "",
+    complemento: t.addressComplement ?? "",
+    bairro: t.neighborhood ?? "",
+    cidade: t.city ?? "",
+    estado: t.state ?? "",
+    valorSetup: numTexto(r?.setupFee),
+    valorMensalidade: numTexto(r?.monthlyFee),
+    percentualRoyalties: numTexto(r?.percentual),
+    prazoContratual: r?.contractTerm ?? "",
+    dataInicio: r?.startDate ? String(r.startDate).slice(0, 10) : "",
+    dataRenovacao: r?.renewalDate ? String(r.renewalDate).slice(0, 10) : "",
+    renovacaoAutomatica: r?.autoRenew ?? true,
+    modelosOperacao: dados.billingPlans.map((p) => BILLING_PARA_MODELO[p.billingType]).filter(Boolean),
+    modeloPrincipal: principal ? BILLING_PARA_MODELO[principal.billingType] : "",
+    assinaturaValorMensal: numTexto(ass?.value),
+    assinaturaMaxParcelas: parcelas(ass?.paymentConfig?.maxParcelas),
+    assinaturaMeios: meios(ass?.paymentConfig?.meios),
+    assinaturaCreditoMaxParcelas: parcelas(ass?.paymentConfig?.creditoMaxParcelas),
+    assinaturaCreditoJurosMotorista: ass?.paymentConfig?.creditoJurosMotorista ?? true,
+    assinaturaBoletoMaxParcelas: parcelas(ass?.paymentConfig?.boletoMaxParcelas),
+    assinaturaBoletoRepasseCustos: ass?.paymentConfig?.boletoRepasseCustos ?? true,
+    diariaValor: numTexto(dia?.value),
+    diariaLiberacaoAutomatica: dia?.paymentConfig?.liberacaoAutomatica ?? true,
+    percentualPlataforma: numTexto(com?.value),
+    hibridoValorMensal: numTexto(hib?.value),
+    hibridoPercentual: numTexto(hib?.secondaryValue),
+    hibridoMaxParcelas: parcelas(hib?.paymentConfig?.maxParcelas),
+    hibridoMeios: meios(hib?.paymentConfig?.meios),
+    hibridoCreditoMaxParcelas: parcelas(hib?.paymentConfig?.creditoMaxParcelas),
+    hibridoCreditoJurosMotorista: hib?.paymentConfig?.creditoJurosMotorista ?? true,
+    hibridoBoletoMaxParcelas: parcelas(hib?.paymentConfig?.boletoMaxParcelas),
+    hibridoBoletoRepasseCustos: hib?.paymentConfig?.boletoRepasseCustos ?? true,
+    mapsApiKey: s.GOOGLE_MAPS_API_KEY ?? "",
+    mapsSalvo: !!s.GOOGLE_MAPS_API_KEY,
+    gatewayProvedor: (s.PAYMENT_GATEWAY_PROVIDER ?? "") as FormState["gatewayProvedor"],
+    gatewayAmbiente: (s.PAYMENT_GATEWAY_ENVIRONMENT as FormState["gatewayAmbiente"]) || "Sandbox",
+    gatewayApiKeyProducao: s.PAYMENT_GATEWAY_API_KEY_PRODUCTION ?? "",
+    gatewayApiKeySandbox: s.PAYMENT_GATEWAY_API_KEY_SANDBOX ?? "",
+    gatewaySalvo: !!s.PAYMENT_GATEWAY_PROVIDER,
+    gatewaysDraft: gateways.map((g) => ({
+      tempId: g.id,
+      idReal: g.id,
+      nome: g.nome,
+      fornecedor: g.fornecedor,
+      ambiente: g.ambiente,
+      publicKey: "", secretKey: "", accessToken: "", webhookSecret: "",
+      descricao: g.descricao ?? "",
+      servicos: (g.servicos ?? []) as ServicoGateway[],
+      testado: g.status === "ATIVO" ? "CONECTADA" : g.status === "ERRO" ? "ERRO" : "NAO_TESTADA",
+    })),
+    roteamentoDraft,
+    whatsappMetodo: (s.WHATSAPP_METHOD as FormState["whatsappMetodo"]) || "API Key",
+    whatsappProvedor: (s.WHATSAPP_PROVIDER ?? "") as FormState["whatsappProvedor"],
+    whatsappUrlBase: s.WHATSAPP_BASE_URL ?? "",
+    whatsappApiKey: s.WHATSAPP_API_KEY ?? "",
+    whatsappNumero: s.WHATSAPP_NUMBER ?? "",
+    whatsappSalvo: !!s.WHATSAPP_PROVIDER,
+    iaProvedor: (s.AI_PROVIDER ?? "") as FormState["iaProvedor"],
+    iaApiKey: s.AI_API_KEY ?? "",
+    iaModelo: s.AI_MODEL ?? "",
+    iaLimiteMensal: s.AI_MONTHLY_TOKEN_LIMIT ?? "",
+    iaSalvo: !!s.AI_PROVIDER,
+    modulosPermissoes,
+    presetAtivo: em ? "PERSONALIZADO" : "PREMIUM",
+    whiteLabelAppName: t.appName ?? "",
+    whiteLabelLogo: t.logoUrl ?? "",
+    whiteLabelIcon: t.iconUrl ?? "",
+    whiteLabelSplash: t.splashUrl ?? "",
+    whiteLabelPrimaryColor: t.primaryColor ?? initialState.whiteLabelPrimaryColor,
+    whiteLabelSecondaryColor: t.secondaryColor ?? initialState.whiteLabelSecondaryColor,
+  };
+}
+
 // Mesma regra do backend (CreateUserDto): mín. 8, maiúscula, minúscula, número e símbolo.
 const senhaValida = (senha: string): boolean =>
   senha.length >= 8 && /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]/.test(senha);
@@ -575,6 +762,54 @@ const CadastroFranquia: React.FC = () => {
   const [resultado, setResultado] = useState<{ tenantId: string; tenantName: string; adminEmail: string; painelUrl: string; welcomeEmailSent: boolean } | null>(null);
   const [linkCopiado, setLinkCopiado] = useState(false);
 
+  // ─── Modo edição (/franquias/:id/editar) — o mesmo wizard, preenchido ───
+  const { id: editId } = useParams<{ id: string }>();
+  const modoEdicao = !!editId;
+  const [carregandoEdicao, setCarregandoEdicao] = useState(modoEdicao);
+  const [erroCarregamento, setErroCarregamento] = useState<string | null>(null);
+  const [original, setOriginal] = useState<{
+    nome: string;
+    tenantPayload: Record<string, unknown>;
+    settingsKeys: string[];
+    gatewayIds: string[];
+    regras: RegraRoteamento[];
+    instanciaWhatsapp: string | null;
+    administradores: WizardFranquiaDados["administradores"];
+  } | null>(null);
+
+  useEffect(() => {
+    if (!editId) return;
+    let cancelado = false;
+    setCarregandoEdicao(true);
+    setErroCarregamento(null);
+    Promise.all([
+      carregarWizardFranquia(editId),
+      gatewaysService.list(editId).catch(() => [] as Gateway[]),
+      roteamentoFinanceiroService.list(editId).catch(() => [] as RegraRoteamento[]),
+    ])
+      .then(([dados, gateways, regras]) => {
+        if (cancelado) return;
+        const proprios = gateways.filter((g) => g.tenantId === editId);
+        const regrasProprias = regras.filter((r) => r.tenantId === editId);
+        const estado = formDoWizard(dados, proprios, regrasProprias);
+        setForm(estado);
+        setOriginal({
+          nome: dados.tenant.name,
+          tenantPayload: { ...construirTenantPayloadDe(estado) },
+          settingsKeys: Object.keys(dados.settings),
+          gatewayIds: proprios.map((g) => g.id),
+          regras: regrasProprias,
+          instanciaWhatsapp: dados.settings.WHATSAPP_INSTANCE_NAME ?? null,
+          administradores: dados.administradores,
+        });
+      })
+      .catch((err: any) => {
+        if (!cancelado) setErroCarregamento(err?.response?.status === 404 ? "Franquia não encontrada." : (err?.response?.data?.message ?? "Não foi possível carregar os dados da franquia."));
+      })
+      .finally(() => { if (!cancelado) setCarregandoEdicao(false); });
+    return () => { cancelado = true; };
+  }, [editId]);
+
   const handleChange = (field: keyof FormState, value: string | boolean) => {
     setForm((current) => ({ ...current, [field]: value }));
   };
@@ -613,7 +848,10 @@ const CadastroFranquia: React.FC = () => {
     return { selecionados: itens.filter(Boolean).length, total: itens.length };
   };
 
+  const exclusivoMatriz = (moduloId: string) => !!MODULOS_PERMISSOES.find((m) => m.id === moduloId)?.exclusivoMatriz;
+
   const toggleModulo = (moduloId: string, habilitado: boolean) => {
+    if (exclusivoMatriz(moduloId)) return;
     setForm((current) => {
       const def = MODULOS_PERMISSOES.find((m) => m.id === moduloId);
       const itens: Record<string, boolean> = {};
@@ -627,6 +865,7 @@ const CadastroFranquia: React.FC = () => {
   };
 
   const toggleItemModulo = (moduloId: string, item: string, value: boolean) => {
+    if (exclusivoMatriz(moduloId)) return;
     setForm((current) => {
       const atual = current.modulosPermissoes[moduloId];
       const novosItens = { ...atual.itens, [item]: value };
@@ -659,14 +898,14 @@ const CadastroFranquia: React.FC = () => {
   };
 
   const totalModulosHabilitados = useMemo(
-    () => MODULOS_PERMISSOES.filter((m) => form.modulosPermissoes[m.id]?.habilitado).length,
+    () => MODULOS_LIBERAVEIS.filter((m) => form.modulosPermissoes[m.id]?.habilitado).length,
     [form.modulosPermissoes]
   );
 
   const totalSubpaginas = useMemo(() => {
     let habilitadas = 0;
     let total = 0;
-    MODULOS_PERMISSOES.forEach((m) => {
+    MODULOS_LIBERAVEIS.forEach((m) => {
       m.itens.forEach((item) => {
         total += 1;
         if (form.modulosPermissoes[m.id]?.itens?.[item]) habilitadas += 1;
@@ -679,9 +918,10 @@ const CadastroFranquia: React.FC = () => {
     setForm((current) => {
       const modulosPermissoes: FormState["modulosPermissoes"] = {};
       MODULOS_PERMISSOES.forEach((m) => {
+        const liberar = habilitado && !m.exclusivoMatriz;
         const itens: Record<string, boolean> = {};
-        m.itens.forEach((item) => { itens[item] = habilitado; });
-        modulosPermissoes[m.id] = { habilitado, itens };
+        m.itens.forEach((item) => { itens[item] = liberar; });
+        modulosPermissoes[m.id] = { habilitado: liberar, itens };
       });
       return { ...current, presetAtivo: "PERSONALIZADO", modulosPermissoes };
     });
@@ -706,10 +946,12 @@ const CadastroFranquia: React.FC = () => {
   const [whatsappQrMensagem, setWhatsappQrMensagem] = useState<string | null>(null);
   const [gerandoQr, setGerandoQr] = useState(false);
 
+  // Em edição, a instância já pareada é mantida — renomear a franquia não
+  // pode trocar o nome da instância e desconectar o WhatsApp dela.
   const whatsappInstanceName = useMemo(
-    () => (form.nomeFantasia || form.razaoSocial || "techdriver")
+    () => original?.instanciaWhatsapp || (form.nomeFantasia || form.razaoSocial || "techdriver")
       .toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "techdriver",
-    [form.nomeFantasia, form.razaoSocial]
+    [form.nomeFantasia, form.razaoSocial, original?.instanciaWhatsapp]
   );
 
   const handleWhatsAppNumero = (value: string) => {
@@ -793,7 +1035,10 @@ const CadastroFranquia: React.FC = () => {
     setForm((prev) => ({ ...prev, gatewaysDraft: prev.gatewaysDraft.map((g) => (g.tempId === tempId ? { ...g, testado: "TESTANDO" } : g)) }));
     const chave = draft.secretKey || draft.accessToken || "";
     try {
-      const resultado = await testGatewayKey(draft.fornecedor, chave.trim(), draft.ambiente);
+      // Gateway já salvo: testa com as credenciais guardadas no servidor.
+      const resultado = draft.idReal
+        ? (await gatewaysService.testar(draft.idReal)).teste
+        : await testGatewayKey(draft.fornecedor, chave.trim(), draft.ambiente);
       setForm((prev) => ({ ...prev, gatewaysDraft: prev.gatewaysDraft.map((g) => (g.tempId === tempId ? { ...g, testado: resultado.valid ? "CONECTADA" : "ERRO" } : g)) }));
     } catch {
       setForm((prev) => ({ ...prev, gatewaysDraft: prev.gatewaysDraft.map((g) => (g.tempId === tempId ? { ...g, testado: "ERRO" } : g)) }));
@@ -900,13 +1145,6 @@ const CadastroFranquia: React.FC = () => {
     setDraftFound(false);
   };
 
-  const TENANT_TYPE_MAP: Record<FormState["unitType"], TenantType | undefined> = {
-    "Franquia": "FRANQUIA",
-    "Unidade Própria": "PROPRIA",
-    "White Label": "WHITE_LABEL",
-    "": undefined,
-  };
-
   const construirPlanosCobranca = (): { billingType: BillingType; value: number; secondaryValue?: number; name: string; paymentConfig: Record<string, unknown>; active: boolean }[] => {
     const nomeBase = form.nomeFantasia || form.razaoSocial || "Franquia";
     const construirPorModelo = (modelo: FormState["modelosOperacao"][number]): { billingType: BillingType; value: number; secondaryValue?: number; name: string; paymentConfig: Record<string, unknown> } | null => {
@@ -1000,38 +1238,8 @@ const CadastroFranquia: React.FC = () => {
     setErroEnvio(null);
     try {
       const tenantPayload: CreateTenantPayload = {
-        name: form.nomeFantasia,
-        legalName: form.razaoSocial,
-        tenantType: TENANT_TYPE_MAP[form.unitType],
-        document: form.cnpj,
-        stateRegistration: form.inscricaoEstadual || undefined,
-        municipalRegistration: form.inscricaoMunicipal || undefined,
+        ...construirTenantPayloadDe(form),
         codigoIndicacao: form.codigoIndicacao || undefined,
-        contactEmail: form.responsavelEmail,
-        contactPhone: form.responsavelTelefone,
-        legalRepName: form.responsavelNome,
-        legalRepCpf: form.responsavelCPF,
-        legalRepRg: form.responsavelRG,
-        legalRepEmail: form.responsavelEmail,
-        legalRepPhone: form.responsavelTelefone,
-        zipCode: form.cep,
-        address: form.rua,
-        addressNumber: form.numero,
-        addressComplement: form.complemento || undefined,
-        neighborhood: form.bairro,
-        city: form.cidade,
-        state: form.estado,
-        // País/estado/cidade da operação — é exatamente o que a tela de
-        // Localização do app usa (GET /public/franchise-locations) pra listar
-        // onde o passageiro pode pedir corrida. `country` é código ISO (BR, US…).
-        country: form.pais || "BR",
-        enabledModules: form.modulosPermissoes,
-        appName: form.whiteLabelAppName || undefined,
-        primaryColor: form.whiteLabelPrimaryColor,
-        secondaryColor: form.whiteLabelSecondaryColor,
-        logoUrl: form.whiteLabelLogo || undefined,
-        iconUrl: form.whiteLabelIcon || undefined,
-        splashUrl: form.whiteLabelSplash || undefined,
       };
 
       const gatewaysPayload = form.gatewaysDraft.map(({ tempId, testado, ...resto }) => resto);
@@ -1087,16 +1295,102 @@ const CadastroFranquia: React.FC = () => {
     }
   };
 
+  // Na edição o administrador não é recriado (usuários ficam na aba Usuários
+  // dos Detalhes; troca de dono em "Transferir franquia") — etapa sempre ok.
+  const etapaValida = (etapa: number): boolean => (modoEdicao && etapa === 10 ? true : !!stepFields[etapa]?.(form));
+
+  const salvarEdicao = async () => {
+    if (!editId || !original) return;
+    const invalida = STEPS.findIndex((_, i) => !etapaValida(i));
+    if (invalida >= 0) {
+      setActiveStep(invalida);
+      setErroEnvio(`Complete a etapa "${STEPS[invalida]}" antes de salvar.`);
+      return;
+    }
+    setEnviando(true);
+    setErroEnvio(null);
+    try {
+      // Só os campos do tenant que mudaram (a trilha de auditoria fica fiel).
+      const atual: Record<string, unknown> = { ...construirTenantPayloadDe(form) };
+      const tenant: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(atual)) {
+        if (JSON.stringify(v ?? null) !== JSON.stringify(original.tenantPayload[k] ?? null)) tenant[k] = v === undefined ? null : v;
+      }
+
+      const settings = construirSettings();
+      const settingsRemover = original.settingsKeys.filter((k) => !(k in settings));
+      const gatewaysNovos = form.gatewaysDraft.filter((g) => !g.idReal);
+      const gatewaysRemovidos = original.gatewayIds.filter((id) => !form.gatewaysDraft.some((g) => g.idReal === id));
+
+      const r = await salvarWizardFranquia(editId, {
+        tenant: Object.keys(tenant).length > 0 ? (tenant as any) : undefined,
+        royalty: {
+          royaltyType: "PERCENTUAL",
+          percentual: Number(form.percentualRoyalties) || 0,
+          setupFee: parseValor(form.valorSetup),
+          monthlyFee: parseValor(form.valorMensalidade),
+          contractTerm: form.prazoContratual,
+          startDate: form.dataInicio || undefined,
+          renewalDate: form.dataRenovacao || undefined,
+          autoRenew: form.renovacaoAutomatica,
+        },
+        billingPlans: construirPlanosCobranca(),
+        gatewaysNovos: gatewaysNovos.map(({ tempId, testado, idReal, ...resto }) => resto),
+        settings,
+        settingsRemover,
+      });
+
+      // Gateways removidos e roteamento — dependem de ids reais, mesmo
+      // esquema do cadastro (feitos logo depois do salvamento transacional).
+      const idReal = new Map<string, string>();
+      form.gatewaysDraft.forEach((g) => { if (g.idReal) idReal.set(g.tempId, g.idReal); });
+      gatewaysNovos.forEach((g, i) => { if (r.gatewaysCriados[i]) idReal.set(g.tempId, r.gatewaysCriados[i].id); });
+
+      const pendencias: string[] = [];
+      for (const op of OPERACOES_FINANCEIRAS) {
+        const alvo = form.roteamentoDraft[op.key] ? idReal.get(form.roteamentoDraft[op.key] as string) ?? null : null;
+        const regra = original.regras.find((x) => x.contexto === op.contexto && x.metodoPagamento === op.metodoPagamento);
+        try {
+          if (alvo && regra?.gatewayPrioridade1 !== alvo) {
+            await roteamentoFinanceiroService.upsert({ contexto: op.contexto, metodoPagamento: op.metodoPagamento, gatewayPrioridade1: alvo }, editId);
+          } else if (!alvo && regra?.gatewayPrioridade1 && original.gatewayIds.includes(regra.gatewayPrioridade1)) {
+            // limpou no wizard uma regra que apontava pra gateway desta franquia
+            await roteamentoFinanceiroService.remove(regra.id);
+          }
+        } catch {
+          pendencias.push(`roteamento "${op.label}"`);
+        }
+      }
+      for (const id of gatewaysRemovidos) {
+        try { await gatewaysService.remove(id); } catch (err: any) {
+          pendencias.push(`remover gateway ${id}: ${err?.response?.data?.message ?? "falhou"}`);
+        }
+      }
+
+      if (pendencias.length > 0) {
+        setErroEnvio(`Dados da franquia salvos, mas falhou: ${pendencias.join("; ")}. Ajuste em Pagamentos › Roteamento.`);
+      } else {
+        navigate(`/franquias/${editId}?salvo=1`);
+      }
+    } catch (err: any) {
+      const msg = err?.response?.data?.message;
+      setErroEnvio(Array.isArray(msg) ? msg.join(" · ") : msg || err?.message || "Não foi possível salvar as alterações da franquia.");
+    } finally {
+      setEnviando(false);
+    }
+  };
+
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!stepFields[activeStep]?.(form)) {
+    if (!etapaValida(activeStep)) {
       return;
     }
     if (activeStep < STEPS.length - 1) {
       setActiveStep((current) => current + 1);
       return;
     }
-    void ativarFranquia();
+    if (modoEdicao) void salvarEdicao();
+    else void ativarFranquia();
   };
 
   const formatDocument = (value: string, mask: string) => {
@@ -1162,6 +1456,23 @@ const CadastroFranquia: React.FC = () => {
       .replace(/(\d{4,5})(\d{4})$/, "$1-$2");
     handleChange(field, formatted);
   };
+
+  if (modoEdicao && (carregandoEdicao || erroCarregamento || !original)) {
+    return (
+      <div className="px-6 pb-6 pt-2 text-white">
+        {carregandoEdicao ? (
+          <div className="flex items-center justify-center gap-2 py-24 text-neutral-400">
+            <Loader2 size={18} className="animate-spin" /> Carregando dados da franquia...
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <Button variant="secondary" size="sm" onClick={() => navigate("/franquias")}><ArrowLeft size={16} /> Voltar</Button>
+            <div className="rounded-2xl border border-red-700 bg-red-950/30 p-6 text-red-200">{erroCarregamento ?? "Não foi possível carregar a franquia."}</div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   if (submitted) {
     return (
@@ -1236,12 +1547,37 @@ const CadastroFranquia: React.FC = () => {
             <Store size={20} />
           </span>
           <div>
-            <p className="text-sm uppercase tracking-[0.24em] text-neutral-400">Novo cadastro</p>
-            <h1 className="text-2xl font-bold tracking-tight">Wizard de Cadastro de Franquia</h1>
+            <p className="text-sm uppercase tracking-[0.24em] text-neutral-400">{modoEdicao ? "Editar franquia" : "Novo cadastro"}</p>
+            <h1 className="text-2xl font-bold tracking-tight">{modoEdicao ? original?.nome : "Wizard de Cadastro de Franquia"}</h1>
           </div>
         </div>
-        <Button variant="secondary" size="sm" onClick={() => navigate("/franquias")}>Cancelar</Button>
+        <Button variant="secondary" size="sm" onClick={() => navigate(modoEdicao ? `/franquias/${editId}` : "/franquias")}>Cancelar</Button>
       </div>
+
+      {modoEdicao && (
+        <div className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-4 text-sm text-neutral-300">
+          Todas as etapas do cadastro, já preenchidas. Clique numa etapa para ir direto a ela; ao terminar, use
+          <strong className="text-white"> Salvar alterações</strong>. Habilitar/desabilitar módulos tem efeito imediato no painel da franquia.
+          <div className="mt-3 flex flex-wrap gap-2">
+            {STEPS.map((etapa, i) => (
+              <button
+                key={etapa}
+                type="button"
+                onClick={() => { setErroEnvio(null); setActiveStep(i); }}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                  i === activeStep
+                    ? "border-blue-500 bg-blue-500/20 text-white"
+                    : etapaValida(i)
+                      ? "border-neutral-700 bg-neutral-950 text-neutral-300 hover:border-neutral-500"
+                      : "border-red-500/50 bg-red-950/30 text-red-300"
+                }`}
+              >
+                {i + 1}. {etapa}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div
         className="relative mt-4 overflow-hidden rounded-2xl border border-neutral-800/80 bg-gradient-to-b from-neutral-900 to-neutral-950 p-5"
@@ -1259,7 +1595,7 @@ const CadastroFranquia: React.FC = () => {
         <Progress value={progress} className="relative h-3 rounded-full" />
       </div>
 
-      {draftFound && (
+      {draftFound && !modoEdicao && (
         <div className="mt-4 rounded-xl border border-yellow-600/30 bg-yellow-600/10 p-4 text-sm text-yellow-100">
           Cadastro incompleto encontrado em rascunho. <button className="font-semibold text-white hover:underline" onClick={restoreDraft}>Recuperar rascunho</button> ou <button className="font-semibold text-white hover:underline" onClick={clearDraft}>limpar rascunho</button>.
         </div>
@@ -1291,12 +1627,14 @@ const CadastroFranquia: React.FC = () => {
             <Input label="CNPJ" value={form.cnpj} onChange={(event) => handleCNPJ(event.target.value)} placeholder="00.000.000/0000-00" required />
             <Input label="Inscrição Estadual" value={form.inscricaoEstadual} onChange={(event) => handleChange("inscricaoEstadual", event.target.value)} />
             <Input label="Inscrição Municipal" value={form.inscricaoMunicipal} onChange={(event) => handleChange("inscricaoMunicipal", event.target.value)} />
-            <Input
-              label="Código de Indicação (opcional)"
-              value={form.codigoIndicacao}
-              onChange={(event) => handleChange("codigoIndicacao", event.target.value.toUpperCase())}
-              placeholder="Código de outra franquia que indicou esta"
-            />
+            {!modoEdicao && (
+              <Input
+                label="Código de Indicação (opcional)"
+                value={form.codigoIndicacao}
+                onChange={(event) => handleChange("codigoIndicacao", event.target.value.toUpperCase())}
+                placeholder="Código de outra franquia que indicou esta"
+              />
+            )}
           </div>
         )}
 
@@ -1981,7 +2319,10 @@ const CadastroFranquia: React.FC = () => {
                       <tr><td colSpan={5} className="px-3 py-8 text-center text-neutral-500">Nenhum gateway cadastrado ainda.</td></tr>
                     ) : form.gatewaysDraft.map((g) => (
                       <tr key={g.tempId} className="border-b border-neutral-800 last:border-0">
-                        <td className="px-3 py-2.5 font-semibold text-white">{g.nome}</td>
+                        <td className="px-3 py-2.5 font-semibold text-white">
+                          {g.nome}
+                          {g.idReal && <span className="ml-2 rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-neutral-400" title="Já cadastrado — credenciais guardadas; troque-as em Pagamentos">salvo</span>}
+                        </td>
                         <td className="px-3 py-2.5 text-neutral-400">{catalogoGateways.find((p) => p.code === g.fornecedor)?.nome ?? g.fornecedor}</td>
                         <td className="px-3 py-2.5 text-neutral-400">{g.ambiente}</td>
                         <td className="px-3 py-2.5"><StatusIntegracaoBadge status={g.testado} /></td>
@@ -2048,7 +2389,7 @@ const CadastroFranquia: React.FC = () => {
 
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-800 bg-neutral-950 px-4 py-3 text-sm text-neutral-400">
               <span>
-                Módulos <span className="font-semibold text-neutral-200">{totalModulosHabilitados}/{MODULOS_PERMISSOES.length}</span>
+                Módulos <span className="font-semibold text-neutral-200">{totalModulosHabilitados}/{MODULOS_LIBERAVEIS.length}</span>
                 <span className="mx-2 text-neutral-700">·</span>
                 Subpáginas <span className="font-semibold text-neutral-200">{totalSubpaginas.habilitadas}/{totalSubpaginas.total}</span>
               </span>
@@ -2064,18 +2405,24 @@ const CadastroFranquia: React.FC = () => {
               {MODULOS_PERMISSOES.map((mod) => {
                 const { selecionados, total } = contarSelecionadosModulo(mod.id);
                 const expandido = modulosExpandidos.has(mod.id);
+                const travado = !!mod.exclusivoMatriz;
                 return (
-                  <div key={mod.id} className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900">
+                  <div key={mod.id} className={travado ? "overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900 opacity-60" : "overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900"}>
                     <div className="flex items-center gap-3 px-4 py-3">
                       <input
                         type="checkbox"
-                        checked={selecionados === total}
+                        disabled={travado}
+                        title={travado ? "Administra a rede — exclusivo da Matriz, não é liberável para franquias" : undefined}
+                        checked={!travado && total > 0 && selecionados === total}
                         ref={(el) => { if (el) el.indeterminate = selecionados > 0 && selecionados < total; }}
                         onChange={(event) => toggleModulo(mod.id, event.target.checked)}
                         className="h-4 w-4 shrink-0 rounded border-neutral-700 bg-neutral-800"
                       />
                       <button type="button" onClick={() => toggleExpandidoModulo(mod.id)} className="flex flex-1 items-center justify-between gap-2 text-left">
-                        <span className="text-sm font-semibold text-white">{mod.label}</span>
+                        <span className="text-sm font-semibold text-white">
+                          {mod.label}
+                          {travado && <span className="ml-2 rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-neutral-400">Exclusivo da Matriz</span>}
+                        </span>
                         <span className="flex items-center gap-2 text-xs text-neutral-500">
                           {selecionados}/{total}
                           <ChevronDown size={14} className={`transition-transform duration-200 ${expandido ? "rotate-180" : ""}`} />
@@ -2088,7 +2435,8 @@ const CadastroFranquia: React.FC = () => {
                           <label key={item} className="flex items-center gap-2.5 text-sm text-neutral-300">
                             <input
                               type="checkbox"
-                              checked={!!form.modulosPermissoes[mod.id]?.itens[item]}
+                              checked={!travado && !!form.modulosPermissoes[mod.id]?.itens[item]}
+                              disabled={travado}
                               onChange={(event) => toggleItemModulo(mod.id, item, event.target.checked)}
                               className="h-4 w-4 rounded border-neutral-700 bg-neutral-800"
                             />
@@ -2133,7 +2481,29 @@ const CadastroFranquia: React.FC = () => {
           </div>
         )}
 
-        {activeStep === 10 && (
+        {activeStep === 10 && modoEdicao && (
+          <div className="space-y-3">
+            <div className="rounded-xl border border-neutral-800 bg-neutral-950 p-4 text-sm text-neutral-400">
+              Os administradores da franquia são gerenciados na aba <strong className="text-white">Usuários</strong> dos Detalhes da franquia.
+              Para passar a franquia para outro dono (bloqueando o acesso do atual), use <strong className="text-white">Transferir franquia</strong>.
+            </div>
+            {(original?.administradores ?? []).length === 0 ? (
+              <p className="text-sm text-neutral-500">Nenhum administrador cadastrado.</p>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {original!.administradores.map((u) => (
+                  <div key={u.id} className="rounded-xl border border-neutral-800 bg-neutral-900 p-3">
+                    <p className="font-semibold text-white">{u.name}</p>
+                    <p className="text-sm text-neutral-400">{u.email}</p>
+                    <p className="text-xs text-neutral-500">{u.role} · {u.status}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeStep === 10 && !modoEdicao && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Input label="Nome" value={form.adminNome} onChange={(event) => handleChange("adminNome", event.target.value)} required />
             <Input label="E-mail (usado para login)" type="email" value={form.adminEmail} onChange={(event) => handleChange("adminEmail", event.target.value)} required />
@@ -2199,8 +2569,16 @@ const CadastroFranquia: React.FC = () => {
                   <CardTitle>Administrador</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <p className="text-sm text-neutral-400">{form.adminNome}</p>
-                  <p className="text-sm text-neutral-400">{form.adminEmail}</p>
+                  {modoEdicao ? (
+                    (original?.administradores ?? []).map((u) => (
+                      <p key={u.id} className="text-sm text-neutral-400">{u.name} · {u.email}</p>
+                    ))
+                  ) : (
+                    <>
+                      <p className="text-sm text-neutral-400">{form.adminNome}</p>
+                      <p className="text-sm text-neutral-400">{form.adminEmail}</p>
+                    </>
+                  )}
                 </CardContent>
               </Card>
             </div>
@@ -2213,7 +2591,7 @@ const CadastroFranquia: React.FC = () => {
                   Modelo aplicado: <span className="font-semibold text-white">{PRESET_LABEL[form.presetAtivo]}</span>
                 </p>
                 <p className="text-sm text-neutral-400">
-                  {totalModulosHabilitados} de {MODULOS_PERMISSOES.length} módulos habilitados
+                  {totalModulosHabilitados} de {MODULOS_LIBERAVEIS.length} módulos habilitados
                 </p>
                 <p className="text-sm text-neutral-400">
                   {Object.values(form.permissoesAdministrativas).filter(Boolean).length} de {PERMISSOES_ADMINISTRATIVAS.length} permissões administrativas concedidas
@@ -2231,17 +2609,27 @@ const CadastroFranquia: React.FC = () => {
 
         <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
           <div className="flex flex-wrap gap-3">
-            <Button type="button" variant="secondary" size="sm" onClick={saveDraft}>Salvar rascunho</Button>
-            <Button type="button" variant="ghost" size="sm" onClick={restoreDraft} disabled={!draftFound}>Recuperar rascunho</Button>
-            {saved && <span className="text-sm text-emerald-400 flex items-center gap-2"><CheckCircle size={16} /> Rascunho salvo</span>}
+            {modoEdicao ? (
+              <Button type="button" size="sm" onClick={() => void salvarEdicao()} disabled={enviando}>
+                {enviando ? (<><Loader2 size={14} className="animate-spin" /> Salvando...</>) : "Salvar alterações"}
+              </Button>
+            ) : (
+              <>
+                <Button type="button" variant="secondary" size="sm" onClick={saveDraft}>Salvar rascunho</Button>
+                <Button type="button" variant="ghost" size="sm" onClick={restoreDraft} disabled={!draftFound}>Recuperar rascunho</Button>
+                {saved && <span className="text-sm text-emerald-400 flex items-center gap-2"><CheckCircle size={16} /> Rascunho salvo</span>}
+              </>
+            )}
           </div>
           <div className="flex gap-3">
             {activeStep > 0 && (
               <Button type="button" variant="outline" size="sm" onClick={() => setActiveStep((step) => step - 1)} disabled={enviando}>Voltar</Button>
             )}
-            <Button type="submit" size="sm" disabled={!canAdvance || enviando}>
-              {enviando ? (<><Loader2 size={14} className="animate-spin" /> Criando franquia...</>) : activeStep === STEPS.length - 1 ? "Ativar Franquia" : "Avançar"}
-            </Button>
+            {(!modoEdicao || activeStep < STEPS.length - 1) && (
+              <Button type="submit" size="sm" disabled={!(modoEdicao ? etapaValida(activeStep) : canAdvance) || enviando}>
+                {enviando && !modoEdicao ? (<><Loader2 size={14} className="animate-spin" /> Criando franquia...</>) : activeStep === STEPS.length - 1 ? "Ativar Franquia" : "Avançar"}
+              </Button>
+            )}
           </div>
         </div>
       </form>

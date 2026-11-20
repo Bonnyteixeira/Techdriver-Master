@@ -1,3 +1,4 @@
+import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Test, TestingModule } from '@nestjs/testing';
 import { WithdrawalsController } from './withdrawals.controller';
 import { WithdrawalsService } from './withdrawals.service';
@@ -27,6 +28,7 @@ describe('WithdrawalsController', () => {
     })
       .overrideGuard(JwtAuthGuard).useValue(allowGuard)
       .overrideGuard(RolesGuard).useValue(allowGuard)
+      .overrideGuard(ModuleAccessGuard).useValue(allowGuard)
       .compile();
 
     controller = module.get(WithdrawalsController);

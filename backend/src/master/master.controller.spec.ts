@@ -99,7 +99,7 @@ describe('MasterController', () => {
 
   it('updateTenant/suspendTenant/blockTenant/activateTenant/deleteTenant delegam por id', async () => {
     mockTenants.update.mockResolvedValue({ id: 't1' });
-    await expect(controller.updateTenant('t1', {} as any)).resolves.toEqual({ success: true, message: 'Operação atualizada', data: { id: 't1' } });
+    await expect(controller.updateTenant('t1', {} as any, 'u1')).resolves.toEqual({ success: true, message: 'Operação atualizada', data: { id: 't1' } });
 
     mockTenants.suspend.mockResolvedValue({ id: 't1' });
     await controller.suspendTenant('t1', 'inadimplência');

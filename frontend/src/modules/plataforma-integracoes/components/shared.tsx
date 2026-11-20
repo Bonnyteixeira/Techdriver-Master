@@ -1,5 +1,6 @@
 import React, { useRef, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
+import { usePlataformaAcesso } from "../../../hooks/useVisibilidadeModulos";
 import { ArrowLeft, FileCheck2, ImagePlus, Lock, ShieldAlert, X } from "lucide-react";
 import { useAuth } from "../../../contexts/AuthContext";
 import { login } from "../../../services/auth.service";
@@ -29,9 +30,13 @@ const TABS = [
   { label: "Institucional (Sobre o App)", to: "/plataforma-integracoes/institucional" },
 ];
 
-export const PlataformaTopNav: React.FC = () => (
+// Matriz vê todas as abas; franquia só as do escopo dela liberadas no wizard.
+export const PlataformaTopNav: React.FC = () => {
+  const acesso = usePlataformaAcesso();
+  const tabs = acesso.todas ? TABS : TABS.filter((t) => acesso.abasLiberadas.includes(t.to));
+  return (
   <div className="flex flex-nowrap gap-2 overflow-x-auto pb-1">
-    {TABS.map((tab) => (
+    {tabs.map((tab) => (
       <NavLink
         key={tab.to}
         to={tab.to}
@@ -48,7 +53,8 @@ export const PlataformaTopNav: React.FC = () => (
       </NavLink>
     ))}
   </div>
-);
+  );
+};
 
 /* ─── Cabeçalho padrão das subpáginas ───────────────────────────────────── */
 

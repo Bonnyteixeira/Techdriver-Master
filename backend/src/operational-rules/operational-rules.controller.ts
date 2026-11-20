@@ -1,3 +1,5 @@
+import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Controller, Get, Post, Delete, Body, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiQuery, ApiOperation } from '@nestjs/swagger';
 import { OperationalRulesService, RequestingUser } from './operational-rules.service';
@@ -17,7 +19,8 @@ const GESTAO_ESCRITA_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.FINANCIA
 
 @ApiTags('Gestão Operacional — Regras Operacionais')
 @ApiBearerAuth('JWT')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+@RequireModule('gestao-operacional')
 @Roles(...GESTAO_ROLES)
 @Controller('operational-rules')
 export class OperationalRulesController {

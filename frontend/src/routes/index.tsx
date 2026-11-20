@@ -3,6 +3,8 @@ import { Routes, Route, Navigate } from "react-router-dom";
 import LoginPage from "../pages/login";
 import ProtectedRoute from "../components/ProtectedRoute";
 import ModuleRoute from "../components/ModuleRoute";
+import ModuloLiberadoRoute from "../components/ModuloLiberadoRoute";
+import PlataformaRoute from "../components/PlataformaRoute";
 
 /* ======================================================
    LAYOUT GLOBAL
@@ -522,7 +524,7 @@ const Router: React.FC = () => {
           <Route index element={<Navigate to="dashboard-corporativo" />} />
   
           {/* ===== DASHBOARD ===== */}
-          <Route path="dashboard-corporativo" element={<DashboardCorporativo />} />
+          <Route path="dashboard-corporativo" element={<ModuloLiberadoRoute moduleId="dashboard-corporativo"><DashboardCorporativo /></ModuloLiberadoRoute>} />
   
           {/* ===== CENTRAL OPERACIONAL LIVE ===== */}
           <Route path="central-operacional-live" element={<CentralOperacionalLive />} />
@@ -551,8 +553,9 @@ const Router: React.FC = () => {
             <Route path="painel" element={<MinhaMarcaPainel />} />
             <Route path="historico" element={<MinhaMarcaHistorico />} />
           </Route>
-          <Route path="franquias/novo" element={<CadastroFranquia />} />
+          <Route path="franquias/novo" element={<CadastroFranquia key="novo" />} />
           <Route path="franquias/:id" element={<DetalhesFranquia />} />
+          <Route path="franquias/:id/editar" element={<CadastroFranquia key="editar" />} />
   
           {/* ===== CENTRAL DE ATENDIMENTO ===== */}
           {/* GATE 7 (A-M4) — ModuleRoute replica no cliente o RBAC + enabledModules
@@ -694,15 +697,15 @@ const Router: React.FC = () => {
           <Route path="financeiro/extrato" element={<FinanceiroExtrato />} />
           <Route path="financeiro/fluxo-caixa" element={<FinanceiroFluxoCaixa />} />
           <Route path="financeiro/relatorios" element={<FinanceiroRelatorios />} />
-          <Route path="gestao-operacional" element={<GestaoOperacionalDashboard />} />
-          <Route path="gestao-operacional/carteiras" element={<GestaoOperacionalCarteiras />} />
-          <Route path="gestao-operacional/repasses" element={<GestaoOperacionalRepasses />} />
-          <Route path="gestao-operacional/saques" element={<GestaoOperacionalSaques />} />
-          <Route path="gestao-operacional/assinaturas" element={<GestaoOperacionalAssinaturas />} />
-          <Route path="gestao-operacional/diarias" element={<GestaoOperacionalDiarias />} />
-          <Route path="gestao-operacional/liquidacao" element={<GestaoOperacionalLiquidacao />} />
-          <Route path="gestao-operacional/regras-operacionais" element={<GestaoOperacionalRegrasOperacionais />} />
-          <Route path="gestao-operacional/auditoria" element={<GestaoOperacionalAuditoria />} />
+          <Route path="gestao-operacional" element={<ModuloLiberadoRoute moduleId="gestao-operacional"><GestaoOperacionalDashboard /></ModuloLiberadoRoute>} />
+          <Route path="gestao-operacional/carteiras" element={<ModuloLiberadoRoute moduleId="gestao-operacional"><GestaoOperacionalCarteiras /></ModuloLiberadoRoute>} />
+          <Route path="gestao-operacional/repasses" element={<ModuloLiberadoRoute moduleId="gestao-operacional"><GestaoOperacionalRepasses /></ModuloLiberadoRoute>} />
+          <Route path="gestao-operacional/saques" element={<ModuloLiberadoRoute moduleId="gestao-operacional"><GestaoOperacionalSaques /></ModuloLiberadoRoute>} />
+          <Route path="gestao-operacional/assinaturas" element={<ModuloLiberadoRoute moduleId="gestao-operacional"><GestaoOperacionalAssinaturas /></ModuloLiberadoRoute>} />
+          <Route path="gestao-operacional/diarias" element={<ModuloLiberadoRoute moduleId="gestao-operacional"><GestaoOperacionalDiarias /></ModuloLiberadoRoute>} />
+          <Route path="gestao-operacional/liquidacao" element={<ModuloLiberadoRoute moduleId="gestao-operacional"><GestaoOperacionalLiquidacao /></ModuloLiberadoRoute>} />
+          <Route path="gestao-operacional/regras-operacionais" element={<ModuloLiberadoRoute moduleId="gestao-operacional"><GestaoOperacionalRegrasOperacionais /></ModuloLiberadoRoute>} />
+          <Route path="gestao-operacional/auditoria" element={<ModuloLiberadoRoute moduleId="gestao-operacional"><GestaoOperacionalAuditoria /></ModuloLiberadoRoute>} />
           <Route path="financeiro/configuracoes" element={<FinanceiroConfiguracoes />} />
   
           {/* ===== JURÍDICO & CONTRATOS ===== */}
@@ -777,23 +780,23 @@ const Router: React.FC = () => {
           <Route path="site-institucional/publicacao" element={<SiteInstitucionalPublicacao />} />
 
           {/* ===== PLATAFORMA & INTEGRAÇÕES ===== */}
-          <Route path="plataforma-integracoes" element={<PlataformaDashboard />} />
-          <Route path="plataforma-integracoes/aplicativo-mobile" element={<PlataformaAplicativoMobile />} />
-          <Route path="plataforma-integracoes/idiomas" element={<PlataformaIdiomas />} />
-          <Route path="plataforma-integracoes/google-maps" element={<PlataformaGoogleMaps />} />
-          <Route path="plataforma-integracoes/clima" element={<PlataformaClima />} />
-          <Route path="plataforma-integracoes/email-corporativo" element={<PlataformaEmailCorporativo />} />
-          <Route path="plataforma-integracoes/whatsapp" element={<PlataformaWhatsApp />} />
-          <Route path="plataforma-integracoes/gateways" element={<PlataformaGateways />} />
-          <Route path="plataforma-integracoes/push-fcm" element={<PlataformaPushFcm />} />
-          <Route path="plataforma-integracoes/roteamento-financeiro" element={<PlataformaRoteamentoFinanceiro />} />
-          <Route path="plataforma-integracoes/ia" element={<PlataformaIA />} />
-          <Route path="plataforma-integracoes/white-label" element={<PlataformaWhiteLabel />} />
-          <Route path="plataforma-integracoes/monitoramento" element={<PlataformaMonitoramento />} />
-          <Route path="plataforma-integracoes/configuracoes" element={<PlataformaConfiguracoes />} />
-          <Route path="plataforma-integracoes/auditoria" element={<PlataformaAuditoria />} />
-          <Route path="plataforma-integracoes/central-ajuda-global" element={<PlataformaCentralAjudaGlobal />} />
-          <Route path="plataforma-integracoes/institucional" element={<PlataformaInstitucional />} />
+          <Route path="plataforma-integracoes" element={<PlataformaRoute><PlataformaDashboard /></PlataformaRoute>} />
+          <Route path="plataforma-integracoes/aplicativo-mobile" element={<PlataformaRoute><PlataformaAplicativoMobile /></PlataformaRoute>} />
+          <Route path="plataforma-integracoes/idiomas" element={<PlataformaRoute><PlataformaIdiomas /></PlataformaRoute>} />
+          <Route path="plataforma-integracoes/google-maps" element={<PlataformaRoute><PlataformaGoogleMaps /></PlataformaRoute>} />
+          <Route path="plataforma-integracoes/clima" element={<PlataformaRoute><PlataformaClima /></PlataformaRoute>} />
+          <Route path="plataforma-integracoes/email-corporativo" element={<PlataformaRoute><PlataformaEmailCorporativo /></PlataformaRoute>} />
+          <Route path="plataforma-integracoes/whatsapp" element={<PlataformaRoute><PlataformaWhatsApp /></PlataformaRoute>} />
+          <Route path="plataforma-integracoes/gateways" element={<PlataformaRoute><PlataformaGateways /></PlataformaRoute>} />
+          <Route path="plataforma-integracoes/push-fcm" element={<PlataformaRoute><PlataformaPushFcm /></PlataformaRoute>} />
+          <Route path="plataforma-integracoes/roteamento-financeiro" element={<PlataformaRoute><PlataformaRoteamentoFinanceiro /></PlataformaRoute>} />
+          <Route path="plataforma-integracoes/ia" element={<PlataformaRoute><PlataformaIA /></PlataformaRoute>} />
+          <Route path="plataforma-integracoes/white-label" element={<PlataformaRoute><PlataformaWhiteLabel /></PlataformaRoute>} />
+          <Route path="plataforma-integracoes/monitoramento" element={<PlataformaRoute><PlataformaMonitoramento /></PlataformaRoute>} />
+          <Route path="plataforma-integracoes/configuracoes" element={<PlataformaRoute><PlataformaConfiguracoes /></PlataformaRoute>} />
+          <Route path="plataforma-integracoes/auditoria" element={<PlataformaRoute><PlataformaAuditoria /></PlataformaRoute>} />
+          <Route path="plataforma-integracoes/central-ajuda-global" element={<PlataformaRoute><PlataformaCentralAjudaGlobal /></PlataformaRoute>} />
+          <Route path="plataforma-integracoes/institucional" element={<PlataformaRoute><PlataformaInstitucional /></PlataformaRoute>} />
   
           {/* ===== CONTABILIDADE ===== */}
           <Route path="contabilidade" element={<ContabDashboard />} />

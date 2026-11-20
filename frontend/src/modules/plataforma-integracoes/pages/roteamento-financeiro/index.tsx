@@ -7,6 +7,7 @@ import {
 } from "../../../../services/payment-providers.service";
 import { PlataformaPageHeader, PlataformaTopNav, SectionCard } from "../../components/shared";
 import { useCarregamento } from "../../../../hooks/useCarregamento";
+import { usePlataformaAcesso } from "../../../../hooks/useVisibilidadeModulos";
 
 const CONTEXTO_LABEL = Object.fromEntries(CONTEXTOS_NEGOCIO.map((c) => [c.value, c.label])) as Record<ContextoNegocio, string>;
 const METODO_LABEL = Object.fromEntries(METODOS_PAGAMENTO.map((m) => [m.value, m.label])) as Record<MetodoPagamento, string>;
@@ -18,6 +19,7 @@ const METODO_LABEL = Object.fromEntries(METODOS_PAGAMENTO.map((m) => [m.value, m
 // franquia sem regra própria pro contexto+método usa a regra padrão da
 // Matriz (PaymentRouterService resolve isso no backend).
 const RoteamentoFinanceiroPage: React.FC<{ tenantId?: string; embedded?: boolean }> = ({ tenantId, embedded }) => {
+  const ehFranquia = !usePlataformaAcesso().todas; // franquia logada: o backend já escopa nela
   const [gateways, setGateways] = useState<Gateway[]>([]);
   const [regras, setRegras] = useState<RegraRoteamento[]>([]);
   const [salvando, setSalvando] = useState(false);
@@ -127,7 +129,7 @@ const RoteamentoFinanceiroPage: React.FC<{ tenantId?: string; embedded?: boolean
         </div>
       </SectionCard>
 
-      <SectionCard title="Regras Configuradas" description={tenantId ? "Regras desta franquia — sobrescrevem o padrão da Matriz só pro contexto+método configurado aqui." : "Regras padrão da Matriz — valem pra toda a rede, exceto onde uma franquia configurar a própria."}>
+      <SectionCard title="Regras Configuradas" description={tenantId || ehFranquia ? "Regras desta franquia — sobrescrevem o padrão da Matriz só pro contexto+método configurado aqui." : "Regras padrão da Matriz — valem pra toda a rede, exceto onde uma franquia configurar a própria."}>
         {regras.length === 0 ? (
           <p className="py-6 text-center text-sm text-neutral-500">Nenhuma regra configurada ainda.</p>
         ) : (

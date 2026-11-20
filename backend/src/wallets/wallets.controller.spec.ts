@@ -1,3 +1,4 @@
+import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Test, TestingModule } from '@nestjs/testing';
 import { WalletsController } from './wallets.controller';
 import { WalletsService } from './wallets.service';
@@ -25,7 +26,9 @@ describe('WalletsController', () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [WalletsController],
       providers: [{ provide: WalletsService, useValue: mockWalletsService }],
-    }).compile();
+    })
+      .overrideGuard(ModuleAccessGuard).useValue({ canActivate: () => true })
+      .compile();
 
     controller = module.get<WalletsController>(WalletsController);
     jest.clearAllMocks();

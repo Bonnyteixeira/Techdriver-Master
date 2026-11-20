@@ -1,3 +1,4 @@
+import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Test, TestingModule } from '@nestjs/testing';
 import { OperationalRulesController } from './operational-rules.controller';
 import { OperationalRulesService } from './operational-rules.service';
@@ -18,6 +19,7 @@ describe('OperationalRulesController', () => {
     })
       .overrideGuard(JwtAuthGuard).useValue(allowGuard)
       .overrideGuard(RolesGuard).useValue(allowGuard)
+      .overrideGuard(ModuleAccessGuard).useValue(allowGuard)
       .compile();
 
     controller = module.get(OperationalRulesController);

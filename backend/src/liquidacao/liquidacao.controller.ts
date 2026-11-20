@@ -1,3 +1,5 @@
+import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Controller, Get, Query, UseGuards, BadRequestException } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { LiquidacaoService, PeriodoLiquidacao } from './liquidacao.service';
@@ -13,7 +15,8 @@ const PERIODOS_VALIDOS: PeriodoLiquidacao[] = ['diario', 'semanal', 'mensal'];
 
 @ApiTags('Gestão Operacional — Liquidação')
 @ApiBearerAuth('JWT')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+@RequireModule('gestao-operacional')
 @Roles(...GESTAO_ROLES)
 @Controller('liquidacao')
 export class LiquidacaoController {

@@ -1,3 +1,5 @@
+import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, ParseUUIDPipe, Ip, Headers } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery, ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
@@ -45,7 +47,8 @@ function paraMotorista(w: WithdrawalRequest) {
 
 @ApiTags('Gestão Operacional — Saques')
 @ApiBearerAuth('JWT')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+@RequireModule('gestao-operacional')
 @Controller('withdrawal-requests')
 export class WithdrawalsController {
   constructor(

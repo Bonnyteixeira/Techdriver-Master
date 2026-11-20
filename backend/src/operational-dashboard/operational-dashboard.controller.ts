@@ -1,3 +1,5 @@
+import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { OperationalDashboardService } from './operational-dashboard.service';
@@ -12,7 +14,8 @@ const GESTAO_ROLES = [Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Ro
 
 @ApiTags('Gestão Operacional — Dashboard')
 @ApiBearerAuth('JWT')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+@RequireModule('gestao-operacional')
 @Roles(...GESTAO_ROLES)
 @Controller('operational-dashboard')
 export class OperationalDashboardController {

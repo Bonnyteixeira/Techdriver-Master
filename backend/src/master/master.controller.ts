@@ -22,6 +22,8 @@ import { CreateCityDto } from '../cities/dto/create-city.dto';
 import { HOLDING_SLUG, TenantType } from '../tenants/entities/tenant.entity';
 import { MasterService } from './master.service';
 import { CreateFranchiseOnboardingDto } from './dto/create-franchise-onboarding.dto';
+import { TransferFranchiseOwnershipDto } from './dto/transfer-franchise-ownership.dto';
+import { UpdateFranchiseWizardDto } from './dto/update-franchise-wizard.dto';
 
 @ApiTags('Master Panel')
 @ApiBearerAuth('JWT')
@@ -96,9 +98,23 @@ export class MasterController {
   @Patch('tenants/:id')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
   @ApiOperation({ summary: 'Atualizar operação — PATCH /master/tenants/:id' })
-  async updateTenant(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateTenantDto) {
-    const data = await this.tenantsService.update(id, dto);
+  async updateTenant(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateTenantDto, @CurrentUser('sub') requesterId: string) {
+    const data = await this.tenantsService.update(id, dto, requesterId);
     return { success: true, message: 'Operação atualizada', data };
+  }
+
+  // Transferência de titularidade: troca empresa + responsável legal, bloqueia
+  // os administradores do antigo dono e cria o admin do novo — numa transação.
+  @Post('tenants/:id/transfer-ownership')
+  @Roles(Role.MASTER_ADMIN)
+  @ApiOperation({ summary: 'Transferir franquia para outro proprietário — POST /master/tenants/:id/transfer-ownership' })
+  async transferOwnership(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: TransferFranchiseOwnershipDto,
+    @CurrentUser('sub') requesterId: string,
+  ) {
+    const data = await this.masterService.transferOwnership(id, dto, requesterId);
+    return { success: true, message: 'Franquia transferida para o novo proprietário', data };
   }
 
   @Patch('tenants/:id/suspend')
@@ -176,6 +192,28 @@ export class MasterController {
   async onboardFranchise(@Body() dto: CreateFranchiseOnboardingDto, @CurrentUser('sub') requesterId: string) {
     const data = await this.masterService.onboardFranchise(dto, requesterId);
     return { success: true, message: 'Franquia cadastrada com sucesso', data };
+  }
+
+  // Wizard de cadastro reaberto em modo edição: carrega e salva (numa
+  // transação) dados, contrato, modalidades, integrações, módulos e marca.
+  @Get('franchises/:id/wizard')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Dados do wizard de franquia para edição — GET /master/franchises/:id/wizard' })
+  async carregarWizard(@Param('id', ParseUUIDPipe) id: string) {
+    const data = await this.masterService.carregarWizard(id);
+    return { success: true, data };
+  }
+
+  @Put('franchises/:id/wizard')
+  @Roles(Role.MASTER_ADMIN)
+  @ApiOperation({ summary: 'Salvar o wizard de franquia em modo edição (transacional) — PUT /master/franchises/:id/wizard' })
+  async atualizarWizard(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateFranchiseWizardDto,
+    @CurrentUser('sub') requesterId: string,
+  ) {
+    const data = await this.masterService.atualizarWizard(id, dto, requesterId);
+    return { success: true, message: 'Franquia atualizada', data };
   }
 
   // ─── White Labels (GET /master/whitelabels, POST /master/whitelabels) ───

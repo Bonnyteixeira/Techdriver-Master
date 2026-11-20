@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Loader2, Save, Store } from "lucide-react";
+import { ArrowLeft, ArrowRightLeft, Loader2, Pencil, Save, Store } from "lucide-react";
+import { TransferirFranquiaDialog } from "../components/FranquiaDialogs";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
@@ -98,6 +99,9 @@ const DetalhesFranquia: React.FC = () => {
 
   const [pagamentoForm, setPagamentoForm] = useState<string[]>(METODOS_PAGAMENTO.map((m) => m.value));
   const [salvandoPagamento, setSalvandoPagamento] = useState(false);
+
+  const [transferindo, setTransferindo] = useState(false);
+  const [avisoSalvo, setAvisoSalvo] = useState(() => searchParams.get("salvo") === "1");
 
   const { loading: carregando } = useCarregamento(async () => {
     if (!id) return;
@@ -271,6 +275,14 @@ const DetalhesFranquia: React.FC = () => {
           </div>
         </div>
         <div className="flex flex-wrap gap-3">
+          <Button variant="secondary" size="sm" onClick={() => navigate(`/franquias/${franquia.id}/editar`)}>
+            <Pencil size={14} /> Editar franquia
+          </Button>
+          {franquia.status !== "ENCERRADO" && (
+            <Button variant="secondary" size="sm" onClick={() => setTransferindo(true)}>
+              <ArrowRightLeft size={14} /> Transferir franquia
+            </Button>
+          )}
           {franquia.status !== "ATIVO" && (
             <Button variant="default" size="sm" disabled={processando} onClick={() => void alterarStatus("ativar")}>Ativar</Button>
           )}
@@ -282,6 +294,13 @@ const DetalhesFranquia: React.FC = () => {
           )}
         </div>
       </div>
+
+      {avisoSalvo && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-300">
+          Alterações da franquia salvas.
+          <button type="button" className="text-xs font-semibold text-emerald-200 hover:underline" onClick={() => setAvisoSalvo(false)}>Fechar</button>
+        </div>
+      )}
 
       {erroAcao && (
         <div className="rounded-xl border border-red-800/40 bg-red-950/20 p-4 text-sm text-red-300">
@@ -341,10 +360,22 @@ const DetalhesFranquia: React.FC = () => {
           <CardContent className="relative space-y-4">
             <div className="space-y-1">
               <p className="text-xs uppercase tracking-[0.24em] text-neutral-400">Empresa</p>
-              <p className="font-semibold">{franquia.document || "Documento não informado"}</p>
+              {franquia.legalName && <p className="font-semibold">{franquia.legalName}</p>}
+              <p className={franquia.legalName ? "text-sm text-neutral-300" : "font-semibold"}>{franquia.document || "Documento não informado"}</p>
               <p className="text-sm text-neutral-400">{franquia.contactEmail}</p>
               <p className="text-sm text-neutral-400">{franquia.contactPhone || "—"}</p>
-              <p className="text-sm text-neutral-400">{franquia.address || "Endereço não informado"}</p>
+              <p className="text-sm text-neutral-400">
+                {franquia.address
+                  ? [`${franquia.address}${franquia.addressNumber ? `, ${franquia.addressNumber}` : ""}`, franquia.neighborhood, franquia.zipCode].filter(Boolean).join(" · ")
+                  : "Endereço não informado"}
+              </p>
+            </div>
+            <div className="space-y-1">
+              <p className="text-xs uppercase tracking-[0.24em] text-neutral-400">Responsável legal</p>
+              <p className="font-semibold">{franquia.legalRepName || "Não informado"}</p>
+              {franquia.legalRepCpf && <p className="text-sm text-neutral-400">CPF {franquia.legalRepCpf}</p>}
+              {franquia.legalRepEmail && <p className="text-sm text-neutral-400">{franquia.legalRepEmail}</p>}
+              {franquia.legalRepPhone && <p className="text-sm text-neutral-400">{franquia.legalRepPhone}</p>}
             </div>
           </CardContent>
         </Card>
@@ -406,7 +437,7 @@ const DetalhesFranquia: React.FC = () => {
                     <p>Faturamento hoje: <span className="font-semibold text-white">{fmtBRL(dashboard.faturamentoHoje)}</span></p>
                     <p>Royalty estimado: <span className="font-semibold text-white">{fmtBRL(dashboard.royaltyEstimado)}</span></p>
                     <p>Motoristas ativos: <span className="font-semibold text-white">{dashboard.motoristasAtivos}</span></p>
-                    <p>Avaliação média: <span className="font-semibold text-white">{dashboard.avaliacaoMedia.toFixed(2)}</span></p>
+                    <p>Avaliação média: <span className="font-semibold text-white">{dashboard.avaliacaoMedia != null ? Number(dashboard.avaliacaoMedia).toFixed(2) : "Sem avaliações"}</span></p>
                   </>
                 ) : (
                   <p className="text-neutral-500">Sem dados suficientes ainda.</p>
@@ -433,7 +464,7 @@ const DetalhesFranquia: React.FC = () => {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <PermissoesTree value={modulosForm} onChange={setModulosForm} />
+              <PermissoesTree value={modulosForm} onChange={setModulosForm} contextoFranquia />
               <Button size="sm" disabled={salvandoModulos} onClick={() => void salvarModulos()}>
                 <Save size={14} /> {salvandoModulos ? "Salvando..." : "Salvar módulos"}
               </Button>
@@ -546,6 +577,16 @@ const DetalhesFranquia: React.FC = () => {
           </Card>
         </TabsContent>
       </Tabs>
+
+      <TransferirFranquiaDialog
+        franquia={franquia}
+        aberto={transferindo}
+        onFechar={() => setTransferindo(false)}
+        onTransferida={(r) => {
+          setFranquia(r.tenant);
+          void listTenantUsers(r.tenant.id).then(setUsuarios).catch(() => undefined);
+        }}
+      />
     </div>
   );
 };

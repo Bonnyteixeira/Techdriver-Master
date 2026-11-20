@@ -1,3 +1,4 @@
+import { ModuleAccessGuard } from './module-access.guard';
 import { CanActivate, ExecutionContext, INestApplication } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
@@ -56,6 +57,7 @@ async function subirApp(controllers: any[], providers: any[]): Promise<{ app: IN
     .overrideGuard(JwtAuthGuard).useValue(jwtFake)
     .overrideGuard(LocalAuthGuard).useValue(jwtFake)
     .overrideGuard(JwtRefreshGuard).useValue(jwtFake)
+    .overrideGuard(ModuleAccessGuard).useValue({ canActivate: () => true })
     .compile();
   const app = moduleRef.createNestApplication({ logger: false });
   await app.listen(0);

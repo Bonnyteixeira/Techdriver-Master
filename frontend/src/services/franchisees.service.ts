@@ -165,9 +165,81 @@ export async function onboardFranchise(payload: OnboardFranchisePayload): Promis
   return data.data as OnboardFranchiseResult;
 }
 
-export async function updateTenant(id: string, payload: Partial<CreateTenantPayload>): Promise<Tenant> {
+// null limpa o campo no backend (ex.: inscrição municipal removida na edição).
+export async function updateTenant(id: string, payload: { [K in keyof CreateTenantPayload]?: CreateTenantPayload[K] | null }): Promise<Tenant> {
   const { data } = await api.patch(`/master/tenants/${id}`, payload);
   return data.data as Tenant;
+}
+
+// Transferência de titularidade (Matriz → novo proprietário): troca empresa +
+// responsável legal, bloqueia os administradores atuais e cria o admin do novo
+// dono, tudo numa transação. Royalty/mensalidade e operação continuam iguais.
+export interface TransferOwnershipPayload {
+  novoTitular: {
+    legalName: string;
+    document: string;
+    stateRegistration?: string;
+    municipalRegistration?: string;
+    legalRepName: string;
+    legalRepCpf: string;
+    legalRepRg?: string;
+    legalRepEmail: string;
+    legalRepPhone?: string;
+  };
+  admin: { name: string; email: string; phone?: string; password: string };
+  motivo?: string;
+}
+
+export interface TransferOwnershipResult {
+  tenant: Tenant;
+  adminUserId: string;
+  adminEmail: string;
+  administradoresBloqueados: { id: string; name: string; email: string; role: string }[];
+  painelUrl: string;
+  welcomeEmailSent: boolean;
+}
+
+// ─── Wizard de cadastro em modo edição ───
+export interface WizardBillingPlan {
+  id: string;
+  name: string;
+  billingType: "COMMISSION" | "DAILY_FEE" | "MONTHLY_SUBSCRIPTION" | "HYBRID";
+  value: number | string;
+  secondaryValue: number | string | null;
+  paymentConfig: Record<string, any> | null;
+  active: boolean;
+}
+
+export interface WizardFranquiaDados {
+  tenant: Tenant;
+  royalty: FranchiseeRoyalty | null;
+  billingPlans: WizardBillingPlan[];
+  settings: Record<string, string>;
+  administradores: { id: string; name: string; email: string; phone: string | null; role: string; status: string }[];
+}
+
+export async function carregarWizardFranquia(id: string): Promise<WizardFranquiaDados> {
+  const { data } = await api.get(`/master/franchises/${id}/wizard`);
+  return data.data as WizardFranquiaDados;
+}
+
+export interface SalvarWizardPayload {
+  tenant?: { [K in keyof CreateTenantPayload]?: CreateTenantPayload[K] | null };
+  royalty?: OnboardFranchisePayload["royalty"];
+  billingPlans?: OnboardFranchisePayload["billingPlans"];
+  gatewaysNovos?: OnboardFranchisePayload["gateways"];
+  settings?: Record<string, string>;
+  settingsRemover?: string[];
+}
+
+export async function salvarWizardFranquia(id: string, payload: SalvarWizardPayload): Promise<{ tenant: Tenant; gatewaysCriados: { id: string }[]; secoesAlteradas: string[] }> {
+  const { data } = await api.put(`/master/franchises/${id}/wizard`, payload);
+  return data.data;
+}
+
+export async function transferFranchiseOwnership(id: string, payload: TransferOwnershipPayload): Promise<TransferOwnershipResult> {
+  const { data } = await api.post(`/master/tenants/${id}/transfer-ownership`, payload);
+  return data.data as TransferOwnershipResult;
 }
 
 // A Matriz configura a marca de uma franquia pelo mesmo caminho auditado

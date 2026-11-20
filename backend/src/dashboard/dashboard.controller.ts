@@ -1,3 +1,5 @@
+import { ModuleAccessGuard } from '../common/guards/module-access.guard';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Controller, Get, Query, UseGuards, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -25,7 +27,8 @@ const DASHBOARD_ROLES = [
 
 @ApiTags('Dashboard Corporativo')
 @ApiBearerAuth('JWT')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+@RequireModule('dashboard-corporativo')
 @Roles(...DASHBOARD_ROLES)
 @Controller('dashboard-corporativo')
 export class DashboardController {

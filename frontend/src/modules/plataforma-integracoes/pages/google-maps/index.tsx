@@ -4,8 +4,10 @@ import { settingsService } from "../../../../services/settings.service";
 import { testGoogleMapsKey, testGoogleMapsApis } from "../../../../services/franchisees.service";
 import type { GoogleMapsApiCheck } from "../../../../services/franchisees.service";
 import { PlataformaPageHeader, PlataformaTopNav, SectionCard, ConfirmarSenhaModal } from "../../components/shared";
+import { usePlataformaAcesso } from "../../../../hooks/useVisibilidadeModulos";
 
 const GoogleMaps: React.FC = () => {
+  const ehFranquia = !usePlataformaAcesso().todas;
   const [chaveGlobal, setChaveGlobal] = useState("");
   const [chaveVisivel, setChaveVisivel] = useState(false);
   const [carregado, setCarregado] = useState(false);
@@ -62,7 +64,7 @@ const GoogleMaps: React.FC = () => {
 
   return (
     <div className="space-y-4 p-6 text-white">
-      <PlataformaPageHeader title="Google Maps" subtitle="Chave global usada pelos mapas do Painel Master." helpKey="plataforma_integracoes.google_maps" />
+      <PlataformaPageHeader title="Google Maps" subtitle={ehFranquia ? "Chave própria desta franquia — substitui a chave padrão da Matriz nos mapas da sua operação." : "Chave global usada pelos mapas do Painel Master."} helpKey="plataforma_integracoes.google_maps" />
       <PlataformaTopNav />
 
       <SectionCard title="Chave Global de API" description="Usada por Mapa de Calor, Central Operacional Live, Cercas Geográficas e demais recursos de mapa do painel.">

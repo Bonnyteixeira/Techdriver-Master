@@ -1,3 +1,4 @@
+import { ModuleAccessGuard } from '../common/guards/module-access.guard';
 import { Test, TestingModule } from '@nestjs/testing';
 import { DashboardController } from './dashboard.controller';
 import { DashboardService } from './dashboard.service';
@@ -30,6 +31,7 @@ describe('DashboardController', () => {
       providers: [{ provide: DashboardService, useValue: mockSvc }],
     })
       .overrideGuard(JwtAuthGuard).useValue(allowGuard)
+      .overrideGuard(ModuleAccessGuard).useValue(allowGuard)
       .compile();
 
     controller = module.get<DashboardController>(DashboardController);

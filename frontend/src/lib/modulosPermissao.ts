@@ -18,7 +18,7 @@
 // é verificado pelo ModuleAccessGuard; os `itens` alimentam o RBAC por usuário.
 
 export interface AcaoPermissao { key: string; label: string; }
-export interface ModuloPermissao { key: string; label: string; acoes: AcaoPermissao[]; }
+export interface ModuloPermissao { key: string; label: string; acoes: AcaoPermissao[]; exclusivoMatriz?: boolean; }
 
 // { [moduloId]: { habilitado, itens: { [itemSlug]: boolean } } } — mesmo shape
 // de Tenant.enabledModules e AdminCargo.permissoesPadrao/User.permissoes no backend.
@@ -39,7 +39,21 @@ const slug = slugAcao;
 // Exportada pra ser a lista única consumida pelo wizard de franquias e pelo RH
 // (antes cada um tinha a própria cópia — CLAUDE.md pedia "atualizar as três
 // listas" a cada módulo novo; agora é uma só).
-export const MODULOS_E_ITENS: { id: string; label: string; itens: string[] }[] = [
+// `exclusivoMatriz`: tela que administra a REDE/Matriz (outras franquias,
+// usuários da Matriz, site da Matriz). Aparece no wizard de franquia para a
+// lista ficar completa, mas travada — nunca é liberável para uma franquia
+// (o backend recusa papéis de franquia nessas rotas). Em Usuários/Cargos/RH
+// da própria Matriz continua sendo uma permissão normal.
+export interface ModuloDef { id: string; label: string; itens: string[]; exclusivoMatriz?: boolean }
+
+// Subpáginas de Plataforma & Integrações que funcionam no escopo de uma
+// franquia (cada uma grava só na própria franquia). As demais abas do módulo
+// (Idiomas, Clima, E-mail, Push da Matriz, App Mobile, White Label da
+// plataforma, Monitoramento, Configurações, Auditoria, Ajuda Global,
+// Institucional) são da plataforma inteira e continuam só da Matriz.
+export const PLATAFORMA_ITENS_FRANQUIA = ["Google Maps", "WhatsApp", "Inteligência Artificial", "Gateways de Pagamento", "Roteamento Financeiro"] as const;
+
+export const MODULOS_E_ITENS: ModuloDef[] = [
   { id: "dashboard-corporativo", label: "Dashboard Corporativo", itens: ["Dashboard Executivo", "Indicadores", "Mapa Operacional", "Alertas", "Ranking", "Resumo Financeiro"] },
   { id: "categorias", label: "Categorias", itens: ["Visualizar", "Criar", "Editar", "Excluir"] },
   { id: "motoristas", label: "Motoristas", itens: ["Visualizar", "Aprovar", "Bloquear", "Suspender", "Criar", "Editar", "Exportar"] },
@@ -47,6 +61,8 @@ export const MODULOS_E_ITENS: { id: string; label: string; itens: string[] }[] =
   { id: "veiculos", label: "Veículos", itens: ["Visualizar", "Aprovar", "Editar", "Excluir"] },
   { id: "corridas", label: "Corridas", itens: ["Corridas em Tempo Real", "Histórico", "Reprocessamento", "Cancelamentos", "Relatórios"] },
   { id: "financeiro", label: "Financeiro", itens: ["Contas a Receber", "Contas a Pagar", "Fluxo de Caixa", "Receitas", "Despesas"] },
+  // Antes ficava fora da taxonomia (sempre visível) — agora liberável no wizard.
+  { id: "gestao-operacional", label: "Gestão Operacional", itens: ["Dashboard Operacional", "Carteiras", "Repasses", "Saques", "Assinaturas", "Diárias", "Liquidação", "Regras Operacionais", "Auditoria Operacional"] },
   { id: "pagamentos", label: "Pagamentos", itens: ["PIX", "Cartão", "Boleto", "Gateway", "Estornos"] },
   { id: "controladoria", label: "Controladoria", itens: ["DRE", "Custos", "Margens", "Indicadores", "Relatórios"] },
   { id: "contabilidade", label: "Portal Contábil", itens: ["Escritório Contábil", "Documentos", "Obrigações", "Relatórios"] },
@@ -73,13 +89,18 @@ export const MODULOS_E_ITENS: { id: string; label: string; itens: string[] }[] =
   // ícone, splash, cores, fonte. Rota /minha-marca, backend GET/PUT /branding
   // (escopo do próprio tenant). Estava fora da taxonomia e da Sidebar.
   { id: "minha-marca", label: "Minha Marca", itens: ["Nome do App", "Logo", "Ícone", "Splash", "Cores", "Fonte"] },
-  { id: "usuarios-administrativos", label: "Usuários Administrativos", itens: ["Visualizar", "Criar", "Editar", "Excluir", "Gerenciar Cargos"] },
+  { id: "plataforma-integracoes", label: "Plataforma & Integrações", itens: [...PLATAFORMA_ITENS_FRANQUIA] },
+  // ─── Exclusivos da Matriz (administram a rede) ───
+  { id: "franquias", label: "Franquias", itens: ["Visualizar", "Cadastrar", "Editar", "Ativar/Suspender", "Transferir"], exclusivoMatriz: true },
+  { id: "usuarios-administrativos", label: "Usuários Administrativos", itens: ["Visualizar", "Criar", "Editar", "Excluir", "Gerenciar Cargos"], exclusivoMatriz: true },
+  { id: "site-institucional", label: "Site Institucional", itens: ["Páginas", "Mídia", "Redes Sociais", "Leads", "Publicação"], exclusivoMatriz: true },
 ];
 
 export const MODULOS_PERMISSAO: ModuloPermissao[] = MODULOS_E_ITENS.map((m) => ({
   key: m.id,
   label: m.label,
   acoes: m.itens.map((item) => ({ key: slug(item), label: item })),
+  exclusivoMatriz: m.exclusivoMatriz,
 }));
 
 export function permissoesVazias(): PermissoesState {

@@ -38,7 +38,7 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { getTotalUnread } from "../services/messaging.service";
-import { useVisibilidadeModulos } from "../hooks/useVisibilidadeModulos";
+import { useVisibilidadeModulos, usePlataformaAcesso } from "../hooks/useVisibilidadeModulos";
 import { useMarcaPainel } from "../contexts/MarcaPainelContext";
 import { useOperacoesAguardando } from "../hooks/useOperacoesAguardando";
 import { LIMITE_CADASTROS_NAO_VISTOS, useCadastrosNaoVistos } from "../hooks/useCadastrosNaoVistos";
@@ -58,6 +58,7 @@ const Sidebar: React.FC = () => {
   const [unreadMessages, setUnreadMessages] = useState(0);
   const navigate = useNavigate();
   const podeVer = useVisibilidadeModulos();
+  const plataforma = usePlataformaAcesso();
   const { marca: marcaPainel } = useMarcaPainel();
   const operacoes = useOperacoesAguardando(podeVer({ masterOnly: true }));
   const cadastrosNovos = useCadastrosNaoVistos({
@@ -177,13 +178,15 @@ const Sidebar: React.FC = () => {
       {/* MENU */}
       <div className={`flex-1 py-8 ${isCollapsed ? "px-2" : "px-3"} space-y-3 overflow-y-auto overflow-x-hidden custom-scrollbar`}>
 
-        {/* Prioridade de uso — Dashboard é a home universal (Matriz vê a rede toda,
-           franquia vê só o próprio tenant, o backend já escopa certo); nunca gated por
-           módulo do wizard, senão a franquia fica sem página inicial nenhuma. */}
-        <button onClick={() => navigate("/dashboard-corporativo")} className={buttonClass}>
-          <Building2 className={iconClass} />
-          {!isCollapsed && "Dashboard Corporativo"}
-        </button>
+        {/* Dashboard — home padrão (Matriz vê a rede toda, franquia o próprio
+           tenant). Liberável no wizard: desligado, a rota /dashboard-corporativo
+           manda a franquia para o primeiro módulo liberado (useRotaInicialPainel). */}
+        {podeVer({ moduleId: "dashboard-corporativo" }) && (
+          <button onClick={() => navigate("/dashboard-corporativo")} className={buttonClass}>
+            <Building2 className={iconClass} />
+            {!isCollapsed && "Dashboard Corporativo"}
+          </button>
+        )}
 
         {podeVer({ masterOnly: true }) && (
           <button
@@ -281,14 +284,14 @@ const Sidebar: React.FC = () => {
         )}
 
         {/* Gestão Operacional — como o dinheiro recebido é distribuído (carteiras,
-           repasses, saques, assinaturas, diárias). Não gated por moduleId de
-           propósito, mesmo raciocínio do Dashboard Corporativo: é infraestrutura
-           usada tanto pela Matriz quanto por toda franquia, não uma feature
-           opcional do wizard — a segurança real é o RBAC do backend. */}
-        <button onClick={() => navigate("/gestao-operacional")} className={buttonClass}>
-          <Landmark className={iconClass} />
-          {!isCollapsed && "Gestão Operacional"}
-        </button>
+           repasses, saques, assinaturas, diárias). Liberável no wizard; franquias
+           que já existiam mantêm o acesso (migration de preservação). */}
+        {podeVer({ moduleId: "gestao-operacional" }) && (
+          <button onClick={() => navigate("/gestao-operacional")} className={buttonClass}>
+            <Landmark className={iconClass} />
+            {!isCollapsed && "Gestão Operacional"}
+          </button>
+        )}
 
         {podeVer({ moduleId: "pagamentos" }) && (
           <button onClick={() => navigate("/pagamentos")} className={buttonClass}>
@@ -463,9 +466,11 @@ const Sidebar: React.FC = () => {
           </button>
         )}
 
-        {/* Plataforma & Integrações — deve permanecer sempre como último item */}
-        {podeVer({ masterOnly: true }) && (
-          <button onClick={() => navigate("/plataforma-integracoes")} className={buttonClass}>
+        {/* Plataforma & Integrações — deve permanecer sempre como último item.
+           Matriz vê o módulo inteiro; franquia só se liberado no wizard, e só as
+           abas que gravam no escopo dela (usePlataformaAcesso). */}
+        {(plataforma.todas || plataforma.abasLiberadas.length > 0) && (
+          <button onClick={() => navigate(plataforma.rotaInicial)} className={buttonClass}>
             <ServerCog className={iconClass} />
             {!isCollapsed && "Plataforma & Integrações"}
           </button>
