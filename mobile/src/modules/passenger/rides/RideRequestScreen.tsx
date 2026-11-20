@@ -1,17 +1,24 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView, ActivityIndicator, Modal, Alert, Image,
+  Dimensions, StatusBar, NativeScrollEvent, NativeSyntheticEvent,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 import { File } from 'expo-file-system';
-import { ChevronDown, Camera, Image as ImageIcon, X } from 'lucide-react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import {
+  ChevronDown, ChevronLeft, ChevronRight, Camera, Image as ImageIcon, X, Menu, User, LocateFixed,
+  Route as RouteIcon, Clock, Banknote, Info, ArrowRight,
+} from 'lucide-react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
-import { ScreenBackground, LOGO_SAFE_TOP } from '@shared/components';
-import { DARK_MAP_STYLE } from '@shared/theme/mapStyle';
+import { ScreenBackground, LOGO_SAFE_TOP, ServiceIcon } from '@shared/components';
+import PassengerMenu from '../home/PassengerMenu';
+import { paletaSolicitacao, dividirEndereco, imagemDaCategoria, RideRequestPalette } from './rideRequestPaleta';
+import { LogoHorizontal, BalaoMapa, CardCategoria, IconePagamento, LARGURA_CARD } from './RideRequestPecas';
 import { Routes } from '@navigation/routes';
 import { useAppStore } from '@store/app.store';
 import { usePassengerStore } from '../store/passenger.store';
@@ -26,8 +33,13 @@ import {
 } from '../types/rideRequest.types';
 import { MAX_PARADAS, pontosDaPolyline, rotaDaEstimativa } from './rideRoute';
 import { ErroEstimativa, classificarErroEstimativa, bloqueiaSolicitacao } from './estimateError';
-import { resumoAtributos } from './categoryAttributes';
-import { estimativasPorCategoria, indisponiveisPorCategoria, etaPorCategoria, rotuloEta, MENSAGEM_FALHA_CATEGORIAS } from './categoryEstimates';
+import { estimativasPorCategoria, indisponiveisPorCategoria, etaPorCategoria, MENSAGEM_FALHA_CATEGORIAS } from './categoryEstimates';
+
+const { height: ALTURA_TELA } = Dimensions.get('window');
+// Onde o painel "Escolha uma categoria" começa — a referência mostra o mapa
+// na parte de cima; painel compacto embaixo.
+const TOPO_SHEET = Math.round(ALTURA_TELA * 0.44);
+const PASSO_CARROSSEL = LARGURA_CARD + 8;
 
 // Defaults sensíveis — ainda não configuráveis via Painel Master (auditoria
 // confirmou que nenhum dos dois existe hoje em nenhuma tabela/regra).
@@ -111,6 +123,18 @@ export default function RideRequestScreen() {
   const isPrefill = !!prefill.prefillDestination;
   const { colors, theme } = useTheme();
   const s = createStyles(colors);
+  // Visual da confirmação — referência fiel por tema (rideRequestPaleta.ts).
+  const p = paletaSolicitacao(theme);
+  const ps = createConfirmStyles(p);
+  const insets = useSafeAreaInsets();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const mapRef = useRef<MapView | null>(null);
+  const carrosselRef = useRef<ScrollView | null>(null);
+  const carrosselX = useRef(0);
+  const [enderecoGps, setEnderecoGps] = useState<string | null>(null);
+  // Marcadores com view própria (balões): o Android só redesenha a bitmap
+  // enquanto tracksViewChanges=true — fica ligado até a chave atual congelar.
+  const [marcadoresCongelados, setMarcadoresCongelados] = useState<string | null>(null);
   const tenantId = useAppStore((st) => st.tenantId);
   const { setDestination, setSelectedCategory, setSelectedPaymentMethod } = usePassengerStore();
 
@@ -190,7 +214,9 @@ export default function RideRequestScreen() {
         if (cancelled) return;
         const rev = await rideRequestService.reverseGeocode(pos.coords.latitude, pos.coords.longitude).catch(() => null);
         if (cancelled) return;
-        setOrigin({ address: rev?.formattedAddress ?? 'Localização atual', lat: pos.coords.latitude, lng: pos.coords.longitude });
+        const enderecoGps = rev?.formattedAddress ?? 'Localização atual';
+        setEnderecoGps(enderecoGps);
+        setOrigin({ address: enderecoGps, lat: pos.coords.latitude, lng: pos.coords.longitude });
       } catch {
         // Sem permissão/GPS — passageiro ainda pode digitar a origem manualmente.
       } finally {
@@ -380,6 +406,31 @@ export default function RideRequestScreen() {
     return () => clearTimeout(id);
   }, [phase, origin, destination, stops, tenantId, categories]);
 
+  // Balões do mapa: redesenha quando o ponto/endereço muda, depois congela.
+  const chaveMarcadores = [origin?.lat, origin?.lng, origin?.address, destination?.lat, destination?.lng, destination?.address, theme, enderecoGps].join('|');
+  const marcadoresVivos = marcadoresCongelados !== chaveMarcadores;
+  useEffect(() => {
+    const id = setTimeout(() => setMarcadoresCongelados(chaveMarcadores), 1200);
+    return () => clearTimeout(id);
+  }, [chaveMarcadores]);
+
+  // Enquadra a rota real (mesma da estimativa) no pedaço de mapa visível,
+  // acima do painel de categorias — como na referência.
+  const enquadrarRota = useCallback(() => {
+    if (!origin || !destination || !mapRef.current) return;
+    const pontos = pontosDaPolyline(origin, stops, destination, rotaDaEstimativa(estimate));
+    if (pontos.length === 0) return;
+    mapRef.current.fitToCoordinates(pontos, {
+      edgePadding: { top: insets.top + 140, right: 60, bottom: 50, left: 60 },
+      animated: true,
+    });
+  }, [origin, destination, stops, estimate, insets.top]);
+  useEffect(() => {
+    if (phase !== 'confirm') return;
+    const id = setTimeout(enquadrarRota, 350);
+    return () => clearTimeout(id);
+  }, [phase, enquadrarRota]);
+
   const applyPoint = useCallback((bruto: LocalPoint) => {
     // Coordenada da API pode chegar como texto (decimal do pg): normaliza
     // aqui — NaN no mapa nativo derruba o app (crash real ao escolher favorito).
@@ -526,8 +577,6 @@ export default function RideRequestScreen() {
     }
   };
 
-  const isDarkStyle = theme === 'dark' || theme === 'gold';
-
   // 5 opções sempre visíveis pro passageiro escolher — configurar chave Pix,
   // recarregar carteira ou cadastrar cartão é função de outro módulo, não
   // desta tela. Só Dinheiro respeita a config real da franquia
@@ -642,232 +691,318 @@ export default function RideRequestScreen() {
   }
 
   // ══════════════════════════════════════════════════════════════════════
-  // FASE DE CONFIRMAÇÃO — mapa embutido + tudo mais.
+  // FASE DE CONFIRMAÇÃO — layout fiel às referências
+  // assets/themes/{dark,light,gold}/Tela-Solicitação-corrida-*.jpeg:
+  // mapa ao fundo com balões + painel "Escolha uma categoria". Tudo que é
+  // dado (categorias, fotos, preços, serviços, ícones) vem do Painel.
   // ══════════════════════════════════════════════════════════════════════
-  const routeMarkers = [
-    origin && { ...origin, kind: 'origin' as const },
-    ...stops.map((st) => ({ ...st, kind: 'stop' as const })),
-    destination && { ...destination, kind: 'dest' as const },
-  ].filter(Boolean) as (LocalPoint & { kind: 'origin' | 'stop' | 'dest' })[];
+  const rotaCoords = origin && destination ? pontosDaPolyline(origin, stops, destination, rotaDaEstimativa(estimate)) : [];
+  const origemEhGps = !!origin && origin.address === enderecoGps;
+  const origemTxt = dividirEndereco(origin?.address);
+  const destinoTxt = dividirEndereco(destination?.address);
+  const categoriaSel = categories.find((c) => c.id === selectedCategoryId) ?? null;
+  const podeSolicitar = !(submitting || !destination || !selectedCategoryId || !selectedPayment || bloqueiaSolicitacao(estimateError));
+  const rotuloPagamento = paymentOptions.find((o) => o.value === selectedPayment)?.label ?? 'Selecione';
+
+  const rolarCarrossel = (direcao: -1 | 1) => {
+    const destinoX = Math.max(0, carrosselX.current + direcao * PASSO_CARROSSEL * 2);
+    carrosselRef.current?.scrollTo({ x: destinoX, animated: true });
+  };
+  const aoRolarCarrossel = (e: NativeSyntheticEvent<NativeScrollEvent>) => { carrosselX.current = e.nativeEvent.contentOffset.x; };
 
   return (
-    <ScreenBackground>
-      <SafeAreaView style={s.container}>
-        <View style={s.confirmHeader}>
-          <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()} activeOpacity={0.8}>
-            <BackIcon />
-          </TouchableOpacity>
-          <View style={{ flex: 1 }}>
-            <Text style={s.title}>Solicitar Corrida</Text>
-            <Text style={s.subtitle}>Confira os detalhes da viagem</Text>
-          </View>
-        </View>
+    <View style={[ps.raiz, { backgroundColor: p.fundo }]}>
+      <StatusBar barStyle={p.statusBar === 'light' ? 'light-content' : 'dark-content'} translucent backgroundColor="transparent" />
 
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
-          {/* Origem / Paradas / Destino */}
-          <View style={s.card}>
-            <TouchableOpacity style={s.routeRow} onPress={() => openSearch('origin')} activeOpacity={0.7}>
-              <DotIcon color={colors.pinOrigin} />
-              <View style={{ flex: 1, marginLeft: 10 }}>
-                <Text style={s.routeLabel}>Saindo de</Text>
-                <Text style={s.routeAddr} numberOfLines={2}>
-                  {originLoading ? 'Localizando...' : origin?.address ?? 'Toque para definir'}
-                </Text>
-              </View>
-              {origin && !originLoading && (
-                <TouchableOpacity onPress={ajustarEmbarque} activeOpacity={0.7} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                  <Text style={s.adjustLink}>Ajustar no mapa</Text>
-                </TouchableOpacity>
-              )}
-            </TouchableOpacity>
+      {/* ── Mapa ao fundo ── */}
+      <MapView
+        ref={mapRef}
+        provider={PROVIDER_GOOGLE}
+        style={StyleSheet.absoluteFill}
+        customMapStyle={p.mapStyle}
+        initialRegion={origin ? {
+          latitude: origin.lat, longitude: origin.lng, latitudeDelta: 0.04, longitudeDelta: 0.04,
+        } : undefined}
+        onMapReady={enquadrarRota}
+        toolbarEnabled={false}
+        showsCompass={false}
+        showsMyLocationButton={false}
+        mapPadding={{ top: 0, right: 0, bottom: ALTURA_TELA - TOPO_SHEET, left: 0 }}
+      >
+        {rotaCoords.length > 1 && (
+          <>
+            {/* halo + traço: o "brilho" da rota nas referências */}
+            <Polyline coordinates={rotaCoords} strokeColor={p.rota + '40'} strokeWidth={10} />
+            <Polyline coordinates={rotaCoords} strokeColor={p.rota} strokeWidth={4} lineCap="round" lineJoin="round" />
+          </>
+        )}
+        {origin && (
+          <Marker
+            coordinate={{ latitude: origin.lat, longitude: origin.lng }}
+            anchor={{ x: 0.5, y: 1 }}
+            tracksViewChanges={marcadoresVivos}
+            onPress={() => openSearch('origin')}
+          >
+            <BalaoMapa
+              p={p}
+              origem
+              titulo={origemEhGps ? 'Minha localização' : origemTxt.titulo}
+              linha={origemEhGps ? origemTxt.titulo : origemTxt.linha}
+            />
+          </Marker>
+        )}
+        {stops.map((st, i) => (
+          <Marker key={`parada-${i}`} coordinate={{ latitude: st.lat, longitude: st.lng }} pinColor={p.aviso} onPress={() => openSearch(i)} />
+        ))}
+        {destination && (
+          <Marker
+            coordinate={{ latitude: destination.lat, longitude: destination.lng }}
+            anchor={{ x: 0.5, y: 1 }}
+            tracksViewChanges={marcadoresVivos}
+            onPress={() => openSearch('destination')}
+          >
+            <BalaoMapa p={p} origem={false} titulo={destinoTxt.titulo} linha={destinoTxt.linha} />
+          </Marker>
+        )}
+      </MapView>
 
-            {stops.map((stop, i) => (
-              <View key={i} style={s.routeConnectorRow}>
-                <View style={s.routeConnector} />
-                <TouchableOpacity style={[s.routeRow, { flex: 1 }]} onPress={() => openSearch(i)} activeOpacity={0.7}>
-                  <DotIcon color={colors.warning} />
-                  <View style={{ flex: 1, marginLeft: 10 }}>
-                    <Text style={s.routeLabel}>Parada {i + 1}</Text>
-                    <Text style={s.routeAddr} numberOfLines={1}>{stop.address}</Text>
-                  </View>
-                </TouchableOpacity>
-                <TouchableOpacity style={s.stopRemoveBtn} onPress={() => removeStop(i)} activeOpacity={0.7}>
-                  <TrashIcon color={colors.error} />
-                </TouchableOpacity>
-              </View>
-            ))}
+      {/* ── Cabeçalho flutuante: menu · logo · perfil ── */}
+      <View style={[ps.topo, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
+        <TouchableOpacity style={ps.botaoRedondo} onPress={() => setMenuOpen(true)} activeOpacity={0.85}>
+          <Menu size={22} color={p.botaoMapaIcone} />
+        </TouchableOpacity>
+        <LogoHorizontal p={p} />
+        <TouchableOpacity style={ps.botaoRedondo} onPress={() => navigation.navigate(Routes.PASSENGER_PROFILE)} activeOpacity={0.85}>
+          <User size={22} color={p.botaoMapaIcone} />
+        </TouchableOpacity>
+      </View>
 
-            <View style={s.routeConnectorRow}>
-              <View style={s.routeConnector} />
-              <TouchableOpacity style={[s.routeRow, { flex: 1 }]} onPress={() => openSearch('destination')} activeOpacity={0.7}>
-                <DotIcon color={colors.turquoise} />
-                <View style={{ flex: 1, marginLeft: 10 }}>
-                  <Text style={s.routeLabel}>Para onde vamos</Text>
-                  <Text style={s.routeAddr} numberOfLines={2}>{destination?.address ?? 'Toque para definir'}</Text>
-                </View>
+      {/* ── Centralizar a rota ── */}
+      <TouchableOpacity style={[ps.botaoCentralizar, { top: TOPO_SHEET - 70 }]} onPress={enquadrarRota} activeOpacity={0.85}>
+        <LocateFixed size={26} color={p.destaque} />
+      </TouchableOpacity>
+
+      {/* ── Painel inferior ── */}
+      <View style={[ps.sheet, { top: TOPO_SHEET }]}>
+        <ScrollView
+          contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={ps.alca} />
+          <Text style={ps.titulo}>Escolha uma categoria</Text>
+          <Text style={ps.subtitulo}>Veja as opções disponíveis para sua viagem</Text>
+
+          {/* Categorias — carrossel lateral, dados do Painel */}
+          {categoriesError ? (
+            <View style={[ps.aviso, { borderColor: p.erro }]}>
+              <Text style={ps.avisoTexto}>{categoriesError}</Text>
+              <TouchableOpacity onPress={() => setCategoriesReload((n) => n + 1)} activeOpacity={0.8}>
+                <Text style={ps.avisoAcao}>Tentar novamente</Text>
               </TouchableOpacity>
             </View>
-
-            {stops.length < MAX_PARADAS && (
-              <TouchableOpacity style={s.addStopBtn} onPress={() => openSearch('new-stop')} activeOpacity={0.75}>
-                <PlusIcon color={colors.turquoise} />
-                <Text style={s.addStopText}>Adicionar parada</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-
-          {/* Mapa embutido — não fullscreen */}
-          {origin && destination && (
-            <View style={s.mapWrap}>
-              <MapView
-                provider={PROVIDER_GOOGLE}
-                style={{ flex: 1 }}
-                customMapStyle={isDarkStyle ? DARK_MAP_STYLE : []}
-                initialRegion={{
-                  latitude: (origin.lat + destination.lat) / 2,
-                  longitude: (origin.lng + destination.lng) / 2,
-                  latitudeDelta: Math.max(Math.abs(origin.lat - destination.lat) * 1.8, 0.02),
-                  longitudeDelta: Math.max(Math.abs(origin.lng - destination.lng) * 1.8, 0.02),
-                }}
-                scrollEnabled={false}
-                zoomEnabled={false}
-                pitchEnabled={false}
-                rotateEnabled={false}
+          ) : categories.length === 0 ? (
+            <Text style={ps.vazio}>Nenhuma categoria disponível nesta operação no momento.</Text>
+          ) : (
+            <View style={ps.carrosselWrap}>
+              <ScrollView
+                ref={carrosselRef}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={ps.carrossel}
+                onScroll={aoRolarCarrossel}
+                scrollEventThrottle={32}
+                snapToInterval={PASSO_CARROSSEL}
+                decelerationRate="fast"
               >
-                {routeMarkers.map((m, i) => (
-                  <Marker
-                    key={i}
-                    coordinate={{ latitude: m.lat, longitude: m.lng }}
-                    pinColor={m.kind === 'origin' ? colors.pinOrigin : m.kind === 'dest' ? colors.turquoise : colors.warning}
-                  />
-                ))}
-                <Polyline
-                  // COMP-F2-01 — a mesma rota da distância/preço exibidos.
-                  coordinates={pontosDaPolyline(origin, stops, destination, rotaDaEstimativa(estimate))}
-                  strokeColor={colors.turquoise}
-                  strokeWidth={3}
-                />
-              </MapView>
+                {categories.map((cat) => {
+                  const sel = selectedCategoryId === cat.id;
+                  // Selecionada: estimativa ao vivo (com os adicionais); demais:
+                  // a própria tarifa-base de cada uma — sempre do Painel.
+                  const preview = sel && estimate ? estimate : categoryEstimates[cat.id];
+                  const indisponivel = !preview ? categoryUnavailable[cat.id] : undefined;
+                  return (
+                    <CardCategoria
+                      key={cat.id}
+                      p={p}
+                      nome={cat.name}
+                      imagem={imagemDaCategoria(cat)}
+                      passageiros={cat.maxPassengers}
+                      bagagens={cat.maxLuggage}
+                      preco={preview ? fmtBRL(preview.total) : null}
+                      carregandoPreco={sel ? estimating : !preview && !indisponivel && !!destination}
+                      indisponivel={indisponivel}
+                      selecionado={sel}
+                      selo="Selecionado"
+                      onPress={() => setSelectedCategoryId(cat.id)}
+                      onLongPress={() => abrirDetalheCategoria(cat, preview?.total ?? null)}
+                    />
+                  );
+                })}
+              </ScrollView>
+              {categories.length > 2 && (
+                <>
+                  <TouchableOpacity style={[ps.seta, { left: -6 }]} onPress={() => rolarCarrossel(-1)} activeOpacity={0.85}>
+                    <ChevronLeft size={16} color={p.setaIcone} />
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[ps.seta, { right: -6 }]} onPress={() => rolarCarrossel(1)} activeOpacity={0.85}>
+                    <ChevronRight size={16} color={p.setaIcone} />
+                  </TouchableOpacity>
+                </>
+              )}
             </View>
           )}
 
-          {/* Distância / Tempo / Valor estimado */}
-          <View style={s.estimateRow}>
-            <View style={s.estimateItem}>
-              <Text style={s.estimateLabel}>Distância</Text>
-              <Text style={s.estimateValue}>{estimate ? `${estimate.distanciaKm.toFixed(1)} km` : '—'}</Text>
+          {/* Distância · Tempo estimado · Preço estimado */}
+          <View style={ps.resumo}>
+            <View style={ps.resumoItem}>
+              <RouteIcon size={17} color={p.destaque} />
+              <View style={ps.resumoTextos}>
+                <Text style={ps.resumoValor}>{estimate ? `${estimate.distanciaKm.toFixed(1).replace('.', ',')} km` : '—'}</Text>
+                <Text style={ps.resumoRotulo} numberOfLines={1}>Distância</Text>
+              </View>
             </View>
-            <View style={s.estimateDivider} />
-            <View style={s.estimateItem}>
-              <Text style={s.estimateLabel}>Tempo</Text>
-              <Text style={s.estimateValue}>{estimate ? fmtDuration(estimate.tempoMin) : '—'}</Text>
+            <View style={ps.resumoDivisor} />
+            <View style={ps.resumoItem}>
+              <Clock size={17} color={p.destaque} />
+              <View style={ps.resumoTextos}>
+                <Text style={ps.resumoValor}>{estimate ? fmtDuration(estimate.tempoMin) : '—'}</Text>
+                <Text style={ps.resumoRotulo} numberOfLines={1}>Tempo estimado</Text>
+              </View>
             </View>
-            <View style={s.estimateDivider} />
-            <View style={s.estimateItem}>
-              <Text style={s.estimateLabel}>Valor estimado</Text>
-              {estimating ? <ActivityIndicator size="small" color={colors.turquoise} /> : (
-                <Text style={[s.estimateValue, { color: colors.turquoiseText }]}>{estimate ? fmtBRL(estimate.total) : '—'}</Text>
+            <View style={ps.resumoDivisor} />
+            <View style={[ps.resumoItem, { flex: 1.2 }]}>
+              <Banknote size={17} color={p.destaque} />
+              <View style={ps.resumoTextos}>
+                {estimating ? <ActivityIndicator size="small" color={p.destaque} /> : (
+                  <Text style={ps.resumoValor} numberOfLines={1}>{estimate ? fmtBRL(estimate.total) : '—'}</Text>
+                )}
+                <Text style={ps.resumoRotulo} numberOfLines={1}>Preço estimado</Text>
+              </View>
+              {categoriaSel && (
+                <TouchableOpacity onPress={() => abrirDetalheCategoria(categoriaSel, estimate?.total ?? null)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                  <Info size={15} color={p.textoSec} />
+                </TouchableOpacity>
               )}
             </View>
           </View>
 
           {/* P0-13 — fora da área / região bloqueada / falha: sempre visível */}
           {estimateError && !estimating && (
-            <View style={[s.estimateErrorBox, bloqueiaSolicitacao(estimateError) && s.estimateErrorBoxBlock]}>
-              <Text style={s.estimateErrorTitle}>
+            <View style={[ps.aviso, { borderColor: bloqueiaSolicitacao(estimateError) ? p.erro : p.aviso }]}>
+              <Text style={ps.avisoTitulo}>
                 {estimateError.tipo === 'FORA_DA_AREA' ? 'Fora da área de atendimento'
                   : estimateError.tipo === 'REGIAO_BLOQUEADA' ? 'Local não permitido' : 'Não foi possível calcular'}
               </Text>
-              <Text style={s.estimateErrorText}>{estimateError.mensagem}</Text>
+              <Text style={ps.avisoTexto}>{estimateError.mensagem}</Text>
               {estimateError.tipo === 'FORA_DA_AREA' && (
                 <TouchableOpacity onPress={() => openSearch('origin')} activeOpacity={0.8}>
-                  <Text style={s.estimateErrorAction}>Alterar local de embarque</Text>
+                  <Text style={ps.avisoAcao}>Alterar local de embarque</Text>
                 </TouchableOpacity>
               )}
             </View>
           )}
 
-          {/* Categoria */}
-          <Text style={s.sectionTitle}>Categoria</Text>
-          {categoriesError ? (
-            <View style={[s.estimateErrorBox, s.estimateErrorBoxBlock]}>
-              <Text style={s.estimateErrorText}>{categoriesError}</Text>
-              <TouchableOpacity onPress={() => setCategoriesReload((n) => n + 1)} activeOpacity={0.8}>
-                <Text style={s.estimateErrorAction}>Tentar novamente</Text>
-              </TouchableOpacity>
-            </View>
-          ) : categories.length === 0 ? (
-            <Text style={s.emptyHintInline}>Nenhuma categoria disponível nesta operação no momento.</Text>
-          ) : (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.categoryScroll}>
-              {categories.map((cat) => {
-                const sel = selectedCategoryId === cat.id;
-                // Categoria selecionada mostra o `estimate` ao vivo (já com
-                // os adicionais marcados); as demais mostram sua própria
-                // tarifa-base (categoryEstimates), pra o passageiro comparar
-                // valores reais entre categorias antes de escolher — nunca
-                // um preço fixo/mockado, sempre vindo do Painel Master.
-                const preview = sel && estimate ? estimate : categoryEstimates[cat.id];
-                const indisponivel = !preview ? categoryUnavailable[cat.id] : undefined;
+          {/* Serviços Personalizados — rolam para os lados; ícone, nome e
+              preço vêm do Painel (BR-RIDE-021/022). */}
+          {services.length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={ps.servicos}>
+              {services.map((svc) => {
+                const sel = selectedServiceIds.includes(svc.id);
+                const valor = Number(svc.config?.precificacao?.valor ?? 0);
                 return (
                   <TouchableOpacity
-                    key={cat.id}
-                    style={[s.categoryCard, sel && s.categoryCardSel, !!indisponivel && s.categoryCardOff]}
-                    onPress={() => setSelectedCategoryId(cat.id)}
-                    onLongPress={() => abrirDetalheCategoria(cat, preview?.total ?? null)}
-                    activeOpacity={0.8}
+                    key={svc.id}
+                    style={[ps.servico, sel && ps.servicoSel]}
+                    onPress={() => toggleService(svc.id)}
+                    activeOpacity={0.85}
                   >
-                    <Text style={[s.categoryName, sel && s.categoryNameSel]} numberOfLines={1}>{cat.name}</Text>
-                    {/* RN-077 — capacidade/pet informados pela franquia. */}
-                    {!!resumoAtributos(cat) && <Text style={s.categoryAttr} numberOfLines={1}>{resumoAtributos(cat)}</Text>}
-                    {preview ? (
-                      <>
-                        <Text style={s.categoryEta}>{rotuloEta(cat.id, categoryEtas) ?? `Viagem ${fmtDuration(preview.tempoMin)}`}</Text>
-                        <Text style={[s.categoryPrice, sel && s.categoryPriceSel]}>{fmtBRL(preview.total)}</Text>
-                      </>
-                    ) : indisponivel ? (
-                      <Text style={s.categoryOff} numberOfLines={3}>{indisponivel}</Text>
-                    ) : (
-                      <Text style={s.categoryDesc} numberOfLines={2}>{cat.description ?? ''}</Text>
-                    )}
-                    <TouchableOpacity onPress={() => abrirDetalheCategoria(cat, preview?.total ?? null)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }} activeOpacity={0.7}>
-                      <Text style={s.categoryInfoLink}>Detalhes</Text>
-                    </TouchableOpacity>
+                    <ServiceIcon name={svc.icone} size={17} color={p.destaque} />
+                    <View style={{ maxWidth: 92 }}>
+                      <Text style={ps.servicoNome} numberOfLines={2}>{svc.nome}</Text>
+                      {valor > 0 && <Text style={ps.servicoPreco}>+{fmtBRL(valor)}</Text>}
+                    </View>
                   </TouchableOpacity>
                 );
               })}
             </ScrollView>
           )}
 
-          {/* Serviços Adicionais — 100% dinâmico (BR-RIDE-021/022) */}
-          {services.length > 0 && (
-            <>
-              <Text style={s.sectionTitle}>Personalizar sua viagem</Text>
-              <View style={s.chipsWrap}>
-                {services.map((svc) => {
-                  const sel = selectedServiceIds.includes(svc.id);
-                  const valor = Number(svc.config?.precificacao?.valor ?? 0);
-                  return (
-                    <TouchableOpacity
-                      key={svc.id}
-                      style={[s.chip, sel && s.chipSel]}
-                      onPress={() => toggleService(svc.id)}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={[s.chipText, sel && s.chipTextSel]}>{svc.nome}{valor > 0 ? ` · +${fmtBRL(valor)}` : ''}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </>
-          )}
+          {/* SOLICITAR CORRIDA */}
+          <TouchableOpacity onPress={handleSubmit} disabled={!podeSolicitar} activeOpacity={0.9} style={[ps.botaoWrap, !podeSolicitar && { opacity: 0.45 }]}>
+            <LinearGradient colors={p.botaoGradiente} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={ps.botao}>
+              {submitting ? <ActivityIndicator color={p.botaoTexto} /> : (
+                <>
+                  <Text style={ps.botaoTexto}>SOLICITAR CORRIDA</Text>
+                  <View style={ps.botaoSeta}><ArrowRight size={18} color={p.botaoSetaIcone} /></View>
+                </>
+              )}
+            </LinearGradient>
+          </TouchableOpacity>
 
-          {/* Comprovante/foto — Missão Enterprise Gold Final (achado M):
-              exibido só quando ALGUM serviço selecionado exige (solicitarUpload). */}
+          {/* Forma de pagamento */}
+          <TouchableOpacity
+            style={ps.pagamento}
+            onPress={() => setPaymentPickerOpen(true)}
+            activeOpacity={0.85}
+            disabled={!paymentOptions.some((o) => !o.disabled)}
+          >
+            <IconePagamento metodo={selectedPayment} cor={p.destaque} size={18} />
+            <Text style={ps.pagamentoTexto} numberOfLines={1}>{rotuloPagamento}</Text>
+            <ChevronDown size={17} color={p.textoSec} />
+          </TouchableOpacity>
+
+          {submitError && <Text style={ps.erroEnvio}>{submitError}</Text>}
+
+          {/* ── Mais opções da viagem (funções que já existiam) ── */}
+          <Text style={ps.secao}>Trajeto</Text>
+          <View style={ps.bloco}>
+            <TouchableOpacity style={ps.linhaRota} onPress={() => openSearch('origin')} activeOpacity={0.7}>
+              <DotIcon color={p.pinOrigem} />
+              <View style={{ flex: 1, marginLeft: 10 }}>
+                <Text style={ps.linhaRotulo}>Embarque</Text>
+                <Text style={ps.linhaValor} numberOfLines={2}>{originLoading ? 'Localizando...' : origin?.address ?? 'Toque para definir'}</Text>
+              </View>
+              {origin && !originLoading && (
+                <TouchableOpacity onPress={ajustarEmbarque} activeOpacity={0.7} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                  <Text style={ps.link}>Ajustar no mapa</Text>
+                </TouchableOpacity>
+              )}
+            </TouchableOpacity>
+            {stops.map((stop, i) => (
+              <View key={i} style={ps.linhaRota}>
+                <TouchableOpacity style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }} onPress={() => openSearch(i)} activeOpacity={0.7}>
+                  <DotIcon color={p.aviso} />
+                  <View style={{ flex: 1, marginLeft: 10 }}>
+                    <Text style={ps.linhaRotulo}>Parada {i + 1}</Text>
+                    <Text style={ps.linhaValor} numberOfLines={1}>{stop.address}</Text>
+                  </View>
+                </TouchableOpacity>
+                <TouchableOpacity style={{ padding: 6 }} onPress={() => removeStop(i)} activeOpacity={0.7}>
+                  <TrashIcon color={p.erro} />
+                </TouchableOpacity>
+              </View>
+            ))}
+            <TouchableOpacity style={ps.linhaRota} onPress={() => openSearch('destination')} activeOpacity={0.7}>
+              <DotIcon color={p.pinDestino} />
+              <View style={{ flex: 1, marginLeft: 10 }}>
+                <Text style={ps.linhaRotulo}>Destino</Text>
+                <Text style={ps.linhaValor} numberOfLines={2}>{destination?.address ?? 'Toque para definir'}</Text>
+              </View>
+            </TouchableOpacity>
+            {stops.length < MAX_PARADAS && (
+              <TouchableOpacity style={ps.addParada} onPress={() => openSearch('new-stop')} activeOpacity={0.75}>
+                <PlusIcon color={p.destaque} />
+                <Text style={ps.link}>Adicionar parada</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {/* Comprovante/foto — só quando um serviço selecionado exige. */}
           {requiresUpload && (
             <>
-              <Text style={s.sectionTitle}>Foto/comprovante (obrigatório)</Text>
-              <View style={s.attachRow}>
+              <Text style={ps.secao}>Foto/comprovante (obrigatório)</Text>
+              <View style={ps.anexos}>
                 {anexos.map((uri, i) => (
                   <View key={i} style={s.attachThumbWrap}>
                     <Image source={{ uri }} style={s.attachThumb} />
@@ -876,105 +1011,185 @@ export default function RideRequestScreen() {
                     </TouchableOpacity>
                   </View>
                 ))}
-                <TouchableOpacity style={s.attachAddBtn} onPress={anexarFoto} disabled={anexando} activeOpacity={0.8}>
-                  {anexando ? <ActivityIndicator size="small" color={colors.turquoise} /> : <Camera size={20} color={colors.turquoiseText} />}
+                <TouchableOpacity style={[ps.anexoBtn]} onPress={anexarFoto} disabled={anexando} activeOpacity={0.8}>
+                  {anexando ? <ActivityIndicator size="small" color={p.destaque} /> : <Camera size={20} color={p.destaque} />}
                 </TouchableOpacity>
-                <TouchableOpacity style={s.attachAddBtn} onPress={anexarDaGaleria} disabled={anexando} activeOpacity={0.8}>
-                  <ImageIcon size={20} color={colors.turquoiseText} />
+                <TouchableOpacity style={[ps.anexoBtn]} onPress={anexarDaGaleria} disabled={anexando} activeOpacity={0.8}>
+                  <ImageIcon size={20} color={p.destaque} />
                 </TouchableOpacity>
               </View>
-              {anexos.length === 0 && <Text style={s.attachHint}>Toque na câmera ou na galeria para anexar.</Text>}
             </>
           )}
 
-          {/* Forma de pagamento — seletor único (estilo dropdown): as 5
-              opções ficam sempre disponíveis pra escolha aqui; configurar
-              chave Pix, recarregar carteira ou cadastrar cartão é função de
-              outro módulo, não desta tela. */}
-          <Text style={s.sectionTitle}>Forma de pagamento</Text>
-          <TouchableOpacity
-            style={s.paymentSelector}
-            onPress={() => setPaymentPickerOpen(true)}
-            activeOpacity={0.8}
-            disabled={!paymentOptions.some((o) => !o.disabled)}
-          >
-            <Text style={s.paymentSelectorText}>
-              {paymentOptions.find((o) => o.value === selectedPayment)?.label ?? 'Selecione'}
-            </Text>
-            <ChevronDown size={18} color={colors.authTextSecondary} />
-          </TouchableOpacity>
-
-          <Modal visible={paymentPickerOpen} animationType="fade" transparent onRequestClose={() => setPaymentPickerOpen(false)}>
-            <TouchableOpacity style={s.pickerOverlay} activeOpacity={1} onPress={() => setPaymentPickerOpen(false)}>
-              <View style={s.pickerCard}>
-                {paymentOptions.map((opt) => (
-                  <TouchableOpacity
-                    key={opt.value}
-                    style={[s.pickerRow, opt.disabled && s.pickerRowDisabled]}
-                    disabled={opt.disabled}
-                    onPress={() => { setSelectedPayment(opt.value); setPaymentPickerOpen(false); }}
-                    activeOpacity={0.7}
-                  >
-                    <Text style={[s.pickerRowText, opt.value === selectedPayment && s.pickerRowTextSel]}>{opt.label}</Text>
-                    {opt.value === selectedPayment && <Text style={s.pickerRowCheck}>✓</Text>}
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </TouchableOpacity>
-          </Modal>
-
-          {/* Cupom */}
-          <Text style={s.sectionTitle}>Cupom</Text>
-          <View style={s.couponRow}>
+          <Text style={ps.secao}>Cupom</Text>
+          <View style={ps.cupomLinha}>
             <TextInput
-              style={s.couponInput}
+              style={ps.campo}
               placeholder="Adicionar cupom"
-              placeholderTextColor={colors.authPlaceholder}
+              placeholderTextColor={p.textoSec}
               value={couponCode}
               onChangeText={(v) => { setCouponCode(v.toUpperCase()); setCouponResult(null); }}
               autoCapitalize="characters"
             />
-            <TouchableOpacity style={s.couponBtn} onPress={handleApplyCoupon} disabled={couponLoading || !couponCode.trim()} activeOpacity={0.8}>
-              {couponLoading ? <ActivityIndicator size="small" color={colors.black} /> : <Text style={s.couponBtnText}>Aplicar</Text>}
+            <TouchableOpacity style={ps.cupomBtn} onPress={handleApplyCoupon} disabled={couponLoading || !couponCode.trim()} activeOpacity={0.85}>
+              {couponLoading ? <ActivityIndicator size="small" color={p.botaoTexto} /> : <Text style={ps.cupomBtnTexto}>Aplicar</Text>}
             </TouchableOpacity>
           </View>
           {couponResult && (
-            <Text style={[s.couponMsg, { color: couponResult.valido ? colors.success : colors.error }]}>
+            <Text style={[ps.cupomMsg, { color: couponResult.valido ? colors.success : p.erro }]}>
               {couponResult.valido ? `Cupom válido — desconto de ${fmtBRL(couponResult.desconto)}` : couponResult.mensagem}
             </Text>
           )}
 
-          {/* Observações — obrigatório quando algum serviço selecionado tem
-              `solicitarObservacao` (achado M); o backend também valida isto. */}
-          <Text style={s.sectionTitle}>Observações ao motorista {requiresObservacao ? '(obrigatório)' : '(opcional)'}</Text>
+          <Text style={ps.secao}>Observações ao motorista {requiresObservacao ? '(obrigatório)' : '(opcional)'}</Text>
           <TextInput
-            style={s.notesInput}
+            style={[ps.campo, ps.observacoes]}
             placeholder="Ex.: Entrar pelo portão lateral, estou com cadeira de rodas..."
-            placeholderTextColor={colors.authPlaceholder}
+            placeholderTextColor={p.textoSec}
             value={notes}
             onChangeText={(v) => setNotes(v.slice(0, NOTES_MAX_LENGTH))}
             multiline
             maxLength={NOTES_MAX_LENGTH}
           />
-          <Text style={s.notesCounter}>{notes.length}/{NOTES_MAX_LENGTH}</Text>
-
-          {submitError && <Text style={s.submitError}>{submitError}</Text>}
+          <Text style={ps.contador}>{notes.length}/{NOTES_MAX_LENGTH}</Text>
         </ScrollView>
+      </View>
 
-        {/* Botão fixo no rodapé */}
-        <View style={s.footer}>
-          <TouchableOpacity
-            style={[s.submitBtn, (submitting || !destination || !selectedCategoryId || !selectedPayment || bloqueiaSolicitacao(estimateError)) && s.submitBtnDisabled]}
-            onPress={handleSubmit}
-            disabled={submitting || !destination || !selectedCategoryId || !selectedPayment || bloqueiaSolicitacao(estimateError)}
-            activeOpacity={0.85}
-          >
-            {submitting ? <ActivityIndicator color={colors.black} /> : <Text style={s.submitBtnText}>Solicitar Corrida  →</Text>}
-          </TouchableOpacity>
-        </View>
-      </SafeAreaView>
-    </ScreenBackground>
+      <Modal visible={paymentPickerOpen} animationType="fade" transparent onRequestClose={() => setPaymentPickerOpen(false)}>
+        <TouchableOpacity style={s.pickerOverlay} activeOpacity={1} onPress={() => setPaymentPickerOpen(false)}>
+          <View style={[s.pickerCard, { backgroundColor: p.sheetFundo, borderColor: p.sheetBorda }]}>
+            {paymentOptions.map((opt) => (
+              <TouchableOpacity
+                key={opt.value}
+                style={[s.pickerRow, { borderBottomColor: p.divisor }, opt.disabled && s.pickerRowDisabled]}
+                disabled={opt.disabled}
+                onPress={() => { setSelectedPayment(opt.value); setPaymentPickerOpen(false); }}
+                activeOpacity={0.7}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                  <IconePagamento metodo={opt.value} cor={p.destaque} size={20} />
+                  <Text style={[s.pickerRowText, { color: opt.value === selectedPayment ? p.destaque : p.texto }]}>{opt.label}</Text>
+                </View>
+                {opt.value === selectedPayment && <Text style={[s.pickerRowCheck, { color: p.destaque }]}>✓</Text>}
+              </TouchableOpacity>
+            ))}
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      <PassengerMenu visible={menuOpen} onClose={() => setMenuOpen(false)} onNavigate={() => setMenuOpen(false)} />
+    </View>
   );
+}
+
+function createConfirmStyles(p: RideRequestPalette) {
+  const sombra = { shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 6 };
+  return StyleSheet.create({
+    raiz: { flex: 1 },
+    topo: {
+      position: 'absolute', top: 0, left: 0, right: 0,
+      flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16,
+    },
+    botaoRedondo: {
+      width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center',
+      backgroundColor: p.botaoMapaFundo, borderWidth: 1, borderColor: p.botaoMapaBorda, ...sombra,
+    },
+    botaoCentralizar: {
+      position: 'absolute', right: 16, width: 54, height: 54, borderRadius: 27,
+      alignItems: 'center', justifyContent: 'center',
+      backgroundColor: p.botaoMapaFundo, borderWidth: 1, borderColor: p.botaoMapaBorda, ...sombra,
+    },
+    sheet: {
+      position: 'absolute', left: 10, right: 10, bottom: 0,
+      backgroundColor: p.sheetFundo, borderTopLeftRadius: 28, borderTopRightRadius: 28,
+      borderWidth: 1, borderBottomWidth: 0, borderColor: p.sheetBorda, overflow: 'hidden',
+      shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 18, shadowOffset: { width: 0, height: -4 }, elevation: 16,
+    },
+    alca: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: p.alca, marginTop: 8, marginBottom: 10 },
+    titulo: { fontSize: 16, fontWeight: '700', color: p.titulo, marginHorizontal: 16 },
+    subtitulo: { fontSize: 11.5, color: p.textoSec, marginHorizontal: 16, marginTop: 2, marginBottom: 10 },
+    vazio: { fontSize: 12.5, color: p.textoSec, marginHorizontal: 18, marginBottom: 14 },
+
+    carrosselWrap: { justifyContent: 'center' },
+    carrossel: { paddingHorizontal: 16, paddingVertical: 4, gap: 8 },
+    seta: {
+      position: 'absolute', width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center',
+      backgroundColor: p.setaFundo, borderWidth: 1, borderColor: p.setaBorda, ...sombra,
+    },
+
+    resumo: {
+      flexDirection: 'row', alignItems: 'center', marginHorizontal: 12, marginTop: 10,
+      paddingVertical: 8, paddingHorizontal: 6, borderRadius: 14,
+      backgroundColor: p.cardFundo, borderWidth: 1, borderColor: p.cardBorda,
+    },
+    resumoItem: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 2 },
+    resumoTextos: { flex: 1 },
+    resumoValor: { fontSize: 12.5, fontWeight: '700', color: p.texto },
+    resumoRotulo: { fontSize: 9, color: p.textoSec, marginTop: 0 },
+    resumoDivisor: { width: 1, alignSelf: 'stretch', backgroundColor: p.divisor, marginHorizontal: 2 },
+
+    aviso: { marginHorizontal: 14, marginTop: 12, padding: 12, borderRadius: 14, borderWidth: 1, backgroundColor: p.cardFundo },
+    avisoTitulo: { fontSize: 13, fontWeight: '700', color: p.texto, marginBottom: 3 },
+    avisoTexto: { fontSize: 12.5, color: p.textoSec },
+    avisoAcao: { fontSize: 13, fontWeight: '700', color: p.destaque, marginTop: 8 },
+
+    servicos: { paddingHorizontal: 12, gap: 6, paddingTop: 8 },
+    servico: {
+      flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 40,
+      paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12,
+      backgroundColor: p.cardFundo, borderWidth: 1, borderColor: p.cardBorda,
+    },
+    servicoSel: { borderColor: p.cardSelBorda, backgroundColor: p.cardSelFundo, borderWidth: 1.5 },
+    servicoNome: { fontSize: 11, color: p.texto, fontWeight: '500' },
+    servicoPreco: { fontSize: 9.5, color: p.destaque, fontWeight: '700', marginTop: 0 },
+
+    botaoWrap: {
+      marginHorizontal: 12, marginTop: 12, borderRadius: 26,
+      ...(p.brilho ? { shadowColor: p.brilho, shadowOpacity: 0.45, shadowRadius: 14, shadowOffset: { width: 0, height: 4 }, elevation: 10 } : sombra),
+    },
+    botao: { height: 48, borderRadius: 26, alignItems: 'center', justifyContent: 'center', flexDirection: 'row' },
+    botaoTexto: { fontSize: 15, fontWeight: '800', letterSpacing: 0.4, color: p.botaoTexto },
+    botaoSeta: {
+      position: 'absolute', right: 7, width: 34, height: 34, borderRadius: 17,
+      alignItems: 'center', justifyContent: 'center', backgroundColor: p.botaoSetaFundo,
+    },
+
+    pagamento: {
+      flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 12, marginTop: 8,
+      height: 42, paddingHorizontal: 14, borderRadius: 22,
+      backgroundColor: p.cardFundo, borderWidth: 1, borderColor: p.cardBorda,
+    },
+    pagamentoTexto: { flex: 1, fontSize: 13.5, fontWeight: '600', color: p.texto },
+    erroEnvio: { color: p.erro, fontSize: 13, textAlign: 'center', marginHorizontal: 18, marginTop: 10 },
+
+    secao: {
+      fontSize: 11.5, fontWeight: '700', color: p.destaque, textTransform: 'uppercase',
+      letterSpacing: 0.6, marginHorizontal: 18, marginTop: 24, marginBottom: 10,
+    },
+    bloco: { marginHorizontal: 14, paddingHorizontal: 12, paddingVertical: 4, borderRadius: 16, backgroundColor: p.cardFundo, borderWidth: 1, borderColor: p.cardBorda },
+    linhaRota: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10 },
+    linhaRotulo: { fontSize: 10.5, color: p.textoSec, textTransform: 'uppercase', letterSpacing: 0.4 },
+    linhaValor: { fontSize: 13.5, color: p.texto, fontWeight: '500', marginTop: 2 },
+    link: { fontSize: 12.5, fontWeight: '700', color: p.destaque, marginLeft: 8 },
+    addParada: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10 },
+
+    anexos: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginHorizontal: 18 },
+    anexoBtn: {
+      width: 64, height: 64, borderRadius: 12, borderWidth: 1.5, borderColor: p.destaque, borderStyle: 'dashed',
+      alignItems: 'center', justifyContent: 'center', backgroundColor: p.cardFundo,
+    },
+
+    cupomLinha: { flexDirection: 'row', gap: 10, marginHorizontal: 14 },
+    campo: {
+      flex: 1, fontSize: 14, color: p.texto, backgroundColor: p.cardFundo,
+      borderRadius: 14, borderWidth: 1, borderColor: p.cardBorda, paddingHorizontal: 14, paddingVertical: 12,
+    },
+    cupomBtn: { borderRadius: 14, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: p.botaoGradiente[1] },
+    cupomBtnTexto: { fontSize: 13, fontWeight: '700', color: p.botaoTexto },
+    cupomMsg: { fontSize: 12, marginHorizontal: 18, marginTop: 8 },
+    observacoes: { flex: 0, marginHorizontal: 14, minHeight: 72, textAlignVertical: 'top' },
+    contador: { fontSize: 11, color: p.textoSec, textAlign: 'right', marginHorizontal: 18, marginTop: 4 },
+  });
 }
 
 // ─── Styles factory ───────────────────────────────────────────────────────────
