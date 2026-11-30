@@ -15,6 +15,8 @@ import { listarPassageiros } from "./passageiros.service";
 
 export interface TipoDocumento {
   id: string;
+  /** Unidade dona do documento (vem do backend; usado na visão "Toda a Rede"). */
+  tenantId?: string;
   nome: string;
   descricao: string;
   tipoArquivo: string;
