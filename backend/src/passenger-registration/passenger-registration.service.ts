@@ -13,7 +13,8 @@ import { AuthService } from '../auth/auth.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { ReferralsService } from '../referrals/referrals.service';
 import { UsersService } from '../users/users.service';
-import { RegisterPassengerDto } from './dto/register-passenger.dto';
+import { CompletarCadastroPassageiroDto, RegisterPassengerDto } from './dto/register-passenger.dto';
+import { pendenciasCadastroPassageiro } from '../passageiros/passageiro-cadastro.util';
 import { LegalTermsService } from '../legal-terms/legal-terms.service';
 import { TenantReadinessService } from '../tenants/tenant-readiness.service';
 import { PhoneVerificationService } from '../phone-verification/phone-verification.service';
@@ -61,6 +62,91 @@ export class PassengerRegistrationService {
       dataUrl: img.dataUrl, fileName: nomeArquivoSeguro(undefined, `selfie.${img.mime.split('/')[1]}`),
       mimeType: img.mime, folder: `passageiros/${tenantId}`,
     });
+  }
+
+  // "Completar cadastro" — passageiro criado pelo PAINEL (PassageirosService.create
+  // gera conta PASSENGER com senha temporária). Depois de trocar a senha, o app
+  // pergunta aqui o que falta e abre o wizard pré-preenchido.
+  async getCompletarCadastro(userId: string) {
+    const passageiro = await this.dataSource.getRepository(Passageiro).findOne({ where: { userId } });
+    if (!passageiro) throw new NotFoundException('Passageiro não encontrado para este usuário');
+    const conta = await this.dataSource.getRepository(User).findOne({ where: { id: userId } });
+    const faltando = pendenciasCadastroPassageiro(passageiro, !!conta?.phoneVerifiedAt);
+    const contatos = await this.dataSource.getRepository(PassengerEmergencyContact).count({ where: { passageiroId: passageiro.id } });
+    const [nome, ...sobrenome] = String(passageiro.name ?? '').trim().split(/\s+/);
+    return {
+      incompleto: faltando.length > 0,
+      faltando,
+      tenantId: passageiro.tenantId,
+      telefoneVerificado: !!conta?.phoneVerifiedAt,
+      temFoto: !!passageiro.profilePhotoUrl,
+      temContatoEmergencia: contatos > 0,
+      dados: {
+        name: nome ?? '', lastName: sobrenome.join(' '), email: passageiro.email, phone: passageiro.phone ?? conta?.phone ?? null,
+        cpf: passageiro.cpf ? String(passageiro.cpf).replace(/\D/g, '') : null,
+        birthDate: passageiro.birthDate ? new Date(passageiro.birthDate).toISOString().slice(0, 10) : null,
+        zipCode: passageiro.zipCode ?? null, country: passageiro.country ?? null, address: passageiro.address ?? null,
+        addressNumber: passageiro.addressNumber ?? null, addressComplement: passageiro.addressComplement ?? null,
+        neighborhood: passageiro.neighborhood ?? null, city: passageiro.city ?? null, state: passageiro.state ?? null,
+      },
+    };
+  }
+
+  async completarCadastroPainel(userId: string, dto: CompletarCadastroPassageiroDto, ip?: string): Promise<{ passageiro: Passageiro }> {
+    if (!isValidCpf(dto.cpf)) throw new BadRequestException('CPF inválido');
+    if (!isAtLeast18(dto.birthDate)) throw new BadRequestException('É necessário ser maior de idade para usar o app como passageiro');
+    const conta = await this.dataSource.getRepository(User).findOne({ where: { id: userId } });
+    if (!conta || !conta.tenantId) throw new NotFoundException('Conta não encontrada');
+    const atual = await this.dataSource.getRepository(Passageiro).findOne({ where: { userId } });
+    if (!atual) throw new NotFoundException('Passageiro não encontrado para este usuário');
+    if (pendenciasCadastroPassageiro(atual, !!conta.phoneVerifiedAt).length === 0) throw new ConflictException('Seu cadastro já está completo');
+
+    const selfie = dto.selfieBase64 ? await this.subirSelfie(dto.selfieBase64, atual.tenantId) : null;
+    const cpf = dto.cpf.replace(/\D/g, '');
+    const fullName = `${dto.name} ${dto.lastName}`.trim();
+    const passageiro = await this.dataSource.transaction(async (manager) => {
+      const passageiroRepo = manager.getRepository(Passageiro);
+      const dono = await passageiroRepo.findOne({ where: { cpf } });
+      if (dono && dono.id !== atual.id) throw new ConflictException('CPF já cadastrado');
+
+      // RN-038 — telefone provado por OTP; o já verificado na conta (mesmo número) dispensa.
+      const mesmoTelefoneVerificado = !!conta.phoneVerifiedAt
+        && String(conta.phone ?? '').replace(/\D/g, '') === String(dto.phone ?? '').replace(/\D/g, '');
+      if (!mesmoTelefoneVerificado) {
+        await this.phoneVerificationService.consumir(manager, dto.phoneVerificationToken, {
+          tenantId: atual.tenantId, phone: dto.phone, purpose: PhoneVerificationPurpose.CADASTRO_PASSAGEIRO,
+        });
+      }
+      await manager.getRepository(User).update(conta.id, {
+        name: fullName, phone: dto.phone, ...(mesmoTelefoneVerificado ? {} : { phoneVerifiedAt: new Date() }),
+      });
+
+      const salvo = await passageiroRepo.save(passageiroRepo.merge(atual, {
+        name: fullName, phone: dto.phone, cpf, birthDate: new Date(`${dto.birthDate.slice(0, 10)}T12:00:00Z`),
+        zipCode: dto.zipCode, country: dto.country ?? atual.country, address: dto.address, addressNumber: dto.addressNumber,
+        addressComplement: dto.addressComplement ?? atual.addressComplement, neighborhood: dto.neighborhood,
+        city: dto.city, state: dto.state,
+        profilePhotoUrl: selfie?.url ?? atual.profilePhotoUrl,
+      } as Partial<Passageiro>));
+
+      if (dto.emergencyContact) {
+        const contatoRepo = manager.getRepository(PassengerEmergencyContact);
+        await contatoRepo.save(contatoRepo.create({
+          passageiroId: salvo.id, nome: dto.emergencyContact.nome,
+          parentesco: dto.emergencyContact.parentesco, telefone: dto.emergencyContact.telefone,
+        }));
+      }
+      return salvo;
+    }).catch(async (err) => {
+      if (selfie) await this.storage.delete(selfie.provider, selfie.key).catch(() => undefined);
+      throw err;
+    });
+
+    void this.auditLogsService.log({
+      tenantId: passageiro.tenantId, userId, action: 'CADASTRO_COMPLETADO_APP', resource: 'passageiro', resourceId: passageiro.id, ip,
+      metadata: { descricao: `Passageiro ${passageiro.name} completou pelo app o cadastro iniciado no painel` },
+    });
+    return { passageiro };
   }
 
   async register(dto: RegisterPassengerDto, ip?: string): Promise<PassengerRegistrationResult> {
@@ -175,7 +261,7 @@ export class PassengerRegistrationService {
           email: dto.email,
           phone: dto.phone,
           cpf: dto.cpf.replace(/\D/g, ''),
-          birthDate: new Date(dto.birthDate),
+          birthDate: new Date(`${dto.birthDate.slice(0, 10)}T12:00:00Z`),
           zipCode: dto.zipCode,
           country: dto.country,
           address: dto.address,

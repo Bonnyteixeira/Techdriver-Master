@@ -45,13 +45,17 @@ export default function DocumentsScreen() {
   const setDocument = useDriverRegistrationStore((s) => s.setDocument);
   const removeDocument = useDriverRegistrationStore((s) => s.removeDocument);
   const setStep = useDriverRegistrationStore((s) => s.setStep);
+  // "Completar cadastro": o que a franquia já anexou no painel não é pedido de novo.
+  const jaEntregues = useDriverRegistrationStore((s) => s.completar?.documentosEntregues ?? []);
 
-  const { types, loading: typesLoading, error: typesError } = useRequiredDocuments(tenantId);
+  const { types: todosTipos, loading: typesLoading, error: typesError } = useRequiredDocuments(tenantId);
+  const types = useMemo(() => todosTipos.filter((t) => !jaEntregues.includes(t.id)), [todosTipos, jaEntregues]);
+  const qtdJaEntregues = todosTipos.length - types.length;
   const loading = typesLoading && !tenantError;
   const error = tenantError ?? typesError;
 
   const handleNext = () => {
-    const faltando = missingRequiredDocuments(types, documents);
+    const faltando = missingRequiredDocuments(todosTipos, documents, jaEntregues);
     if (faltando.length > 0) {
       Alert.alert('Documentos pendentes', `Envie: ${faltando.map((t) => t.nome).join(', ')}`);
       return;
@@ -78,7 +82,10 @@ export default function DocumentsScreen() {
           <View style={styles.center}><ActivityIndicator color="#5EEAD4" /></View>
         )}
         {!loading && error && <Text style={styles.hint}>{error}</Text>}
-        {!loading && !error && types.length === 0 && (
+        {!loading && !error && qtdJaEntregues > 0 && (
+          <Text style={styles.hint}>{qtdJaEntregues === 1 ? '1 documento já foi enviado' : ` documentos já foram enviados`} pela franquia. {types.length ? 'Envie os que faltam abaixo.' : 'Nada mais a enviar aqui.'}</Text>
+        )}
+        {!loading && !error && todosTipos.length === 0 && (
           <Text style={styles.emptyText}>Nenhum documento configurado para esta operação ainda.</Text>
         )}
 

@@ -9,6 +9,8 @@ export interface DriverAccountStatusDto {
   status: MotoristaStatus;
   // RN-037 — só ATIVO entra no modo operacional (Home com Online, ofertas).
   operacional: boolean;
+  // Cadastro feito pelo painel e ainda não completado no app → "Completar cadastro".
+  cadastroIncompleto?: boolean;
   onlineStatus: 'ONLINE' | 'OFFLINE' | 'BUSY';
   motivo: string | null;
   pendencias: string[];

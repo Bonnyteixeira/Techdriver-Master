@@ -26,6 +26,9 @@ interface DriverRegistrationState {
   termos: Array<{ documentType: string; versao: string }>;
   billingPlanId: string | null;
   referralCode: string;
+  // "Completar cadastro" (motorista criado pelo painel): o wizard roda logado,
+  // pré-preenchido, e o envio final atualiza o cadastro existente.
+  completar: CompletarCadastroContexto | null;
 
   setHasHydrated: (done: boolean) => void;
   setStep: (step: number) => void;
@@ -43,7 +46,17 @@ interface DriverRegistrationState {
   setContract: (contractId: string, accepted: boolean, lgpdAccepted: boolean, termos?: Array<{ documentType: string; versao: string }>) => void;
   setBillingPlan: (billingPlanId: string) => void;
   setReferralCode: (referralCode: string) => void;
+  iniciarCompletar: (ctx: CompletarCadastroContexto, rascunho: { personal: PersonalData; address: AddressData; banking: BankingData }) => void;
   reset: () => void;
+}
+
+export interface CompletarCadastroContexto {
+  tenantId: string;
+  telefoneVerificado: boolean;
+  telefoneConta: string;
+  temFoto: boolean;
+  veiculo: { placa: string; marca: string; modelo: string } | null;
+  documentosEntregues: string[];
 }
 
 const emptyPersonal: PersonalData = { name: '', lastName: '', email: '', phone: '', cpf: '', birthDate: '', sexo: null, cnhNumero: '', cnhCategoria: null, cnhValidade: '' };
@@ -92,6 +105,7 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       termos: [],
       billingPlanId: null,
       referralCode: '',
+      completar: null,
 
       setHasHydrated: (hasHydrated) => set({ hasHydrated }),
       setStep: (currentStep) => set({ currentStep }),
@@ -121,10 +135,17 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       setContract: (contractId, contractAccepted, lgpdAccepted, termos = []) => set({ contractId, contractAccepted, lgpdAccepted, termos }),
       setBillingPlan: (billingPlanId) => set({ billingPlanId }),
       setReferralCode: (referralCode) => set({ referralCode }),
+      iniciarCompletar: (completar, rascunho) => set({
+        currentStep: 1, selfieUri: null, personal: rascunho.personal, address: rascunho.address, vehicle: emptyVehicle, vehiclePhotos: {},
+        documents: {}, selectedServiceOptions: [], banking: rascunho.banking, password: '', confirmPassword: '',
+        biometricOptIn: false, contractId: null, contractAccepted: false, lgpdAccepted: false, termos: [], billingPlanId: null, referralCode: '',
+        completar,
+      }),
       reset: () => set({
         currentStep: 1, selfieUri: null, personal: emptyPersonal, address: emptyAddress, vehicle: emptyVehicle, vehiclePhotos: {},
         documents: {}, selectedServiceOptions: [], banking: emptyBanking, password: '', confirmPassword: '',
         biometricOptIn: false, contractId: null, contractAccepted: false, lgpdAccepted: false, termos: [], billingPlanId: null, referralCode: '',
+        completar: null,
       }),
     }),
     {
@@ -133,7 +154,7 @@ export const useDriverRegistrationStore = create<DriverRegistrationState>()(
       partialize: (s) => ({
         currentStep: s.currentStep, selfieUri: s.selfieUri, personal: { ...s.personal, cpf: '', cnhNumero: '' }, address: s.address, vehicle: s.vehicle, vehiclePhotos: s.vehiclePhotos,
         documents: s.documents, selectedServiceOptions: s.selectedServiceOptions, contractId: s.contractId,
-        contractAccepted: s.contractAccepted, lgpdAccepted: s.lgpdAccepted, termos: s.termos, billingPlanId: s.billingPlanId, referralCode: s.referralCode,
+        contractAccepted: s.contractAccepted, lgpdAccepted: s.lgpdAccepted, termos: s.termos, billingPlanId: s.billingPlanId, referralCode: s.referralCode, completar: s.completar,
         // banking fica de fora de propósito — ver comentário acima do store.
       }),
       onRehydrateStorage: () => (state) => state?.setHasHydrated(true),

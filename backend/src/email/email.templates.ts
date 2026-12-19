@@ -303,6 +303,33 @@ export function templateCredenciaisFuncionario(nome: string, login: string, senh
     </div>`);
 }
 
+/* ─── Credenciais do APP (motorista/passageiro cadastrado pelo painel) ───── */
+export function templateCredenciaisApp(nome: string, perfil: 'MOTORISTA' | 'PASSAGEIRO', login: string, senha: string): string {
+  const passos = perfil === 'MOTORISTA'
+    ? 'Depois de trocar a senha, o app mostra o que ainda falta no seu cadastro (dados e documentos). Complete por lá: a franquia analisa e libera a sua conta para rodar.'
+    : 'Depois de trocar a senha, confira os seus dados no app e aceite os termos de uso para começar a pedir corridas.';
+  return base(`
+    <div class="body">
+      <p class="hi">Bem-vindo(a), ${escapeHtml(nome)}!</p>
+      <p>A franquia criou o seu acesso ao <strong>app TechDriver</strong> como ${perfil === 'MOTORISTA' ? 'motorista' : 'passageiro'}. Abra o app e entre com os dados abaixo.</p>
+      <table style="width:100%;border-collapse:collapse;margin:16px 0;">
+        <tr>
+          <td style="padding:8px 0;color:#6b7280;font-size:13px;">Login (e-mail)</td>
+          <td style="padding:8px 0;color:#e5e7eb;font-size:13px;font-family:monospace;text-align:right;">${escapeHtml(login)}</td>
+        </tr>
+        <tr style="border-top:1px solid #262626;">
+          <td style="padding:8px 0;color:#6b7280;font-size:13px;">Senha temporária</td>
+          <td style="padding:8px 0;color:#e5e7eb;font-size:13px;font-family:monospace;text-align:right;">${escapeHtml(senha)}</td>
+        </tr>
+      </table>
+      <p>No primeiro acesso o app pede para você <strong>criar uma senha nova</strong>. A senha temporária deixa de valer depois disso.</p>
+      <p>${passos}</p>
+      <p style="margin-top:24px;font-size:13px;color:#6b7280;">
+        Se você não esperava este e-mail, entre em contato com a franquia TechDriver da sua cidade.
+      </p>
+    </div>`);
+}
+
 /* ─── Boas-vindas ao franqueado (cadastro de franquia pela Matriz) ────────── */
 export function templateFranquiaCriada(
   nomeAdmin: string, nomeFranquia: string, login: string, senha: string, painelUrl: string,

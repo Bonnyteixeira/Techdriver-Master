@@ -164,6 +164,8 @@ export const Routes = {
   DRIVER_DOCUMENTS: 'DriverDocuments',
   // P0-16 / TELA-05 — conta não ATIVA (em análise, pendente, reprovada, suspensa, bloqueada).
   DRIVER_ACCOUNT_STATUS: 'DriverAccountStatus',
+  // Cadastro feito pelo painel — "Completar cadastro" do passageiro.
+  PASSENGER_COMPLETE_REGISTRATION: 'PassengerCompleteRegistration',
   DRIVER_UPLOAD_DOCUMENT: 'DriverUploadDocument',
   DRIVER_DOCUMENT_DETAILS: 'DriverDocumentDetails',
   DRIVER_DOCUMENT_STATUS: 'DriverDocumentStatus',

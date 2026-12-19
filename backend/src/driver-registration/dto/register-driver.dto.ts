@@ -186,3 +186,16 @@ export class RegisterDriverDto {
 export class RegisterDriverExistingAccountDto extends OmitType(RegisterDriverDto, ['email', 'password', 'tenantId', 'phoneVerificationToken'] as const) {
   @ApiPropertyOptional() @IsOptional() @IsString() phoneVerificationToken?: string;
 }
+
+// "Completar cadastro" — motorista criado pelo PAINEL (login com senha
+// temporária) preenche pelo app o que ficou faltando. Mesmo corpo do
+// autocadastro, sem e-mail/senha/tenant (vêm da conta autenticada). O veículo
+// é opcional SE a franquia já cadastrou um para ele; o OTP só é exigido se o
+// telefone ainda não foi verificado na conta (ou se ele trocou o número).
+export class CompletarCadastroMotoristaDto extends OmitType(RegisterDriverDto, ['email', 'password', 'tenantId', 'phoneVerificationToken', 'vehicle'] as const) {
+  @ApiPropertyOptional() @IsOptional() @IsString() phoneVerificationToken?: string;
+
+  @ApiPropertyOptional({ type: RegisterDriverVehicleDto, description: 'Omitir quando a franquia já cadastrou o veículo do motorista' })
+  @IsOptional() @ValidateNested() @Type(() => RegisterDriverVehicleDto)
+  vehicle?: RegisterDriverVehicleDto;
+}

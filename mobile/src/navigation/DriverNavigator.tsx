@@ -52,6 +52,17 @@ export default function DriverNavigator() {
       <Stack.Screen name={Routes.DRIVER_HOME} component={HomeScreen} />
       <Stack.Screen name={Routes.SWITCH_PROFILE} getComponent={() => require('@modules/shared/profiles/SwitchProfileScreen').default} />
       <Stack.Screen name={Routes.DRIVER_ACCOUNT_STATUS} getComponent={() => require('@modules/driver/account-status/DriverAccountStatusScreen').default} />
+      {/* "Completar cadastro" — motorista criado pelo painel completa o cadastro pelo mesmo wizard (pré-preenchido). */}
+      <Stack.Screen name={Routes.DRIVER_REG_PHOTO} getComponent={() => require('@modules/driver-registration/screens/ProfilePhotoScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_PERSONAL} getComponent={() => require('@modules/driver-registration/screens/PersonalDataScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_ADDRESS} getComponent={() => require('@modules/driver-registration/screens/AddressScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_VEHICLE} getComponent={() => require('@modules/driver-registration/screens/VehicleScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_DOCUMENTS} getComponent={() => require('@modules/driver-registration/screens/DocumentsScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_SERVICES} getComponent={() => require('@modules/driver-registration/screens/ServicesScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_BANKING} getComponent={() => require('@modules/driver-registration/screens/BankingScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_CONTRACT} getComponent={() => require('@modules/driver-registration/screens/ContractScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_MODALITY} getComponent={() => require('@modules/driver-registration/screens/OperationalModalityScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_REG_PHONE_OTP} getComponent={() => require('@modules/shared/phone-otp/PhoneOtpScreen').default} />
       <Stack.Screen name={Routes.DRIVER_RIDES} getComponent={() => require('@modules/driver/rides/RidesScreen').default} />
       <Stack.Screen name={Routes.DRIVER_SOUND_GALLERY} getComponent={() => require('@modules/driver/sounds/SomNotificacaoScreen').default} />
       <Stack.Screen name={Routes.DRIVER_RIDE_ACTIVE} getComponent={() => require('@modules/driver/rides/RideActiveScreen').default} />

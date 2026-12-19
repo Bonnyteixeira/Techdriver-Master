@@ -12,7 +12,10 @@ import { usePassengerRegistrationStore } from '@modules/passenger-registration/p
 import { useDriverRegistrationStore } from '@modules/driver-registration/driverRegistration.store';
 import { CanalOtp, canalDoErro, mensagemOtp, nomeCanal, OtpPurpose, phoneOtpService, usePhoneVerificationStore } from './phoneOtp';
 
-type OtpParams = { phone?: string; purpose?: OtpPurpose; next?: string };
+// tenantId: operação da conta ("Completar cadastro" — o usuário já é da franquia;
+// a cidade da tela de Localização pode nem ter sido escolhida). voltar: depois
+// de confirmar, volta para a tela que pediu o código em vez de seguir o wizard.
+type OtpParams = { phone?: string; purpose?: OtpPurpose; next?: string; tenantId?: string; voltar?: boolean };
 
 // RN-038 / TELA-03 (PASSENGER_REG_PHONE_OTP) e TELA-04 (DRIVER_REG_PHONE_OTP)
 // — confirma o telefone do cadastro com o código enviado por WhatsApp (canal
@@ -32,7 +35,9 @@ export default function PhoneOtpScreen() {
   const phone = params.phone || (ehMotorista ? phoneCadastroMotorista : phoneCadastroPassageiro) || '';
   const purpose: OtpPurpose = params.purpose ?? (ehMotorista ? 'CADASTRO_MOTORISTA' : 'CADASTRO_PASSAGEIRO');
   const next = params.next ?? (ehMotorista ? Routes.DRIVER_REG_ADDRESS : Routes.PASSENGER_REG_ADDRESS);
-  const tenantId = useAppStore((s) => s.tenantId);
+  const tenantLocalizacao = useAppStore((s) => s.tenantId);
+  const tenantCompletarMotorista = useDriverRegistrationStore((st) => st.completar?.tenantId ?? null);
+  const tenantId = params.tenantId ?? (ehMotorista ? tenantCompletarMotorista : null) ?? tenantLocalizacao;
   const setVerified = usePhoneVerificationStore((s) => s.setVerified);
   const { colors } = useTheme();
   const s = useMemo(() => createStyles(colors), [colors]);
@@ -83,7 +88,8 @@ export default function PhoneOtpScreen() {
     try {
       const r = await phoneOtpService.verificar(verificationId, code);
       setVerified(phone, r.phoneVerificationToken);
-      navigation.replace(next);
+      if (params.voltar) navigation.goBack();
+      else navigation.replace(next);
     } catch (err) {
       setErro(mensagemOtp(err));
     } finally {

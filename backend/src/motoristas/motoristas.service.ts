@@ -24,6 +24,9 @@ import { LgpdService } from '../lgpd/lgpd.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { UsersService } from '../users/users.service';
+import { CredenciaisAcessoApp, prontidaoParaApp, provisionarContaApp, redefinirSenhaTemporariaApp } from '../users/acesso-app.util';
+import { TenantReadinessService } from '../tenants/tenant-readiness.service';
+import { cadastroPainelIncompleto } from './motorista-cadastro.util';
 import { MASTER_ROLES, Role } from '../roles/roles.enum';
 import { resolveTenantScope } from '../common/utils/tenant-scope.util';
 import { CustomService } from '../custom-services/entities/custom-service.entity';
@@ -137,6 +140,7 @@ export class MotoristasService {
     private readonly usersService: UsersService,
     private readonly tenantsService: TenantsService,
     @Optional() private readonly diariaElegibilidade?: DiariaElegibilidadeService,
+    @Optional() private readonly tenantReadiness?: TenantReadinessService,
   ) {}
 
   // Motoristas cadastrados pelo admin antes do autocadastro existir não têm
@@ -213,7 +217,7 @@ export class MotoristasService {
   // pendências reais (mesmas regras de assertDriverEligibility), pro app
   // mostrar "o que falta" em vez de cair na Home com o botão Online.
   async getAccountStatus(userId: string): Promise<{
-    motoristaId: string; status: MotoristaSatus; operacional: boolean; onlineStatus: MotoristaOnlineStatus;
+    motoristaId: string; status: MotoristaSatus; operacional: boolean; cadastroIncompleto: boolean; onlineStatus: MotoristaOnlineStatus;
     motivo: string | null; pendencias: string[];
     documentos: Array<{ tipoDocumentoId: string; nome: string; obrigatorio: boolean; status: DriverDocumentStatus | 'NAO_ENVIADO'; motivoReprovacao: string | null }>;
     veiculoAtivo: boolean;
@@ -249,13 +253,27 @@ export class MotoristasService {
       } else if (d.status === 'NAO_ENVIADO') pendencias.push(`${d.nome}: não enviado`);
       else pendencias.push(`${d.nome}: em análise`);
     }
-    if (!veiculoAtivo) pendencias.push('Veículo aguardando liberação pela franquia');
+    if (!veiculoAtivo) {
+      // Motorista cadastrado pelo painel nasce sem veículo — a mensagem de
+      // "aguardando liberação" só faz sentido quando há veículo enviado.
+      const temVeiculo = (await this.veiculoRepository.count({ where: { motoristaId: motorista.id } })) > 0;
+      pendencias.push(temVeiculo
+        ? 'Veículo aguardando liberação pela franquia'
+        : cadastroPainelIncompleto(motorista)
+          ? 'Nenhum veículo cadastrado — informe o seu veículo ao completar o cadastro'
+          : 'Nenhum veículo cadastrado — fale com a franquia para cadastrar o seu veículo');
+    }
 
     const operacional = motorista.status === MotoristaSatus.ATIVO;
+    // Cadastro feito pelo painel e ainda não completado no app: o app abre o
+    // "Completar cadastro" (wizard pré-preenchido) antes de qualquer coisa.
+    const cadastroIncompleto = cadastroPainelIncompleto(motorista);
+    if (cadastroIncompleto) pendencias.unshift('Complete o seu cadastro pelo app (dados, veículo, conta de recebimento, contrato e modalidade)');
     return {
       motoristaId: motorista.id,
       status: motorista.status,
       operacional,
+      cadastroIncompleto,
       onlineStatus: (motorista.onlineStatus as MotoristaOnlineStatus) ?? MotoristaOnlineStatus.OFFLINE,
       motivo: operacional ? null : (motorista.suspensionReason ?? null),
       pendencias: operacional ? [] : pendencias,
@@ -404,7 +422,7 @@ export class MotoristasService {
   // próprio tenant do JWT — dto.tenantId é ignorado. O tenant resolvido é
   // sempre validado (existe → senão 400). Antes: um TENANT_ADMIN da franquia A
   // criava motorista na franquia B só mandando {tenantId: B} (confirmado ao vivo).
-  async create(dto: CreateMotoristaDto, requester: RequestingUser): Promise<Motorista> {
+  async create(dto: CreateMotoristaDto, requester: RequestingUser): Promise<Motorista & { acessoApp: CredenciaisAcessoApp }> {
     const isMatriz = MASTER_ROLES.includes(requester.role);
     const tenantId = isMatriz ? (dto.tenantId ?? requester.tenantId ?? null) : (requester.tenantId ?? null);
     if (!tenantId) {
@@ -413,19 +431,77 @@ export class MotoristasService {
     const tenantAlvo = await this.tenantsService.findOne(tenantId).catch(() => null);
     if (!tenantAlvo) throw new BadRequestException('Operação (tenant) inválida para o cadastro do motorista');
 
-    const existingEmail = await this.motoristasRepository.findOne({ where: { email: dto.email } });
+    const email = dto.email.trim();
+    const existingEmail = await this.motoristasRepository.findOne({ where: { email } });
     if (existingEmail) throw new ConflictException('E-mail já cadastrado');
 
     const existingCpf = await this.motoristasRepository.findOne({ where: { cpf: dto.cpf } });
     if (existingCpf) throw new ConflictException('CPF já cadastrado');
 
-    // F0-04 — cadastro feito pelo painel (admin da franquia/Matriz).
-    const motorista = this.motoristasRepository.create({ ...dto, tenantId, origem: MotoristaOrigem.PAINEL });
-    const saved = await this.motoristasRepository.save(motorista);
+    // Cadastro manual pelo painel já nasce com LOGIN DO APP: conta DRIVER +
+    // senha temporária com troca obrigatória no 1º acesso (ver
+    // users/acesso-app.util.ts). Conta e motorista na MESMA transação — nunca
+    // sobra conta sem motorista nem motorista sem login.
+    const { saved, conta } = await this.motoristasRepository.manager.transaction(async (manager) => {
+      const conta = await provisionarContaApp(manager, {
+        tenantId, name: dto.name, email, phone: dto.phone, perfil: Role.DRIVER,
+      });
+      if (conta.contaExistente && await manager.getRepository(Motorista).findOne({ where: { userId: conta.user.id } })) {
+        throw new ConflictException('Esta conta já tem perfil de motorista');
+      }
+      // F0-04 — cadastro feito pelo painel (admin da franquia/Matriz).
+      // Nasce PENDENTE: completa dados/documentos pelo app e a franquia
+      // aprova (assertDriverEligibility continua sendo o porteiro de ATIVO).
+      const saved = await manager.getRepository(Motorista).save(
+        manager.getRepository(Motorista).create({ ...dto, email, tenantId, userId: conta.user.id, origem: MotoristaOrigem.PAINEL }),
+      );
+      return { saved, conta };
+    });
+
+    const emailEnviado = await this.enviarCredenciaisApp(email, saved.name, conta.senhaTemporaria);
     // RN-LGPD-001: registrar consentimento no momento do cadastro
     void this.lgpdService.recordConsent({ userId: saved.id, tenantId: saved.tenantId, termVersion: '1.0' });
-    void this.auditLogsService.log({ tenantId: saved.tenantId, userId: requester.sub, action: 'CADASTRO', resource: 'motorista', resourceId: saved.id, metadata: { descricao: `Motorista ${saved.name} cadastrado` } });
-    return toSafeMotorista(saved);
+    void this.auditLogsService.log({ tenantId: saved.tenantId, userId: requester.sub, action: 'CADASTRO', resource: 'motorista', resourceId: saved.id, metadata: { descricao: `Motorista ${saved.name} cadastrado`, acessoApp: conta.contaExistente ? 'CONTA_EXISTENTE_VINCULADA' : 'LOGIN_TEMPORARIO_GERADO' } });
+    return {
+      ...toSafeMotorista(saved),
+      acessoApp: {
+        login: email, senhaTemporaria: conta.senhaTemporaria, contaExistente: conta.contaExistente, emailEnviado,
+        ...(await prontidaoParaApp(this.tenantReadiness, tenantId, Role.DRIVER)),
+      },
+    };
+  }
+
+  // Painel → "Gerar nova senha de acesso ao app". Motorista antigo do painel
+  // (sem userId) ganha a conta agora; quem já tem conta recebe nova senha
+  // temporária e volta a ter a troca obrigatória no próximo login.
+  async gerarAcessoApp(id: string, requester: RequestingUser): Promise<CredenciaisAcessoApp> {
+    const atual = await this.findOne(id);
+    assertTenantAccess(atual.tenantId, requester);
+    const email = String(atual.email ?? '').trim();
+    if (!email) throw new BadRequestException('Cadastre o e-mail do motorista antes de gerar o acesso ao app');
+
+    const { senha, contaExistente } = await this.motoristasRepository.manager.transaction(async (manager) => {
+      if (atual.userId) {
+        return { senha: await redefinirSenhaTemporariaApp(manager, atual.userId), contaExistente: false };
+      }
+      const conta = await provisionarContaApp(manager, { tenantId: atual.tenantId, name: atual.name, email, phone: atual.phone, perfil: Role.DRIVER });
+      await manager.getRepository(Motorista).update(id, { userId: conta.user.id });
+      return { senha: conta.senhaTemporaria, contaExistente: conta.contaExistente };
+    });
+
+    const emailEnviado = await this.enviarCredenciaisApp(email, atual.name, senha);
+    void this.auditLogsService.log({ tenantId: atual.tenantId, userId: requester.sub, action: 'ACESSO_APP_GERADO', resource: 'motorista', resourceId: id, metadata: { descricao: `Acesso ao app de ${atual.name} ${atual.userId ? 'redefinido (nova senha temporária)' : 'criado'}` } });
+    return { login: email, senhaTemporaria: senha, contaExistente, emailEnviado, ...(await prontidaoParaApp(this.tenantReadiness, atual.tenantId, Role.DRIVER)) };
+  }
+
+  private async enviarCredenciaisApp(email: string, nome: string, senha: string | null): Promise<boolean> {
+    if (!senha || !this.emailService.emailEnabled) return false;
+    try {
+      await this.emailService.credenciaisApp(email, nome, 'MOTORISTA', email, senha);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   // Hardening M-02: nunca aplica o dto cru. tenantId é ignorado (transferência

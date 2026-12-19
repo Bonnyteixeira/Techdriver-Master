@@ -94,6 +94,8 @@ export default function AddressScreen() {
   };
 
   const goNext = () => {
+    // "Completar cadastro" com veículo já cadastrado pela franquia: pula a Etapa do veículo.
+    if (useDriverRegistrationStore.getState().completar?.veiculo) { setStep(STEP.DOCUMENTS); navigation.navigate(Routes.DRIVER_REG_DOCUMENTS); return; }
     setStep(STEP.VEHICLE);
     navigation.navigate(Routes.DRIVER_REG_VEHICLE);
   };

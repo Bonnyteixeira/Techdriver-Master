@@ -6,12 +6,16 @@ import { criarMotorista, ativarMotorista } from "../../../../services/motoristas
 import { categoriasHabilitadasService } from "../../../../services/motoristas-mock.service";
 import { MotoristasPageHeader, MotoristasTopNav } from "../../components/shared";
 import RedeVisaoBar from "../../../../components/RedeVisaoBar";
+import CredenciaisAcessoApp from "../../../../components/CredenciaisAcessoApp";
+import type { AcessoAppCredenciais } from "../../../../services/acesso-app.types";
 import { useRedeVisao } from "../../../../contexts/RedeVisaoContext";
 
 const NovoMotorista: React.FC = () => {
   const navigate = useNavigate();
   const rede = useRedeVisao();
   const [saved, setSaved] = useState(false);
+  const [acessoApp, setAcessoApp] = useState<AcessoAppCredenciais | null>(null);
+  const [avisoPosCadastro, setAvisoPosCadastro] = useState("");
   const [franquiaDestino, setFranquiaDestino] = useState("");
   const [erro, setErro] = useState("");
 
@@ -47,19 +51,20 @@ const NovoMotorista: React.FC = () => {
       return;
     }
 
+    // O motorista (e o login do app) já existe a partir daqui — mostra as
+    // credenciais mesmo que ativação/categorias falhem logo abaixo.
+    setAcessoApp(criado.acessoApp ?? null);
     try {
       if (values.status === "ATIVO") await ativarMotorista(criado.id);
       await categoriasHabilitadasService.update(criado.id, values.categorias);
     } catch (e: any) {
       const m = e?.response?.data?.message;
-      setErro(`Motorista cadastrado, mas: ${Array.isArray(m) ? m.join(" · ") : (m ?? "não foi possível concluir ativação/categorias.")}`);
-      return;
+      setAvisoPosCadastro(`Motorista cadastrado, mas: ${Array.isArray(m) ? m.join(" · ") : (m ?? "não foi possível concluir ativação/categorias.")}`);
     }
     // CADASTRO já é registrado no histórico de atividades pelo próprio backend
     // (MotoristasService.create()).
 
     setSaved(true);
-    setTimeout(() => navigate("/motoristas/lista"), 1400);
   };
 
   if (saved) {
@@ -67,7 +72,12 @@ const NovoMotorista: React.FC = () => {
       <div className="flex flex-col items-center justify-center gap-4 py-20">
         <CheckCircle size={52} className="text-emerald-400" />
         <h2 className="text-2xl font-bold text-white">Motorista cadastrado com sucesso!</h2>
-        <p className="text-sm text-neutral-400">O novo motorista já está disponível na plataforma.</p>
+        <p className="text-sm text-neutral-400">Ele completa o cadastro pelo app e você aprova aqui no painel.</p>
+        {avisoPosCadastro && <div className="w-full max-w-2xl rounded-lg border border-amber-800/40 bg-amber-950/20 p-3 text-sm text-amber-300">{avisoPosCadastro}</div>}
+        {acessoApp && <div className="w-full max-w-2xl"><CredenciaisAcessoApp credenciais={acessoApp} perfil="MOTORISTA" /></div>}
+        <button type="button" onClick={() => navigate("/motoristas/lista")} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500">
+          Ir para a lista de motoristas
+        </button>
       </div>
     );
   }

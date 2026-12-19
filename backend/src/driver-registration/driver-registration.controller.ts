@@ -4,7 +4,7 @@ import type { Request } from 'express';
 import { ApiTags, ApiOperation, ApiQuery } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { DriverRegistrationService } from './driver-registration.service';
-import { RegisterDriverDto, RegisterDriverExistingAccountDto } from './dto/register-driver.dto';
+import { CompletarCadastroMotoristaDto, RegisterDriverDto, RegisterDriverExistingAccountDto } from './dto/register-driver.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -106,5 +106,24 @@ export class DriverRegistrationExistingAccountController {
   async registerExisting(@CurrentUser('sub') userId: string, @Body() dto: RegisterDriverExistingAccountDto, @Req() req: Request) {
     const data = await this.svc.registerExistingAccount(userId, dto, req.ip);
     return { success: true, message: 'Cadastro de motorista enviado para análise', data };
+  }
+
+  // "Completar cadastro" — motorista criado pelo painel preenche no app o que
+  // faltou. GET devolve o que já existe (pré-preenche o wizard); POST grava.
+  // Sempre pelo `sub` do JWT: só mexe no próprio cadastro.
+  @Get('completar')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Dados já cadastrados pelo painel + o que falta (pré-preenche o "Completar cadastro")' })
+  async getCompletar(@CurrentUser('sub') userId: string) {
+    return { success: true, data: await this.svc.getCompletarCadastro(userId) };
+  }
+
+  @Post('completar')
+  @Roles(Role.DRIVER)
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @ApiOperation({ summary: 'Completa pelo app o cadastro de motorista iniciado no painel' })
+  async completar(@CurrentUser('sub') userId: string, @Body() dto: CompletarCadastroMotoristaDto, @Req() req: Request) {
+    const data = await this.svc.completarCadastroPainel(userId, dto, req.ip);
+    return { success: true, message: 'Cadastro completo — enviado para análise da franquia', data };
   }
 }

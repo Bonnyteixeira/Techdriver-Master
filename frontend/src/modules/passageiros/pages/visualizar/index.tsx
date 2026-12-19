@@ -1,7 +1,8 @@
 import React, { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Activity, CalendarClock, Edit3, IdCard, MapPin, Phone, Route as RouteIcon, Star } from "lucide-react";
-import { buscarPassageiro, Passageiro } from "../../../../services/passageiros.service";
+import { buscarPassageiro, Passageiro, gerarAcessoAppPassageiro } from "../../../../services/passageiros.service";
+import { BotaoGerarAcessoApp } from "../../../../components/CredenciaisAcessoApp";
 import { PassageirosTopNav, PassageiroStatusBadge, StarRating } from "../../components/shared";
 import { BotaoVoltar, Campo, GrupoCampos, Indicador, PerfilCabecalho, dataBR, mensagemErroPerfil } from "../../../../components/PerfilPessoa";
 import { useCarregamento } from "../../../../hooks/useCarregamento";
@@ -31,9 +32,17 @@ const VisualizarPassageiro: React.FC = () => {
         <p className="text-sm text-neutral-400">Dados registrados no cadastro do passageiro.</p>
       </div>
       {passageiro && (
-        <button onClick={() => navigate(`/passageiros/${passageiro.id}/editar`)} className="inline-flex items-center gap-1.5 self-start rounded-lg bg-[#0055FF] px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF] sm:self-auto">
-          <Edit3 size={15} /> Editar
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <BotaoGerarAcessoApp
+            perfil="PASSAGEIRO"
+            temConta={!!passageiro.userId}
+            gerar={() => gerarAcessoAppPassageiro(passageiro.id)}
+            onGerado={() => { if (!passageiro.userId) buscarPassageiro(passageiro.id).then(setPassageiro).catch(() => undefined); }}
+          />
+          <button onClick={() => navigate(`/passageiros/${passageiro.id}/editar`)} className="inline-flex items-center gap-1.5 self-start rounded-lg bg-[#0055FF] px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF] sm:self-auto">
+            <Edit3 size={15} /> Editar
+          </button>
+        </div>
       )}
     </div>
   );

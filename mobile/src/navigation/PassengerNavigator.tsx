@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { View, ActivityIndicator } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { fetchCompletarCadastroPassageiro } from '@modules/passenger-registration/completar/completarCadastroPassageiro';
 import { Routes } from './routes';
 import { usePushNotifications } from '@modules/shared/notifications/usePushNotifications';
 
@@ -12,9 +14,26 @@ export default function PassengerNavigator() {
   // autenticado (AppNavigator só renderiza PassengerNavigator nesse caso).
   usePushNotifications();
 
+  // Passageiro cadastrado pelo painel com cadastro incompleto abre direto no
+  // "Completar cadastro". Falha de rede não prende ninguém: cai na Home.
+  const [initialRoute, setInitialRoute] = useState<string | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    fetchCompletarCadastroPassageiro()
+      .then((r) => { if (vivo) setInitialRoute(r.incompleto ? Routes.PASSENGER_COMPLETE_REGISTRATION : Routes.PASSENGER_HOME); })
+      .catch(() => { if (vivo) setInitialRoute(Routes.PASSENGER_HOME); });
+    return () => { vivo = false; };
+  }, []);
+
+  if (!initialRoute) {
+    return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#000' }}><ActivityIndicator color="#5EEAD4" /></View>;
+  }
+
   return (
-    <Stack.Navigator screenOptions={{ headerShown: false, statusBarHidden: true }}>
+    <Stack.Navigator screenOptions={{ headerShown: false, statusBarHidden: true }} initialRouteName={initialRoute}>
       <Stack.Screen name={Routes.PASSENGER_HOME} component={HomeScreen} />
+      <Stack.Screen name={Routes.PASSENGER_COMPLETE_REGISTRATION} getComponent={() => require('@modules/passenger-registration/completar/PassengerCompleteRegistrationScreen').default} />
+      <Stack.Screen name={Routes.PASSENGER_REG_PHONE_OTP} getComponent={() => require('@modules/shared/phone-otp/PhoneOtpScreen').default} />
       {/* RN-075 — troca de perfil e cadastro de motorista com a mesma conta. */}
       <Stack.Screen name={Routes.SWITCH_PROFILE} getComponent={() => require('@modules/shared/profiles/SwitchProfileScreen').default} />
       <Stack.Screen name={Routes.DRIVER_REG_PHOTO} getComponent={() => require('@modules/driver-registration/screens/ProfilePhotoScreen').default} />

@@ -73,6 +73,19 @@ export const driverRegistrationService = {
     return data.data as { motorista: { status: string } };
   },
 
+  // "Completar cadastro" (motorista criado pelo painel): mesmo corpo do
+  // autocadastro, sem e-mail/senha/tenant (vêm da conta). Sem veículo quando a
+  // franquia já cadastrou um; sem token de OTP quando o telefone já estava
+  // verificado na conta. Não troca a sessão.
+  async completarCadastro(payload: RegisterDriverPayload, opcoes: { semVeiculo: boolean }) {
+    const body = await montarCorpo(payload);
+    delete (body as any).email; delete (body as any).password; delete (body as any).tenantId;
+    if (!body.phoneVerificationToken) delete (body as any).phoneVerificationToken;
+    if (opcoes.semVeiculo) { delete (body as any).vehicle; delete (body as any).vehiclePhotos; }
+    const { data } = await api.post(Endpoints.DRIVER_REGISTER_COMPLETAR, body, { timeout: TIMEOUT_CADASTRO_MS });
+    return data.data as { motorista: { status: string } };
+  },
+
   async register(payload: RegisterDriverPayload) {
     const body = await montarCorpo(payload);
     // Fotos/documentos passam pelo antivírus no backend — ver TIMEOUT_CADASTRO_MS.

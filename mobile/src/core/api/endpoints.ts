@@ -36,6 +36,9 @@ export const Endpoints = {
   AUTH_PROFILES_SWITCH: '/auth/profiles/switch',
   AUTH_PROFILES_PASSENGER: '/auth/profiles/passenger',
   DRIVER_REGISTER_EXISTING: '/drivers/register/existing-account',
+  // Cadastro feito pelo painel: o motorista/passageiro completa pelo app o que faltou.
+  DRIVER_REGISTER_COMPLETAR: '/drivers/register/completar',
+  PASSENGER_REGISTER_COMPLETAR: '/passengers/register/completar',
 
   // Excluir Conta — App Motorista
   ACCOUNT_DELETION_REASONS: '/motoristas/me/account-deletion/reasons',

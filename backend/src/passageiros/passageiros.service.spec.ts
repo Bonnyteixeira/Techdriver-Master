@@ -11,6 +11,7 @@ import { Rating } from '../ratings/entities/rating.entity';
 import { Tenant } from '../tenants/entities/tenant.entity';
 import { UsersService } from '../users/users.service';
 import { EmailService } from '../email/email.service';
+import { User } from '../users/entities/user.entity';
 import { Role } from '../roles/roles.enum';
 
 // RN-QA-010: isolamento multi-tenant em passageiros (achado real de auditoria).
@@ -19,7 +20,20 @@ const tenantA = { role: Role.TENANT_ADMIN, tenantId: 'tenant-A' };
 const tenantB = { role: Role.TENANT_ADMIN, tenantId: 'tenant-B' };
 const master = { role: Role.MASTER_ADMIN, tenantId: undefined };
 
-const mockRepo = { findOne: jest.fn(), update: jest.fn(), create: jest.fn(), save: jest.fn(), softDelete: jest.fn(), createQueryBuilder: jest.fn() };
+// Cadastro pelo painel: conta do app + passageiro na mesma transação.
+const mockUserRepo = {
+  findOne: jest.fn(),
+  create: jest.fn((d) => d),
+  save: jest.fn(async (d) => ({ id: 'user-novo', ...d })),
+  update: jest.fn(),
+  increment: jest.fn(),
+};
+const mockTxManager: any = { query: jest.fn() };
+const mockRepo = {
+  findOne: jest.fn(), update: jest.fn(), create: jest.fn(), save: jest.fn(), softDelete: jest.fn(), createQueryBuilder: jest.fn(),
+  manager: { transaction: jest.fn(async (cb: (m: unknown) => unknown) => cb(mockTxManager)) },
+};
+mockTxManager.getRepository = (entity: unknown) => (entity === User ? mockUserRepo : mockRepo);
 const mockCorridasRepo = { find: jest.fn(), createQueryBuilder: jest.fn() };
 const mockRatingsRepo = { count: jest.fn() };
 const mockTenantsRepo = { findOne: jest.fn() };
@@ -130,6 +144,35 @@ describe('PassageirosService — isolamento multi-tenant (RN-QA-010)', () => {
     mockRepo.save.mockImplementation(async (d) => ({ id: 'p-novo', ...d }));
     await service.create({ tenantId: 'tenant-OUTRO', name: 'Nova', email: 'n@x.test', cpf: '11144477735' } as any, tenantA);
     expect(mockRepo.create).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 'tenant-A' }));
+  });
+
+  // Cadastro manual → login do app (mesma regra de Motoristas).
+  it('cadastro pelo painel gera conta PASSENGER com senha temporária e troca obrigatória', async () => {
+    mockTenantsRepo.findOne.mockResolvedValue({ id: 'tenant-A', status: 'ATIVO' });
+    mockRepo.findOne.mockResolvedValue(null);
+    mockUserRepo.findOne.mockResolvedValue(null);
+    mockRepo.create.mockImplementation((d) => d);
+    mockRepo.save.mockImplementation(async (d) => ({ id: 'p-novo', ...d }));
+    const r = await service.create({ tenantId: 'tenant-A', name: 'Nova', email: 'n@x.test', cpf: '11144477735' } as any, tenantA);
+    expect(mockUserRepo.save).toHaveBeenCalledWith(expect.objectContaining({
+      email: 'n@x.test', role: Role.PASSENGER, perfisApp: [Role.PASSENGER], tenantId: 'tenant-A', mustChangePassword: true,
+    }));
+    expect(mockRepo.create).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-novo', origemCadastro: 'PAINEL' }));
+    expect(r.acessoApp).toEqual(expect.objectContaining({ login: 'n@x.test', contaExistente: false, emailEnviado: false }));
+    expect(r.acessoApp.senhaTemporaria).toHaveLength(12);
+  });
+
+  it('gerarAcessoApp cria a conta de passageiro antigo do painel (sem userId)', async () => {
+    mockRepo.findOne.mockResolvedValue({ id: 'p1', tenantId: 'tenant-A', name: 'Maria', email: 'm@x.test', userId: null });
+    mockUserRepo.findOne.mockResolvedValue(null);
+    const r = await service.gerarAcessoApp('p1', tenantA);
+    expect(mockRepo.update).toHaveBeenCalledWith('p1', { userId: 'user-novo' });
+    expect(r.senhaTemporaria).toHaveLength(12);
+  });
+
+  it('gerarAcessoApp nega passageiro de outra franquia', async () => {
+    mockRepo.findOne.mockResolvedValue({ id: 'p1', tenantId: 'tenant-A', email: 'm@x.test' });
+    await expect(service.gerarAcessoApp('p1', tenantB)).rejects.toThrow(ForbiddenException);
   });
 
   it('P-01/P-11: rejeita CPF duplicado no cadastro admin', async () => {

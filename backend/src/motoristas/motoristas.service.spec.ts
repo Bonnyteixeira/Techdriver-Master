@@ -16,6 +16,7 @@ import { LgpdService } from '../lgpd/lgpd.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { UsersService } from '../users/users.service';
+import { User } from '../users/entities/user.entity';
 import { TenantsService } from '../tenants/tenants.service';
 import { Role } from '../roles/roles.enum';
 import { DiariaElegibilidadeService } from '../billing-plans/diaria-elegibilidade.service';
@@ -67,7 +68,23 @@ const mockRepo = {
   save: jest.fn(),
   update: jest.fn(),
   softDelete: jest.fn(),
-  manager: { query: jest.fn().mockResolvedValue([]) },
+  manager: {
+    query: jest.fn().mockResolvedValue([]),
+    // Cadastro pelo painel: conta do app + motorista na mesma transação.
+    transaction: jest.fn(async (cb: (m: unknown) => unknown) => cb(mockTxManager)),
+  },
+};
+// Repositório de User dentro da transação (acesso ao app gerado no cadastro).
+const mockUserRepo = {
+  findOne: jest.fn().mockResolvedValue(null),
+  create: jest.fn((d) => d),
+  save: jest.fn(async (d) => ({ id: 'user-novo', ...d })),
+  update: jest.fn().mockResolvedValue(undefined),
+  increment: jest.fn().mockResolvedValue(undefined),
+};
+const mockTxManager = {
+  getRepository: (entity: unknown) => (entity === User ? mockUserRepo : mockRepo),
+  query: jest.fn().mockResolvedValue([]),
 };
 
 const mockDriverServiceOptionRepo = { find: jest.fn().mockResolvedValue([]) };
@@ -443,7 +460,62 @@ describe('MotoristasService', () => {
       mockRepo.save.mockResolvedValue(mockMotorista);
       const result = await service.create(dto, tenantAdmin);
       expect(mockRepo.save).toHaveBeenCalledTimes(1);
-      expect(result).toEqual(mockMotorista);
+      expect(result).toEqual(expect.objectContaining({ ...mockMotorista, acessoApp: expect.any(Object) }));
+    });
+
+    // Cadastro manual → login do app com senha temporária e troca obrigatória.
+    it('gera conta DRIVER com senha temporária, troca obrigatória e vincula userId', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockUserRepo.findOne.mockResolvedValue(null);
+      mockRepo.create.mockImplementation((d) => d);
+      mockRepo.save.mockImplementation(async (d) => ({ id: 'm-novo', ...d }));
+      const r = await service.create(dto, tenantAdmin);
+      expect(mockUserRepo.save).toHaveBeenCalledWith(expect.objectContaining({
+        email: 'novo@test.com', role: Role.DRIVER, perfisApp: [Role.DRIVER], tenantId: 'tenant-1', mustChangePassword: true,
+      }));
+      const salvoUser = mockUserRepo.save.mock.calls.at(-1)[0];
+      expect(salvoUser.passwordHash).toMatch(/^\$argon2id\$/);
+      expect(mockRepo.create).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-novo' }));
+      expect(r.acessoApp.login).toBe('novo@test.com');
+      expect(r.acessoApp.senhaTemporaria).toMatch(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@#$%&*!?]).{12}$/);
+      expect(r.acessoApp.contaExistente).toBe(false);
+    });
+
+    // RN-075 — e-mail já é de um passageiro da MESMA operação: vincula a conta
+    // existente (perfil DRIVER acrescentado), sem trocar a senha dele.
+    it('reaproveita conta de passageiro da mesma operação sem gerar senha nova', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockUserRepo.findOne.mockResolvedValueOnce({ id: 'user-pass', role: Role.PASSENGER, tenantId: 'tenant-1' });
+      mockUserRepo.save.mockClear();
+      mockRepo.create.mockImplementation((d) => d);
+      mockRepo.save.mockImplementation(async (d) => ({ id: 'm-novo', ...d }));
+      const r = await service.create(dto, tenantAdmin);
+      expect(mockUserRepo.save).not.toHaveBeenCalled();
+      expect(mockRepo.create).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-pass' }));
+      expect(r.acessoApp).toEqual(expect.objectContaining({ senhaTemporaria: null, contaExistente: true }));
+    });
+
+    it('e-mail de conta administrativa (ou de outra operação) é conflito', async () => {
+      mockRepo.findOne.mockResolvedValue(null);
+      mockUserRepo.findOne.mockResolvedValueOnce({ id: 'adm', role: Role.TENANT_ADMIN, tenantId: 'tenant-1' });
+      await expect(service.create(dto, tenantAdmin)).rejects.toThrow(ConflictException);
+      mockUserRepo.findOne.mockResolvedValueOnce({ id: 'p2', role: Role.PASSENGER, tenantId: 'tenant-OUTRA' });
+      await expect(service.create(dto, tenantAdmin)).rejects.toThrow(ConflictException);
+    });
+
+    it('gerarAcessoApp: conta existente recebe nova senha temporária, troca obrigatória e sessão derrubada', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, userId: 'user-mot-1', tenantId: 'tenant-1', email: 'm@test.com' });
+      mockUserRepo.update.mockClear();
+      const r = await service.gerarAcessoApp('motorista-uuid-1', tenantAdmin);
+      expect(mockUserRepo.update).toHaveBeenCalledWith('user-mot-1', expect.objectContaining({ mustChangePassword: true, refreshToken: null }));
+      expect(mockUserRepo.increment).toHaveBeenCalledWith({ id: 'user-mot-1' }, 'tokenVersion', 1);
+      expect(r).toEqual(expect.objectContaining({ login: 'm@test.com', contaExistente: false }));
+      expect(r.senhaTemporaria).toHaveLength(12);
+    });
+
+    it('gerarAcessoApp: franquia não gera acesso de motorista de outra franquia', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockMotorista, userId: 'u', tenantId: 'tenant-OUTRA' });
+      await expect(service.gerarAcessoApp('motorista-uuid-1', tenantAdmin)).rejects.toThrow(ForbiddenException);
     });
 
     // F0-04 — cadastro pelo painel fica marcado com origem PAINEL.
@@ -629,7 +701,7 @@ describe('MotoristasService', () => {
         'CNH não informada',
         'CRLV: reprovado — Ilegível (reenvie)',
         'Antecedentes: não enviado',
-        'Veículo aguardando liberação pela franquia',
+        'Nenhum veículo cadastrado — fale com a franquia para cadastrar o seu veículo',
       ]);
       expect(r.documentos.find((d) => d.tipoDocumentoId === 't-opc')?.status).toBe('NAO_ENVIADO');
     });

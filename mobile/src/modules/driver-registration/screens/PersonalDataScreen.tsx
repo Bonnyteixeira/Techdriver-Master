@@ -63,6 +63,9 @@ export default function PersonalDataScreen() {
   const personal = useDriverRegistrationStore((s) => s.personal);
   const setPersonal = useDriverRegistrationStore((s) => s.setPersonal);
   const setStep = useDriverRegistrationStore((s) => s.setStep);
+  // "Completar cadastro": e-mail é o login criado pelo painel (não muda aqui);
+  // telefone já verificado na conta dispensa o OTP.
+  const completar = useDriverRegistrationStore((s) => s.completar);
 
   const { user } = useAuth();
   // RN-075 — cadastro de motorista da conta de passageiro: e-mail é o da conta.
@@ -91,7 +94,8 @@ export default function PersonalDataScreen() {
     setStep(STEP.ADDRESS);
     // RN-038 — telefone precisa ser confirmado por OTP (WhatsApp ou SMS; uma vez por número).
     // RN-075 — conta existente com o mesmo telefone já verificado não refaz o OTP.
-    const mesmoTelefoneDaConta = isContaExistente(user) && soDigitos(user?.phone ?? '') === soDigitos(form.phone);
+    const mesmoTelefoneDaConta = (isContaExistente(user) && soDigitos(user?.phone ?? '') === soDigitos(form.phone))
+      || (!!completar?.telefoneVerificado && soDigitos(completar.telefoneConta) === soDigitos(form.phone));
     if (mesmoTelefoneDaConta || telefoneJaVerificado(form.phone)) navigation.navigate(Routes.DRIVER_REG_ADDRESS);
     else navigation.navigate(Routes.DRIVER_REG_PHONE_OTP, { phone: form.phone, purpose: 'CADASTRO_MOTORISTA', next: Routes.DRIVER_REG_ADDRESS });
   };
@@ -123,6 +127,7 @@ export default function PersonalDataScreen() {
 
           <Input dark required label="E-mail" value={form.email}
             onChangeText={(v) => update('email', v.toLowerCase())}
+            editable={!completar}
             keyboardType="email-address" autoCapitalize="none"
             placeholder="seu@email.com" error={errors.email} />
 

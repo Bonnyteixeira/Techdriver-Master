@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { createHash, randomInt } from 'crypto';
@@ -18,6 +18,8 @@ import { Rating, RatingTarget } from '../ratings/entities/rating.entity';
 import { Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
 import { UpdateMyProfileDto } from './dto/update-my-profile.dto';
 import { UsersService } from '../users/users.service';
+import { CredenciaisAcessoApp, prontidaoParaApp, provisionarContaApp, redefinirSenhaTemporariaApp } from '../users/acesso-app.util';
+import { TenantReadinessService } from '../tenants/tenant-readiness.service';
 import { EmailService } from '../email/email.service';
 import { stripDataUriPrefix, detectImageMime } from '../common/utils/image-upload.util';
 
@@ -93,6 +95,7 @@ export class PassageirosService {
     private readonly trackingService: TrackingService,
     private readonly usersService: UsersService,
     private readonly emailService: EmailService,
+    @Optional() private readonly tenantReadiness?: TenantReadinessService,
   ) {}
 
   async findAll(requester: RequestingUser, tenantIdParam?: string, status?: PassageiroStatus, page = 1, limit = 20) {
@@ -133,7 +136,7 @@ export class PassageirosService {
   // ficam travados no requester.tenantId. dto.tenantId é ignorado nesse caso.
   // Antes: TENANT_ADMIN da franquia A criava passageiro na franquia B só
   // mandando {tenantId: B} (confirmado ao vivo).
-  async create(dto: CreatePassageiroDto, requester: RequestingUser): Promise<Passageiro> {
+  async create(dto: CreatePassageiroDto, requester: RequestingUser): Promise<Passageiro & { acessoApp: CredenciaisAcessoApp }> {
     const isMatriz = MASTER_ROLES.includes(requester.role);
     const tenantId = isMatriz ? (dto.tenantId ?? requester.tenantId ?? null) : (requester.tenantId ?? null);
     if (!tenantId) throw new BadRequestException('Tenant de destino não pôde ser determinado para o cadastro do passageiro');
@@ -154,13 +157,69 @@ export class PassageirosService {
       if (telEmUso) throw new ConflictException('Telefone já cadastrado');
     }
 
+    const email = dto.email.trim();
     const referralCode = Math.random().toString(36).substring(2, 8).toUpperCase();
-    const passageiro = this.passageirosRepository.create({ ...dto, tenantId, cpf: cpfLimpo ?? dto.cpf, referralCode });
-    const saved = await this.passageirosRepository.save(passageiro);
+    // Cadastro manual pelo painel já nasce com LOGIN DO APP: conta PASSENGER +
+    // senha temporária com troca obrigatória no 1º acesso — mesma regra do
+    // módulo Motoristas (users/acesso-app.util.ts). Conta e passageiro na
+    // MESMA transação.
+    const { saved, conta } = await this.passageirosRepository.manager.transaction(async (manager) => {
+      const conta = await provisionarContaApp(manager, {
+        tenantId, name: dto.name, email, phone: dto.phone, perfil: Role.PASSENGER,
+      });
+      if (conta.contaExistente && await manager.getRepository(Passageiro).findOne({ where: { userId: conta.user.id } })) {
+        throw new ConflictException('Esta conta já tem perfil de passageiro');
+      }
+      const saved = await manager.getRepository(Passageiro).save(
+        manager.getRepository(Passageiro).create({
+          ...dto, email, tenantId, cpf: cpfLimpo ?? dto.cpf, referralCode,
+          userId: conta.user.id, origemCadastro: PassageiroOrigemCadastro.PAINEL,
+        }),
+      );
+      return { saved, conta };
+    });
+
+    const emailEnviado = await this.enviarCredenciaisApp(email, saved.name, conta.senhaTemporaria);
     // RN-LGPD-001: registrar consentimento no momento do cadastro
     void this.lgpdService.recordConsent({ userId: saved.id, tenantId: saved.tenantId, termVersion: '1.0' });
-    void this.auditLogsService.log({ tenantId: saved.tenantId, userId: requester.sub, action: 'CADASTRO', resource: 'passageiro', resourceId: saved.id, metadata: { descricao: `Passageiro ${saved.name} cadastrado` } });
-    return toSafePassageiro(saved);
+    void this.auditLogsService.log({ tenantId: saved.tenantId, userId: requester.sub, action: 'CADASTRO', resource: 'passageiro', resourceId: saved.id, metadata: { descricao: `Passageiro ${saved.name} cadastrado`, acessoApp: conta.contaExistente ? 'CONTA_EXISTENTE_VINCULADA' : 'LOGIN_TEMPORARIO_GERADO' } });
+    return {
+      ...toSafePassageiro(saved),
+      acessoApp: {
+        login: email, senhaTemporaria: conta.senhaTemporaria, contaExistente: conta.contaExistente, emailEnviado,
+        ...(await prontidaoParaApp(this.tenantReadiness, tenantId, Role.PASSENGER)),
+      },
+    };
+  }
+
+  // Painel → "Gerar nova senha de acesso ao app" (mesma regra de Motoristas).
+  async gerarAcessoApp(id: string, requester: RequestingUser): Promise<CredenciaisAcessoApp> {
+    const atual = await this.findOne(id, requester);
+    const email = String(atual.email ?? '').trim();
+    if (!email) throw new BadRequestException('Cadastre o e-mail do passageiro antes de gerar o acesso ao app');
+
+    const { senha, contaExistente } = await this.passageirosRepository.manager.transaction(async (manager) => {
+      if (atual.userId) {
+        return { senha: await redefinirSenhaTemporariaApp(manager, atual.userId), contaExistente: false };
+      }
+      const conta = await provisionarContaApp(manager, { tenantId: atual.tenantId, name: atual.name, email, phone: atual.phone, perfil: Role.PASSENGER });
+      await manager.getRepository(Passageiro).update(id, { userId: conta.user.id });
+      return { senha: conta.senhaTemporaria, contaExistente: conta.contaExistente };
+    });
+
+    const emailEnviado = await this.enviarCredenciaisApp(email, atual.name, senha);
+    void this.auditLogsService.log({ tenantId: atual.tenantId, userId: requester.sub, action: 'ACESSO_APP_GERADO', resource: 'passageiro', resourceId: id, metadata: { descricao: `Acesso ao app de ${atual.name} ${atual.userId ? 'redefinido (nova senha temporária)' : 'criado'}` } });
+    return { login: email, senhaTemporaria: senha, contaExistente, emailEnviado, ...(await prontidaoParaApp(this.tenantReadiness, atual.tenantId, Role.PASSENGER)) };
+  }
+
+  private async enviarCredenciaisApp(email: string, nome: string, senha: string | null): Promise<boolean> {
+    if (!senha || !this.emailService.emailEnabled) return false;
+    try {
+      await this.emailService.credenciaisApp(email, nome, 'PASSAGEIRO', email, senha);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   // Passageiro AVULSO da Central de Atendimento (auditoria A-C4). Sem e-mail

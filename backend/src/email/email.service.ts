@@ -10,6 +10,7 @@ import {
   templateSaqueSolicitado,
   templateResetSenha,
   templateCredenciaisFuncionario,
+  templateCredenciaisApp,
   templateFranquiaCriada,
   templateTesteConfiguracao,
   templateOtpVerificacao,
@@ -126,6 +127,14 @@ export class EmailService {
       to,
       'Bem-vindo à Plataforma TechDriver — suas credenciais de acesso',
       templateCredenciaisFuncionario(nome, login, senha, loginUrl),
+    );
+  }
+
+  async credenciaisApp(to: string, nome: string, perfil: 'MOTORISTA' | 'PASSAGEIRO', login: string, senha: string): Promise<void> {
+    await this.send(
+      to,
+      'Seu acesso ao app TechDriver — login e senha temporária',
+      templateCredenciaisApp(nome, perfil, login, senha),
     );
   }
 

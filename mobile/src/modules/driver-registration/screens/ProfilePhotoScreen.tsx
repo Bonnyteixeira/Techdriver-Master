@@ -62,6 +62,9 @@ export default function ProfilePhotoScreen() {
   const styles = useMemo(() => createStyles(colors, theme), [colors, theme]);
   const selfieUri = useDriverRegistrationStore((s) => s.selfieUri);
   const setSelfie = useDriverRegistrationStore((s) => s.setSelfie);
+  // "Completar cadastro": foto já cadastrada pela franquia dispensa uma nova.
+  const completar = useDriverRegistrationStore((s) => s.completar);
+  const podeSeguir = !!selfieUri || !!completar?.temFoto;
   const { pick, picking } = useImagePicker({ variant: 'selfie' });
 
   const handlePick = async (source: 'camera' | 'gallery') => {
@@ -107,18 +110,22 @@ export default function ProfilePhotoScreen() {
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.btnPrimary, !selfieUri && styles.btnDisabled]}
-            onPress={handleNext} disabled={!selfieUri} activeOpacity={0.85}
+            style={[styles.btnPrimary, !podeSeguir && styles.btnDisabled]}
+            onPress={handleNext} disabled={!podeSeguir} activeOpacity={0.85}
           >
             <Text style={styles.btnText}>Continuar  →</Text>
           </TouchableOpacity>
 
-          <Text style={styles.footer}>
+          {completar?.temFoto && !selfieUri && (
+            <Text style={styles.footer}>A franquia já tem uma foto sua. Envie outra só se quiser trocar.</Text>
+          )}
+
+          {!completar && <Text style={styles.footer}>
             Já tem uma conta?{' '}
             <Text style={styles.footerLink} onPress={() => navigation.navigate(Routes.LOGIN)}>
               Entrar
             </Text>
-          </Text>
+          </Text>}
         </ScrollView>
       </KeyboardAvoidingView>
     </View>

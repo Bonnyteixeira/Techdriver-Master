@@ -98,8 +98,10 @@ export function validateVehicle(form: VehicleData) {
 export function missingRequiredDocuments(
   requiredTypes: DriverDocumentTypeDto[],
   documents: Record<string, { uri: string; nome: string }>,
+  // "Completar cadastro": documentos que a franquia já anexou no painel.
+  jaEntregues: string[] = [],
 ): DriverDocumentTypeDto[] {
-  return requiredTypes.filter((t) => t.obrigatorio && !documents[t.id]);
+  return requiredTypes.filter((t) => t.obrigatorio && !documents[t.id] && !jaEntregues.includes(t.id));
 }
 
 export function validateBanking(form: BankingData) {

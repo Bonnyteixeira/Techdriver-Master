@@ -115,3 +115,29 @@ export class RegisterPassengerDto {
   // Centro de Indicações (opcional) — mesmo raciocínio de RegisterDriverDto.referralCode.
   @ApiPropertyOptional() @IsOptional() @IsString() referralCode?: string;
 }
+
+// "Completar cadastro" — passageiro criado pelo PAINEL (login com senha
+// temporária) preenche pelo app o que ficou faltando. Sem e-mail/senha/tenant
+// (vêm da conta autenticada) e sem termos (o app já exige o aceite dos termos
+// vigentes logo após o login — TermsReconsentScreen). O OTP só é exigido se o
+// telefone ainda não foi verificado na conta (ou se ele trocou o número).
+export class CompletarCadastroPassageiroDto {
+  @ApiProperty() @IsNotEmpty() @MinLength(2) @IsString() name: string;
+  @ApiProperty() @IsNotEmpty() @IsString() lastName: string;
+  @ApiProperty() @IsNotEmpty() @IsString() phone: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() phoneVerificationToken?: string;
+  @ApiProperty() @IsNotEmpty() @IsString() cpf: string;
+  @ApiProperty() @IsDateString() birthDate: string;
+  @ApiProperty() @IsString() @Matches(/^\d{5}-?\d{3}$/, { message: 'CEP inválido' }) zipCode: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() country?: string;
+  @ApiProperty() @IsString() @IsNotEmpty({ message: 'Endereço obrigatório' }) address: string;
+  @ApiProperty() @IsString() @IsNotEmpty({ message: 'Número do endereço obrigatório' }) addressNumber: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() addressComplement?: string;
+  @ApiProperty() @IsString() @IsNotEmpty({ message: 'Bairro obrigatório' }) neighborhood: string;
+  @ApiProperty() @IsString() @IsNotEmpty({ message: 'Cidade obrigatória' }) city: string;
+  @ApiProperty() @IsString() @IsNotEmpty({ message: 'Estado obrigatório' }) state: string;
+  @ApiPropertyOptional() @IsOptional() @IsSafeFileBase64() selfieBase64?: string;
+  @ApiPropertyOptional({ type: RegisterPassengerEmergencyContactDto })
+  @IsOptional() @ValidateNested() @Type(() => RegisterPassengerEmergencyContactDto)
+  emergencyContact?: RegisterPassengerEmergencyContactDto;
+}

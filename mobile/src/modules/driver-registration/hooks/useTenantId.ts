@@ -1,4 +1,5 @@
 import { useAppStore } from '@store/app.store';
+import { useDriverRegistrationStore } from '../driverRegistration.store';
 
 export interface UseTenantIdResult {
   tenantId: string | null;
@@ -20,5 +21,9 @@ export function resolverTenantCadastro(tenantId: string | null): UseTenantIdResu
 }
 
 export function useTenantId(): UseTenantIdResult {
-  return resolverTenantCadastro(useAppStore((s) => s.tenantId));
+  const tenantLocalizacao = useAppStore((s) => s.tenantId);
+  // "Completar cadastro": a operação é a do próprio motorista (definida pela
+  // franquia no painel), nunca a cidade escolhida na tela de Localização.
+  const tenantCompletar = useDriverRegistrationStore((s) => s.completar?.tenantId ?? null);
+  return resolverTenantCadastro(tenantCompletar ?? tenantLocalizacao);
 }

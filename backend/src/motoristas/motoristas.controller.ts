@@ -245,6 +245,16 @@ export class MotoristasController {
     return { success: true, message: 'Motorista atualizado', data };
   }
 
+  // Gera (ou redefine) o login do app com senha temporária — troca obrigatória
+  // no próximo acesso. A senha só aparece nesta resposta (e no e-mail, se ativo).
+  @Post(':id/acesso-app')
+  @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
+  @ApiOperation({ summary: 'Gerar login e senha temporária do app para o motorista' })
+  async gerarAcessoApp(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: RequestingUser) {
+    const data = await this.motoService.gerarAcessoApp(id, user);
+    return { success: true, message: 'Acesso ao app gerado', data };
+  }
+
   @Patch(':id/approve')
   @Roles(Role.MASTER_ADMIN, Role.SUPER_ADMIN, Role.TENANT_ADMIN, Role.MANAGER)
   @ApiOperation({ summary: 'Aprovar motorista' })

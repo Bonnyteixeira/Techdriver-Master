@@ -2,7 +2,8 @@ import React, { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Activity, BadgeCheck, CalendarClock, Edit3, IdCard, MapPin, Phone, Route as RouteIcon, Star } from "lucide-react";
 import { BotaoVoltar, Campo, GrupoCampos, Indicador, PerfilCabecalho, dataBR, dataPassou, mensagemErroPerfil } from "../../../../components/PerfilPessoa";
-import { buscarMotorista, Motorista, buscarServicosPersonalizadosMotorista, ServicoPersonalizadoMotorista } from "../../../../services/motoristas.service";
+import { buscarMotorista, Motorista, buscarServicosPersonalizadosMotorista, ServicoPersonalizadoMotorista, gerarAcessoAppMotorista } from "../../../../services/motoristas.service";
+import { BotaoGerarAcessoApp } from "../../../../components/CredenciaisAcessoApp";
 import { categoriasHabilitadasService, CategoriasHabilitadas } from "../../../../services/motoristas-mock.service";
 import { DocumentosMotoristaSection } from "../../components/DocumentosMotorista";
 import { listarVeiculos, Veiculo } from "../../../../services/veiculos.service";
@@ -73,9 +74,17 @@ const VisualizarMotorista: React.FC = () => {
         <p className="text-sm text-neutral-400">Dados completos e situação atual do motorista.</p>
       </div>
       {motorista && (
-        <button onClick={() => navigate(`/motoristas/${motorista.id}/editar`)} className="inline-flex items-center gap-1.5 self-start rounded-lg bg-[#0055FF] px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF] sm:self-auto">
-          <Edit3 size={15} /> Editar
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <BotaoGerarAcessoApp
+            perfil="MOTORISTA"
+            temConta={!!motorista.userId}
+            gerar={() => gerarAcessoAppMotorista(motorista.id)}
+            onGerado={() => { if (!motorista.userId) buscarMotorista(motorista.id).then(setMotorista).catch(() => undefined); }}
+          />
+          <button onClick={() => navigate(`/motoristas/${motorista.id}/editar`)} className="inline-flex items-center gap-1.5 self-start rounded-lg bg-[#0055FF] px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-[#1A6BFF] sm:self-auto">
+            <Edit3 size={15} /> Editar
+          </button>
+        </div>
       )}
     </div>
   );

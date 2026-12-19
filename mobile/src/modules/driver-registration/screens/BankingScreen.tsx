@@ -53,7 +53,8 @@ export default function BankingScreen() {
     if (Object.keys(errs).length) { setErrors(errs); return; }
     setBanking(form);
     // RN-075 — conta de passageiro já tem senha: pula a etapa de credenciais.
-    if (isContaExistente(user)) { setStep(STEP.CONTRACT); navigation.navigate(Routes.DRIVER_REG_CONTRACT); return; }
+    // Conta existente (RN-075) e "Completar cadastro" já têm login: sem Etapa de credenciais.
+    if (isContaExistente(user) || useDriverRegistrationStore.getState().completar) { setStep(STEP.CONTRACT); navigation.navigate(Routes.DRIVER_REG_CONTRACT); return; }
     setStep(STEP.CREDENTIALS);
     navigation.navigate(Routes.DRIVER_REG_CREDENTIALS);
   };

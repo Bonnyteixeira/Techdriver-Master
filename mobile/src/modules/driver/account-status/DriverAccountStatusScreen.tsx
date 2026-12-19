@@ -9,6 +9,9 @@ import { useAuth } from '@core/auth/AuthContext';
 import { useAppStore } from '@store/app.store';
 import { Routes } from '@navigation/routes';
 import { DriverAccountStatusDto, descreverStatusConta, fetchDriverAccountStatus } from './driverAccountStatus';
+import { fetchCompletarCadastro, rascunhoDoCompletar } from '@modules/driver-registration/completarCadastro';
+import { useDriverRegistrationStore } from '@modules/driver-registration/driverRegistration.store';
+import { STEP } from '@modules/driver-registration/constants/steps';
 
 // P0-16 / TELA-05 — DRIVER_ACCOUNT_STATUS. Motorista com conta não ATIVA
 // (em análise, documentação pendente, reprovado, suspenso, bloqueado,
@@ -24,6 +27,29 @@ export default function DriverAccountStatusScreen() {
   const [data, setData] = useState<DriverAccountStatusDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [abrindoCompletar, setAbrindoCompletar] = useState(false);
+
+  // Cadastro feito pelo painel: abre o wizard de cadastro pré-preenchido com o
+  // que a franquia já informou — o motorista só completa o que falta.
+  const abrirCompletar = useCallback(async () => {
+    setAbrindoCompletar(true);
+    setError(null);
+    try {
+      const dto = await fetchCompletarCadastro();
+      if (!dto.incompleto) { await carregarRef.current?.(); return; }
+      useDriverRegistrationStore.getState().iniciarCompletar({
+        tenantId: dto.tenantId, telefoneVerificado: dto.telefoneVerificado, telefoneConta: dto.dados.phone ?? '',
+        temFoto: dto.temFoto, veiculo: dto.veiculo, documentosEntregues: dto.documentosEntregues,
+      }, rascunhoDoCompletar(dto));
+      useDriverRegistrationStore.getState().setStep(STEP.PHOTO);
+      navigation.navigate(Routes.DRIVER_REG_PHOTO);
+    } catch {
+      setError('Não foi possível abrir o seu cadastro. Verifique sua conexão e tente novamente.');
+    } finally {
+      setAbrindoCompletar(false);
+    }
+  }, [navigation]);
+  const carregarRef = React.useRef<(() => Promise<void>) | null>(null);
 
   const carregar = useCallback(async () => {
     setLoading(true);
@@ -40,9 +66,15 @@ export default function DriverAccountStatusScreen() {
     }
   }, [navigation, setDriverOperational]);
 
+  carregarRef.current = carregar;
   useEffect(() => { void carregar(); }, [carregar]);
 
-  const info = data ? descreverStatusConta(data.status) : null;
+  const incompleto = !!data?.cadastroIncompleto;
+  const info = data
+    ? incompleto
+      ? { titulo: 'Complete o seu cadastro', descricao: 'A franquia já iniciou o seu cadastro. Falta você conferir os seus dados e informar o que ainda não foi preenchido para ele seguir para a análise.', tom: 'alerta' as const }
+      : descreverStatusConta(data.status)
+    : null;
   const corTom = info?.tom === 'erro' ? colors.error : info?.tom === 'alerta' ? colors.warning : colors.turquoise;
   const Icone = info?.tom === 'erro' ? ShieldAlert : info?.tom === 'alerta' ? FileWarning : Clock;
   const temDocParaEnviar = !!data?.documentos.some((d) => d.obrigatorio && (d.status === 'REPROVADO' || d.status === 'NAO_ENVIADO'));
@@ -76,7 +108,12 @@ export default function DriverAccountStatusScreen() {
                 </View>
               )}
 
-              {temDocParaEnviar && (
+              {incompleto && (
+                <TouchableOpacity style={s.btn} onPress={abrirCompletar} disabled={abrindoCompletar} activeOpacity={0.85}>
+                  {abrindoCompletar ? <ActivityIndicator color={colors.black} /> : <Text style={s.btnText}>Completar cadastro</Text>}
+                </TouchableOpacity>
+              )}
+              {temDocParaEnviar && !incompleto && (
                 <TouchableOpacity style={s.btn} onPress={() => navigation.navigate(Routes.DRIVER_DOCUMENTS)} activeOpacity={0.85}>
                   <Text style={s.btnText}>Enviar documentos</Text>
                 </TouchableOpacity>

@@ -1,6 +1,7 @@
 import * as argon2 from 'argon2';
 import * as bcrypt from 'bcryptjs';
 import * as os from 'os';
+import { randomInt } from 'crypto';
 import { BadRequestException } from '@nestjs/common';
 import { ConcurrencyLimiter } from './concurrency-limiter';
 
@@ -42,6 +43,28 @@ export async function verifyPassword(hash: string, plain: string): Promise<boole
 // senhas GERADAS pelo sistema (gerarSenhaTemporaria já produz maiúscula +
 // minúscula + número + símbolo — sempre satisfaz FORTE por construção).
 export type PoliticaSenha = 'SIMPLES' | 'MEDIA' | 'FORTE';
+
+// Senha temporária de acesso ao APP (motorista/passageiro cadastrado pelo
+// painel). CSPRNG (crypto.randomInt), 12 caracteres, sempre com maiúscula,
+// minúscula, número e símbolo — satisfaz qualquer política por construção.
+// Sem caracteres ambíguos (0/O, 1/l/I) porque o admin muitas vezes dita ou
+// copia a senha para o motorista.
+export function gerarSenhaTemporariaSegura(): string {
+  const maius = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const minus = 'abcdefghijkmnpqrstuvwxyz';
+  const nums = '23456789';
+  const simb = '@#$%&*!?';
+  const todos = maius + minus + nums;
+  const pick = (s: string) => s[randomInt(0, s.length)];
+  const chars = [pick(maius), pick(minus), pick(nums), pick(simb)];
+  while (chars.length < 12) chars.push(pick(todos));
+  // Fisher–Yates com CSPRNG para a posição dos obrigatórios não ser fixa.
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = randomInt(0, i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
+}
 
 export function assertPasswordPolicy(password: string, policy: PoliticaSenha): void {
   const problemas: string[] = [];

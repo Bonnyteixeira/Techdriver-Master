@@ -21,7 +21,7 @@ function createStyles(c: ThemeColors, theme: ThemeMode) {
   const textColor = theme === 'gold' ? c.authText : c.text;
   const accentText = theme === 'gold' ? c.authText : c.turquoiseText;
   return StyleSheet.create({
-    container: { flex: 1 },
+    container: { flex: 1 },
     scrollArea: { flex: 1, marginTop: LOGO_CLIP_TOP },
     scroll: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 32 },
     title: { fontSize: 22, fontWeight: '700', color: textColor, marginBottom: 14 },
@@ -84,6 +84,15 @@ export default function OperationalModalityScreen() {
         billingPlanId: selectedPlanId,
         referralCode: store.referralCode,
       };
+      // "Completar cadastro" (motorista criado pelo painel): atualiza o cadastro
+      // existente e volta para a Situação da conta, que agora mostra a análise.
+      if (store.completar) {
+        await driverRegistrationService.completarCadastro(payloadCadastro, { semVeiculo: !!store.completar.veiculo });
+        store.reset();
+        usePhoneVerificationStore.getState().clear();
+        navigation.reset({ index: 0, routes: [{ name: Routes.DRIVER_ACCOUNT_STATUS }] });
+        return;
+      }
       // RN-075 — conta de passageiro vira motorista sem criar outra conta.
       if (isContaExistente(user)) {
         await driverRegistrationService.registerExistingAccount(payloadCadastro);

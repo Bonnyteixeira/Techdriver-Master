@@ -1,10 +1,13 @@
 import api from "./api";
+import type { AcessoAppCredenciais } from "./acesso-app.types";
 
 export type PassageiroStatus = "ATIVO" | "INATIVO" | "BLOQUEADO" | "PENDENTE";
 
 export interface Passageiro {
   id: string;
   tenantId: string;
+  /** Conta de login do app vinculada (null = cadastro antigo do painel, sem acesso). */
+  userId?: string | null;
   name: string;
   email: string;
   phone: string | null;
@@ -79,9 +82,16 @@ export async function estatisticasPassageiros(tenantId?: string): Promise<Passag
   return data.data as PassageirosStats;
 }
 
-export async function criarPassageiro(payload: Partial<Passageiro> & { tenantId: string; name: string; email: string }): Promise<Passageiro> {
+// Cadastro manual já gera o login do app (senha temporária + troca obrigatória).
+export async function criarPassageiro(payload: Partial<Passageiro> & { tenantId: string; name: string; email: string }): Promise<Passageiro & { acessoApp?: AcessoAppCredenciais }> {
   const { data } = await api.post("/passageiros", payload);
-  return normalizePassageiro(data.data as Passageiro);
+  return { ...normalizePassageiro(data.data as Passageiro), acessoApp: data.data?.acessoApp };
+}
+
+// Gera (ou redefine) o login do app — nova senha temporária, troca obrigatória no próximo acesso.
+export async function gerarAcessoAppPassageiro(id: string): Promise<AcessoAppCredenciais> {
+  const { data } = await api.post(`/passageiros/${id}/acesso-app`);
+  return data.data as AcessoAppCredenciais;
 }
 
 export async function atualizarPassageiro(id: string, payload: Partial<Passageiro>): Promise<Passageiro> {

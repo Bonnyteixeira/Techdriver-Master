@@ -1,4 +1,5 @@
 import api from "./api";
+import type { AcessoAppCredenciais } from "./acesso-app.types";
 
 export type MotoristaStatus =
   | "PENDENTE"
@@ -110,9 +111,16 @@ export async function estatisticasMotoristas(tenantId?: string): Promise<Motoris
   return data.data as MotoristasStats;
 }
 
-export async function criarMotorista(payload: Partial<Motorista> & { tenantId: string; name: string; email: string; cpf: string }): Promise<Motorista> {
+// Cadastro manual já gera o login do app (senha temporária + troca obrigatória).
+export async function criarMotorista(payload: Partial<Motorista> & { tenantId: string; name: string; email: string; cpf: string }): Promise<Motorista & { acessoApp?: AcessoAppCredenciais }> {
   const { data } = await api.post("/motoristas", payload);
-  return normalizeMotorista(data.data as Motorista);
+  return { ...normalizeMotorista(data.data as Motorista), acessoApp: data.data?.acessoApp };
+}
+
+// Gera (ou redefine) o login do app — nova senha temporária, troca obrigatória no próximo acesso.
+export async function gerarAcessoAppMotorista(id: string): Promise<AcessoAppCredenciais> {
+  const { data } = await api.post(`/motoristas/${id}/acesso-app`);
+  return data.data as AcessoAppCredenciais;
 }
 
 export async function atualizarMotorista(id: string, payload: Partial<Motorista>): Promise<Motorista> {
