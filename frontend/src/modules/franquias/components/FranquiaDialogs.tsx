@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Loader2, ArrowRightLeft, AlertTriangle } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
 import { Button } from "../../../components/ui/button";
@@ -57,9 +57,13 @@ export const TransferirFranquiaDialog: React.FC<{
   const [erro, setErro] = useState<string | null>(null);
   const [resultado, setResultado] = useState<TransferOwnershipResult | null>(null);
 
-  useEffect(() => {
+  // Ao (re)abrir, o formulário volta limpo. Ajuste de estado no render (padrão
+  // do React para "resetar quando a prop muda"), não num effect.
+  const [abertoAntes, setAbertoAntes] = useState(aberto);
+  if (aberto !== abertoAntes) {
+    setAbertoAntes(aberto);
     if (aberto) { setF(transferenciaVazia); setErro(null); setResultado(null); }
-  }, [aberto]);
+  }
 
   const set = (k: keyof typeof transferenciaVazia) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF((p) => ({ ...p, [k]: e.target.value }));
   const setMascara = (k: keyof typeof transferenciaVazia, m: string) => (e: React.ChangeEvent<HTMLInputElement>) => setF((p) => ({ ...p, [k]: mascarar(e.target.value, m) }));

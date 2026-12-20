@@ -968,72 +968,25 @@ describe('MotoristasService', () => {
   describe('listActivities', () => {
     const linha = (over: Record<string, unknown> = {}) => ({
       id: 'log-1', action: 'DRIVER_APPROVED', resource_id: 'motorista-uuid-1', tenant_id: 'tenant-1', user_id: 'admin-1',
-      created_at: new Date('2026-01-01'), descricao: 'João: PENDENTE → ATIVO', motivo: null,
-      motorista_nome: 'João Silva', motorista_foto: null, motorista_user_id: 'user-joao',
+      created_at: new Date('2026-01-01'), metadata: { descricao: 'João: PENDENTE → ATIVO' },
+      alvo_nome: 'João Silva', alvo_foto: null, alvo_user_id: 'user-joao', alvo_excluido: false,
       tenant_nome: 'Franquia X', tenant_cidade: 'Catanduva', tenant_uf: 'SP', ator_nome: 'Ana', ator_papel: 'TENANT_ADMIN', ...over,
     });
     const responder = (linhas: unknown[], total: number, porAcao: Array<{ action: string; total: number }>) => {
       mockRepo.manager.query.mockReset();
-      mockRepo.manager.query
-        .mockResolvedValueOnce(linhas)
-        .mockResolvedValueOnce([{ total }])
-        .mockResolvedValueOnce(porAcao);
+      mockRepo.manager.query.mockResolvedValueOnce(linhas).mockResolvedValueOnce([{ total }]).mockResolvedValueOnce(porAcao);
     };
 
-    it('pagina no SQL, dentro da janela padrão de 7 dias, travada no tenant', async () => {
-      responder([linha()], 31, [{ action: 'DRIVER_APPROVED', total: 30 }, { action: 'VISUALIZACAO_DOCUMENTO', total: 5 }, { action: 'ACAO_NOVA', total: 1 }]);
-
-      const result = await service.listActivities('tenant-1', { page: 2, limit: 10 });
-
-      const [sqlPagina, paramsPagina] = mockRepo.manager.query.mock.calls[0];
-      expect(sqlPagina).toContain(`log.resource IN ('motorista', 'motoristas', 'motorista_categorias')`);
-      expect(sqlPagina).toContain('log.tenant_id = $3');
-      expect(sqlPagina).toContain('log.action <> ALL($4::text[])');
-      expect(paramsPagina[3]).toEqual(['VISUALIZACAO_DOCUMENTO']);
-      expect(paramsPagina.slice(-2)).toEqual([10, 10]);
-      const janela = (paramsPagina[1] as Date).getTime() - (paramsPagina[0] as Date).getTime();
-      expect(janela).toBe(7 * 86_400_000);
-      expect(result.meta).toEqual(expect.objectContaining({ total: 31, page: 2, limit: 10, totalPages: 4 }));
-      expect(result.resumo.porGrupo).toEqual(expect.objectContaining({ STATUS: 30, ACESSOS: 5, OUTROS: 1 }));
-      expect(result.resumo.totalPadrao).toBe(31);
-      expect(result.data[0]).toEqual(expect.objectContaining({
-        motoristaNome: 'João Silva', rotulo: 'Cadastro aprovado', grupo: 'STATUS', cidade: 'Catanduva/SP',
-        ator: { tipo: 'PAINEL', nome: 'Ana', papel: 'TENANT_ADMIN' },
-      }));
-    });
-
-    it('autor = motorista quando o user do log é o do próprio motorista; sem user = sistema', async () => {
-      responder([linha({ user_id: 'user-joao' }), linha({ id: 'log-2', user_id: null })], 2, []);
-      const result = await service.listActivities(null, {});
-      expect(result.data[0].ator.tipo).toBe('MOTORISTA');
-      expect(result.data[1].ator.tipo).toBe('SISTEMA');
-      expect(mockRepo.manager.query.mock.calls[0][0]).not.toContain('log.tenant_id = ');
-    });
-
-    it('grupo filtra pelas ações do catálogo; OUTROS é o complemento; busca escapa curingas', async () => {
-      responder([], 0, []);
-      await service.listActivities('tenant-1', { grupo: 'DOCUMENTOS', busca: '50%_off' });
+    it('painel: recursos de motorista, sem Acessos no "Tudo", rótulos do catálogo de motoristas', async () => {
+      responder([linha()], 1, [{ action: 'DRIVER_APPROVED', total: 1 }, { action: 'VISUALIZACAO_DOCUMENTO', total: 4 }]);
+      const result = await service.listActivities('tenant-1', {});
       const [sql, params] = mockRepo.manager.query.mock.calls[0];
-      expect(sql).toContain('bm.tenant_id = $3');
-      expect(params).toContain('%50\\%\\_off%');
-      expect(params).toContainEqual(['UPLOAD_DOCUMENTO', 'APROVACAO', 'REPROVACAO']);
-
-      mockRepo.manager.query.mockReset();
-      responder([], 0, []);
-      await service.listActivities('tenant-1', { grupo: 'OUTROS' });
-      expect(mockRepo.manager.query.mock.calls[0][0]).toContain('log.action <> ALL(');
-    });
-
-    it('recusa período invertido, maior que 366 dias e grupo desconhecido', async () => {
-      await expect(service.listActivities(null, { de: new Date('2026-02-01'), ate: new Date('2026-01-01') })).rejects.toThrow(BadRequestException);
-      await expect(service.listActivities(null, { de: new Date('2024-01-01'), ate: new Date('2026-01-01') })).rejects.toThrow(BadRequestException);
-      await expect(service.listActivities(null, { grupo: 'XPTO' as any })).rejects.toThrow(BadRequestException);
-    });
-
-    it('limita a página a 100 itens', async () => {
-      responder([], 0, []);
-      const result = await service.listActivities(null, { limit: 5000 });
-      expect(result.meta.limit).toBe(100);
+      expect(sql).toContain(`log.resource IN ('motorista', 'motoristas', 'motorista_categorias')`);
+      expect(sql).toContain('LEFT JOIN motoristas a');
+      expect(params).toContainEqual(['VISUALIZACAO_DOCUMENTO']);
+      expect(result.resumo.porGrupo).toEqual(expect.objectContaining({ STATUS: 1, ACESSOS: 4 }));
+      expect(result.resumo.totalPadrao).toBe(1);
+      expect(result.data[0]).toEqual(expect.objectContaining({ alvoNome: 'João Silva', rotulo: 'Cadastro aprovado', grupo: 'STATUS' }));
     });
 
     it('app do motorista: sem janela de tempo, inclui acessos e esconde quem operou o painel', async () => {

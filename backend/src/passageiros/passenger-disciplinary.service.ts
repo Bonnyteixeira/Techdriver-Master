@@ -71,7 +71,7 @@ export class PassengerDisciplinaryService {
           action: dto.tipo,
           resource: 'passageiro',
           resourceId: dto.passageiroId,
-          metadata: { descricao: `${dto.tipo} aplicada a ${passageiro.name}: ${dto.motivo}` },
+          metadata: { descricao: `Advertência aplicada a ${passageiro.name}`, motivo: dto.motivo },
         });
       }
       return saved;

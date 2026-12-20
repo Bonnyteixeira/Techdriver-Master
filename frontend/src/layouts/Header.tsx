@@ -77,14 +77,17 @@ function carregarFoto(versao: string): Promise<string> {
 }
 
 const Avatar: React.FC<AvatarProps> = ({ nome, versao, tamanho, className = '' }) => {
-  const [src, setSrc] = useState<string | null>(null);
+  // A foto fica guardada junto com a versão a que pertence: trocou a versão,
+  // a anterior deixa de valer no mesmo render (sem setState síncrono no effect).
+  const [foto, setFoto] = useState<{ versao: string; url: string | null } | null>(null);
   useEffect(() => {
-    setSrc(null);
     if (!versao) return;
     let vivo = true;
-    carregarFoto(versao).then((url) => { if (vivo) setSrc(url); }).catch(() => undefined);
+    carregarFoto(versao).then((url) => { if (vivo) setFoto({ versao, url }); }).catch(() => undefined);
     return () => { vivo = false; };
   }, [versao]);
+  const src = versao && foto?.versao === versao ? foto.url : null;
+  const setSrc = (url: string | null) => setFoto(versao ? { versao, url } : null);
   const mostrarFoto = !!src;
   return (
     <div
@@ -125,7 +128,7 @@ const Header: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (!menuAberto) { setErroFoto(null); return; }
+    if (!menuAberto) return; // o erro da foto é limpo ao reabrir o menu (botão do card)
     const aoClicarFora = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuAberto(false);
     };
@@ -220,7 +223,7 @@ const Header: React.FC = () => {
         <div ref={menuRef} className="relative">
           {/* Card do usuário logado */}
           <button
-            onClick={() => setMenuAberto((v) => !v)}
+            onClick={() => { setErroFoto(null); setMenuAberto((v) => !v); }}
             aria-haspopup="menu"
             aria-expanded={menuAberto}
             className={`

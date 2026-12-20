@@ -3,6 +3,8 @@ import {
   UseGuards, ParseUUIDPipe, ParseEnumPipe, HttpCode, HttpStatus,
 } from '@nestjs/common';
 import type { Request } from 'express';
+import { GrupoAtividadePassageiro } from './atividades.catalogo';
+import { dataDaQuery } from '../common/historico-atividades/historico-atividades';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { PassageirosService, RequestingUser } from './passageiros.service';
 import { CreatePassageiroDto } from './dto/create-passageiro.dto';
@@ -72,15 +74,31 @@ export class PassageirosController {
   @ApiOperation({ summary: 'Histórico de atividades dos passageiros' })
   @ApiQuery({ name: 'tenantId', required: false })
   @ApiQuery({ name: 'passageiroId', required: false })
+  @ApiQuery({ name: 'grupo', required: false, description: 'CADASTRO | DADOS | STATUS | PAGAMENTO | OUTROS' })
+  @ApiQuery({ name: 'busca', required: false, description: 'Nome, e-mail ou telefone do passageiro' })
+  @ApiQuery({ name: 'de', required: false, description: 'ISO 8601 — padrão: 7 dias atrás' })
+  @ApiQuery({ name: 'ate', required: false, description: 'ISO 8601 — padrão: agora (janela máx. 366 dias)' })
   async listActivities(
     @CurrentUser() user: RequestingUser,
     @Query('tenantId') tenantId?: string,
     @Query('passageiroId') passageiroId?: string,
     @Query('page') page = 1,
-    @Query('limit') limit = 50,
+    @Query('limit') limit = 25,
+    @Query('grupo') grupo?: string,
+    @Query('busca') busca?: string,
+    @Query('de') de?: string,
+    @Query('ate') ate?: string,
   ) {
     const scope = resolveTenantScopeOrNull(user, tenantId); // item 3 §10: fail-CLOSED
-    const result = await this.passService.listActivities(scope, passageiroId, +page, +limit);
+    const result = await this.passService.listActivities(scope, {
+      alvoId: passageiroId || undefined,
+      grupo: (grupo || undefined) as GrupoAtividadePassageiro | undefined,
+      busca: busca?.slice(0, 100) || undefined,
+      de: dataDaQuery(de),
+      ate: dataDaQuery(ate),
+      page: +page,
+      limit: +limit,
+    });
     return { success: true, ...result };
   }
 

@@ -31,7 +31,7 @@ const mockUserRepo = {
 const mockTxManager: any = { query: jest.fn() };
 const mockRepo = {
   findOne: jest.fn(), update: jest.fn(), create: jest.fn(), save: jest.fn(), softDelete: jest.fn(), createQueryBuilder: jest.fn(),
-  manager: { transaction: jest.fn(async (cb: (m: unknown) => unknown) => cb(mockTxManager)) },
+  manager: { transaction: jest.fn(async (cb: (m: unknown) => unknown) => cb(mockTxManager)), query: jest.fn() },
 };
 mockTxManager.getRepository = (entity: unknown) => (entity === User ? mockUserRepo : mockRepo);
 const mockCorridasRepo = { find: jest.fn(), createQueryBuilder: jest.fn() };
@@ -199,17 +199,27 @@ describe('PassageirosService — isolamento multi-tenant (RN-QA-010)', () => {
     expect(mockAuditLogsService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'EXCLUSAO', userId: 'admin-1', ip: '10.0.0.9' }));
   });
 
-  it('listActivities mapeia audit logs pro shape de atividade', async () => {
-    mockAuditLogsService.findAll.mockResolvedValue({
-      data: [{ id: 'log-1', resourceId: 'p1', action: 'BLOQUEIO', metadata: { descricao: 'Maria bloqueada' }, createdAt: new Date('2026-01-01') }],
-      meta: { total: 1, page: 1, limit: 50, totalPages: 1 },
-    });
-    mockRepo.findOne.mockResolvedValue({ id: 'p1', tenantId: 'tenant-A', name: 'Maria' });
+  it('listActivities: recursos de passageiro, pagamento descrito sem dado sensível, motivo separado', async () => {
+    mockRepo.manager.query.mockReset();
+    mockRepo.manager.query
+      .mockResolvedValueOnce([
+        { id: 'log-1', action: 'PAYMENT_METHOD_CARD_TOKENIZED', resource_id: 'p1', tenant_id: 'tenant-A', user_id: 'u-maria', created_at: new Date('2026-01-01'),
+          metadata: { id: 'c1', brand: 'visa', last4: '4242', gateway: 'stripe' }, alvo_nome: 'Maria', alvo_foto: null, alvo_user_id: 'u-maria', alvo_excluido: false },
+        { id: 'log-2', action: 'PASSENGER_BLOCKED', resource_id: 'p1', tenant_id: 'tenant-A', user_id: 'admin-1', created_at: new Date('2026-01-01'),
+          metadata: { descricao: 'Maria: ATIVO → BLOQUEADO', motivo: 'Fraude' }, alvo_nome: 'Maria', alvo_foto: null, alvo_user_id: 'u-maria', alvo_excluido: false },
+      ])
+      .mockResolvedValueOnce([{ total: 2 }])
+      .mockResolvedValueOnce([{ action: 'PAYMENT_METHOD_CARD_TOKENIZED', total: 1 }, { action: 'PASSENGER_BLOCKED', total: 1 }]);
 
-    const result = await service.listActivities('tenant-A');
+    const result = await service.listActivities('tenant-A', {});
 
-    expect(mockAuditLogsService.findAll).toHaveBeenCalledWith({ tenantId: 'tenant-A', resource: 'passageiro', resourceId: undefined, page: 1, limit: 50 });
-    expect(result.data[0]).toEqual(expect.objectContaining({ passageiroNome: 'Maria', tipo: 'BLOQUEIO', descricao: 'Maria bloqueada' }));
+    const [sql, params] = mockRepo.manager.query.mock.calls[0];
+    expect(sql).toContain(`log.resource IN ('passageiro', 'passageiros', 'passenger_payment_method')`);
+    expect(sql).toContain('LEFT JOIN passageiros a');
+    expect(params).toContain('tenant-A');
+    expect(result.resumo.porGrupo).toEqual({ CADASTRO: 0, DADOS: 0, STATUS: 1, PAGAMENTO: 1, OUTROS: 0 });
+    expect(result.data[0]).toEqual(expect.objectContaining({ rotulo: 'Cartão cadastrado', grupo: 'PAGAMENTO', descricao: 'VISA final 4242', ator: expect.objectContaining({ tipo: 'PROPRIO' }) }));
+    expect(result.data[1]).toEqual(expect.objectContaining({ rotulo: 'Bloqueio', grupo: 'STATUS', motivo: 'Fraude' }));
   });
 
   // Remediação Central de Atendimento — auditoria A-C4 (passageiro sintético).

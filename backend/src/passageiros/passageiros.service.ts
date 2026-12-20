@@ -22,6 +22,8 @@ import { CredenciaisAcessoApp, prontidaoParaApp, provisionarContaApp, redefinirS
 import { TenantReadinessService } from '../tenants/tenant-readiness.service';
 import { EmailService } from '../email/email.service';
 import { stripDataUriPrefix, detectImageMime } from '../common/utils/image-upload.util';
+import { HISTORICO_PASSAGEIROS, GrupoAtividadePassageiro } from './atividades.catalogo';
+import { FiltroHistorico, consultarHistorico } from '../common/historico-atividades/historico-atividades';
 
 const OTP_TTL_MS = 10 * 60 * 1000;
 
@@ -361,7 +363,7 @@ export class PassageirosService {
     });
     void this.auditLogsService.log({
       tenantId: atual.tenantId, userId: requester.sub, action, resource: 'passageiro', resourceId: id,
-      metadata: { descricao: `${atual.name}: ${atual.status} → ${alvo}${motivo ? ` (${motivo})` : ''}`, statusAnterior: atual.status, statusNovo: alvo },
+      metadata: { descricao: `${atual.name}: ${atual.status} → ${alvo}`, motivo, statusAnterior: atual.status, statusNovo: alvo },
     });
     return this.findOne(id);
   }
@@ -379,20 +381,12 @@ export class PassageirosService {
     return this.transitionStatus(id, PassageiroStatus.ATIVO, requester, null, 'PASSENGER_ACTIVATED');
   }
 
-  async listActivities(tenantId: string | null, passageiroId?: string, page = 1, limit = 50) {
-    const { data, meta } = await this.auditLogsService.findAll({ tenantId: tenantId ?? undefined, resource: 'passageiro', resourceId: passageiroId, page, limit });
-    const ids = [...new Set(data.map((l) => l.resourceId).filter((v): v is string => !!v))];
-    const passageiros = await Promise.all(ids.map((pid) => this.findOne(pid).catch(() => null)));
-    const nomes = new Map(passageiros.filter(Boolean).map((p) => [p!.id, p!.name]));
-    const atividades = data.map((log) => ({
-      id: log.id,
-      passageiroId: log.resourceId ?? '',
-      passageiroNome: nomes.get(log.resourceId ?? '') ?? '—',
-      tipo: log.action,
-      descricao: (log.metadata as { descricao?: string } | null)?.descricao ?? log.action,
-      data: log.createdAt,
-    }));
-    return { data: atividades, meta };
+  // Histórico de Atividades (Painel → Passageiros) — motor único em
+  // common/historico-atividades: janela de tempo (padrão 7 dias), filtros e
+  // paginação no SQL. Antes: 200 logs fixos + 1 findOne por passageiro,
+  // filtrados no navegador.
+  async listActivities(tenantId: string | null, filtros: FiltroHistorico<GrupoAtividadePassageiro> = {}) {
+    return consultarHistorico(this.passageirosRepository.manager, HISTORICO_PASSAGEIROS, tenantId, filtros);
   }
 
   // GATE IA & INSIGHTS v2 (§1/§2/§11) — `novos`/`recorrentes`/`taxaRetencao`/

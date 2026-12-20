@@ -54,17 +54,6 @@ export interface CupomVinculado {
   vinculadoEm: string;
 }
 
-export type TipoAtividade = string;
-
-export interface AtividadePassageiro {
-  id: string;
-  passageiroId: string;
-  passageiroNome: string;
-  tipo: TipoAtividade;
-  descricao: string;
-  data: string;
-}
-
 export interface ConfiguracoesModuloPassageiros {
   permitirAutoCadastro: boolean;
   permitirCadastroManual: boolean;
@@ -166,14 +155,6 @@ export const cuponsVinculadosService = {
   },
 };
 
-/* ─── Histórico de Atividades (Tela 08) ─────────────────────────────────── */
-
-export const atividadesPassageirosService = {
-  async list(tenantId?: string): Promise<AtividadePassageiro[]> {
-    const { data } = await api.get("/passageiros/atividades", { params: { tenantId, limit: 200 } });
-    return data.data as AtividadePassageiro[];
-  },
-};
 
 /* ─── Configurações (Tela 09) ───────────────────────────────────────────── */
 

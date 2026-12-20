@@ -133,13 +133,13 @@ describe('PassageirosController', () => {
     it('Matriz sem tenantId na query enxerga a rede inteira (null)', async () => {
       mockPassageirosService.listActivities.mockResolvedValue({ data: [], meta: { total: 0 } });
       await controller.listActivities({ role: Role.MASTER_ADMIN, tenantId: undefined }, undefined, undefined, 1 as any, 50 as any);
-      expect(mockPassageirosService.listActivities).toHaveBeenCalledWith(null, undefined, 1, 50);
+      expect(mockPassageirosService.listActivities).toHaveBeenCalledWith(null, expect.objectContaining({ alvoId: undefined, page: 1, limit: 50 }));
     });
 
     it('franquia fica travada no próprio tenant mesmo passando tenantId de outro', async () => {
       mockPassageirosService.listActivities.mockResolvedValue({ data: [], meta: { total: 0 } });
       await controller.listActivities({ role: Role.TENANT_ADMIN, tenantId: 't1' }, 't2', 'p1', 1 as any, 50 as any);
-      expect(mockPassageirosService.listActivities).toHaveBeenCalledWith('t1', 'p1', 1, 50);
+      expect(mockPassageirosService.listActivities).toHaveBeenCalledWith('t1', expect.objectContaining({ alvoId: 'p1', page: 1, limit: 50 }));
     });
   });
 });

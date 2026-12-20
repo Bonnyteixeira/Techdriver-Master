@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { useCarregamento } from "../../../hooks/useCarregamento";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, CheckCircle, AlertCircle, XCircle, Loader2, ChevronDown, Store } from "lucide-react";
 import { Button } from "../../../components/ui/button";
@@ -765,7 +766,6 @@ const CadastroFranquia: React.FC = () => {
   // ─── Modo edição (/franquias/:id/editar) — o mesmo wizard, preenchido ───
   const { id: editId } = useParams<{ id: string }>();
   const modoEdicao = !!editId;
-  const [carregandoEdicao, setCarregandoEdicao] = useState(modoEdicao);
   const [erroCarregamento, setErroCarregamento] = useState<string | null>(null);
   const [original, setOriginal] = useState<{
     nome: string;
@@ -777,18 +777,16 @@ const CadastroFranquia: React.FC = () => {
     administradores: WizardFranquiaDados["administradores"];
   } | null>(null);
 
-  useEffect(() => {
+  const { loading: carregandoWizard } = useCarregamento((ativo) => {
     if (!editId) return;
-    let cancelado = false;
-    setCarregandoEdicao(true);
-    setErroCarregamento(null);
-    Promise.all([
+    return Promise.all([
       carregarWizardFranquia(editId),
       gatewaysService.list(editId).catch(() => [] as Gateway[]),
       roteamentoFinanceiroService.list(editId).catch(() => [] as RegraRoteamento[]),
     ])
       .then(([dados, gateways, regras]) => {
-        if (cancelado) return;
+        if (!ativo()) return;
+        setErroCarregamento(null);
         const proprios = gateways.filter((g) => g.tenantId === editId);
         const regrasProprias = regras.filter((r) => r.tenantId === editId);
         const estado = formDoWizard(dados, proprios, regrasProprias);
@@ -804,11 +802,10 @@ const CadastroFranquia: React.FC = () => {
         });
       })
       .catch((err: any) => {
-        if (!cancelado) setErroCarregamento(err?.response?.status === 404 ? "Franquia não encontrada." : (err?.response?.data?.message ?? "Não foi possível carregar os dados da franquia."));
-      })
-      .finally(() => { if (!cancelado) setCarregandoEdicao(false); });
-    return () => { cancelado = true; };
+        if (ativo()) setErroCarregamento(err?.response?.status === 404 ? "Franquia não encontrada." : (err?.response?.data?.message ?? "Não foi possível carregar os dados da franquia."));
+      });
   }, [editId]);
+  const carregandoEdicao = modoEdicao && carregandoWizard;
 
   const handleChange = (field: keyof FormState, value: string | boolean) => {
     setForm((current) => ({ ...current, [field]: value }));

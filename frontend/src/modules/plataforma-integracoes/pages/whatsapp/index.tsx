@@ -74,7 +74,8 @@ const WhatsApp: React.FC = () => {
   // Enquanto há um QR pendente de leitura, consulta o status real da sessão a cada 4s.
   const pollingRef = useRef(false);
   const configRef = useRef(config);
-  configRef.current = config;
+  // Mantém a config mais recente para o polling, sem escrever na ref durante o render.
+  useEffect(() => { configRef.current = config; }, [config]);
   useEffect(() => {
     if (config?.status !== "CONECTANDO" || !qrImagem || pollingRef.current) return;
     pollingRef.current = true;

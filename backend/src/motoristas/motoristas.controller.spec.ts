@@ -219,13 +219,13 @@ describe('MotoristasController', () => {
     it('Matriz sem tenantId na query enxerga a rede inteira (null)', async () => {
       mockMotoristasService.listActivities.mockResolvedValue({ data: [], meta: { total: 0 } });
       await controller.listActivities({ role: 'MASTER_ADMIN', tenantId: undefined }, undefined, undefined, 1 as any, 50 as any);
-      expect(mockMotoristasService.listActivities).toHaveBeenCalledWith(null, expect.objectContaining({ motoristaId: undefined, page: 1, limit: 50 }));
+      expect(mockMotoristasService.listActivities).toHaveBeenCalledWith(null, expect.objectContaining({ alvoId: undefined, page: 1, limit: 50 }));
     });
 
     it('franquia fica travada no próprio tenant mesmo passando tenantId de outro', async () => {
       mockMotoristasService.listActivities.mockResolvedValue({ data: [], meta: { total: 0 } });
       await controller.listActivities({ role: 'TENANT_ADMIN', tenantId: 't1' }, 't2', 'm1', 1 as any, 50 as any);
-      expect(mockMotoristasService.listActivities).toHaveBeenCalledWith('t1', expect.objectContaining({ motoristaId: 'm1', page: 1, limit: 50 }));
+      expect(mockMotoristasService.listActivities).toHaveBeenCalledWith('t1', expect.objectContaining({ alvoId: 'm1', page: 1, limit: 50 }));
     });
   });
 

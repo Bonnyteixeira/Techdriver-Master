@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useState } from "react";
+import { useCarregamento } from "../hooks/useCarregamento";
 import { CheckCircle2, XCircle, Smartphone, Car, RefreshCw, Loader2, Info } from "lucide-react";
 import { getProntidaoApp } from "../services/franchisees.service";
 import type { ProntidaoApp } from "../services/franchisees.service";
@@ -42,6 +43,13 @@ function acaoDoItem(id: string, ctx: Contexto, tenantId: string): Acao | null {
   }
 }
 
+const Selo: React.FC<{ ok: boolean; rotulo: string; icone: React.ReactNode }> = ({ ok, rotulo, icone }) => (
+  <div className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-semibold ${ok ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" : "border-red-500/30 bg-red-500/10 text-red-300"}`}>
+    {icone}
+    {rotulo}: {ok ? "liberado no app" : "bloqueado no app"}
+  </div>
+);
+
 const ProntidaoAppCard: React.FC<{
   tenantId: string;
   contexto: Contexto;
@@ -51,28 +59,16 @@ const ProntidaoAppCard: React.FC<{
   ocultarQuandoPronto?: boolean;
 }> = ({ tenantId, contexto, onIr, ocultarQuandoPronto }) => {
   const [dados, setDados] = useState<ProntidaoApp | null>(null);
-  const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
 
-  const carregar = useCallback(() => {
-    setCarregando(true);
-    setErro(null);
+  const { loading: carregando, recarregar } = useCarregamento((ativo) =>
     getProntidaoApp(tenantId)
-      .then(setDados)
-      .catch(() => setErro("Não foi possível verificar a prontidão da operação."))
-      .finally(() => setCarregando(false));
-  }, [tenantId]);
-
-  useEffect(() => { carregar(); }, [carregar]);
+      .then((d) => { if (ativo()) { setDados(d); setErro(null); } })
+      .catch(() => { if (ativo()) setErro("Não foi possível verificar a prontidão da operação."); }),
+  [tenantId]);
+  const carregar = () => { void recarregar(); };
 
   if (ocultarQuandoPronto && dados?.prontoPassageiro && dados?.prontoMotorista) return null;
-
-  const Selo: React.FC<{ ok: boolean; rotulo: string; icone: React.ReactNode }> = ({ ok, rotulo, icone }) => (
-    <div className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-semibold ${ok ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" : "border-red-500/30 bg-red-500/10 text-red-300"}`}>
-      {icone}
-      {rotulo}: {ok ? "liberado no app" : "bloqueado no app"}
-    </div>
-  );
 
   return (
     <div className="rounded-2xl border border-neutral-800 bg-gradient-to-b from-neutral-900 to-neutral-950 p-5">

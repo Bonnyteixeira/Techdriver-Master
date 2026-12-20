@@ -1,24 +1,19 @@
 // Histórico de Atividades dos motoristas — catálogo único dos eventos que a
-// tela mostra. A origem é o audit log (append-only, hash-chain): cada ação
-// gravada com resource 'motorista' / 'motoristas' / 'motorista_categorias'
-// cai num GRUPO (filtro em chips no painel) e ganha um rótulo legível.
-// Ação nova que ainda não está aqui aparece em "Outros" com o nome humanizado
-// — nunca some do histórico.
+// tela mostra (motor em common/historico-atividades). A origem é o audit log:
+// cada ação gravada com resource 'motorista' / 'motoristas' /
+// 'motorista_categorias' cai num GRUPO (chips no painel) e ganha um rótulo
+// legível. Ação nova que ainda não está aqui aparece em "Outros" com o nome
+// humanizado — nunca some do histórico.
+import { ConfigHistorico } from '../common/historico-atividades/historico-atividades';
 
+/** Mesma ordem do predicado dos índices da migration 1700000297000. */
 export const RECURSOS_ATIVIDADE_MOTORISTA = ['motorista', 'motoristas', 'motorista_categorias'] as const;
 
 export type GrupoAtividade = 'CADASTRO' | 'DOCUMENTOS' | 'STATUS' | 'DADOS' | 'CATEGORIAS' | 'FINANCEIRO' | 'ACESSOS' | 'OUTROS';
 
 export const GRUPOS_ATIVIDADE: GrupoAtividade[] = ['CADASTRO', 'DOCUMENTOS', 'STATUS', 'DADOS', 'CATEGORIAS', 'FINANCEIRO', 'ACESSOS', 'OUTROS'];
 
-/**
- * Acessos (visualização de documento) são trilha de LGPD, de alto volume e
- * pouco interesse operacional: ficam fora do "Tudo" e só aparecem quando o
- * grupo é escolhido explicitamente.
- */
-export const GRUPOS_FORA_DO_PADRAO: GrupoAtividade[] = ['ACESSOS'];
-
-export const CATALOGO_ATIVIDADES: Record<string, { rotulo: string; grupo: GrupoAtividade }> = {
+export const CATALOGO_ATIVIDADES: ConfigHistorico<GrupoAtividade>['catalogo'] = {
   CADASTRO: { rotulo: 'Cadastro pelo painel', grupo: 'CADASTRO' },
   CADASTRO_AUTOATENDIMENTO: { rotulo: 'Autocadastro pelo app', grupo: 'CADASTRO' },
   CADASTRO_COMPLETADO_APP: { rotulo: 'Cadastro completado no app', grupo: 'CADASTRO' },
@@ -57,14 +52,12 @@ export const CATALOGO_ATIVIDADES: Record<string, { rotulo: string; grupo: GrupoA
   VISUALIZACAO_DOCUMENTO: { rotulo: 'Documento visualizado', grupo: 'ACESSOS' },
 };
 
-/** Ações conhecidas de um grupo (OUTROS = nenhuma — é o complemento). */
-export function acoesDoGrupo(grupo: GrupoAtividade): string[] {
-  return Object.entries(CATALOGO_ATIVIDADES).filter(([, v]) => v.grupo === grupo).map(([k]) => k);
-}
-
-export function descreverAcao(acao: string): { rotulo: string; grupo: GrupoAtividade } {
-  const conhecida = CATALOGO_ATIVIDADES[acao];
-  if (conhecida) return conhecida;
-  const humanizado = acao.toLowerCase().replace(/_/g, ' ');
-  return { rotulo: humanizado.charAt(0).toUpperCase() + humanizado.slice(1), grupo: 'OUTROS' };
-}
+export const HISTORICO_MOTORISTAS: ConfigHistorico<GrupoAtividade> = {
+  tabela: 'motoristas',
+  recursos: RECURSOS_ATIVIDADE_MOTORISTA,
+  catalogo: CATALOGO_ATIVIDADES,
+  grupos: GRUPOS_ATIVIDADE,
+  // Acessos (visualização de documento) são trilha de LGPD, de alto volume e
+  // pouco interesse operacional: fora do "Tudo", só quando escolhidos.
+  foraDoPadrao: ['ACESSOS'],
+};

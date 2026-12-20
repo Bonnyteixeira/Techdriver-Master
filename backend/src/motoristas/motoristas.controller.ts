@@ -1,10 +1,12 @@
 import {
   Controller, Get, Post, Patch, Delete, Body, Param, Query, Req,
-  UseGuards, ParseUUIDPipe, ParseEnumPipe, HttpCode, HttpStatus, BadRequestException,
+  UseGuards, ParseUUIDPipe, ParseEnumPipe, HttpCode, HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { FiltroAtividades, MotoristasService, RequestingUser, scopedTenantId } from './motoristas.service';
+import { GrupoAtividade } from './atividades.catalogo';
+import { dataDaQuery } from '../common/historico-atividades/historico-atividades';
+import { MotoristasService, RequestingUser, scopedTenantId } from './motoristas.service';
 import { CreateMotoristaDto } from './dto/create-motorista.dto';
 import { UpdateMotoristaDto } from './dto/update-motorista.dto';
 import { UpdateMyProfileDto } from './dto/update-my-profile.dto';
@@ -96,18 +98,12 @@ export class MotoristasController {
     @Query('ate') ate?: string,
   ) {
     const scope = resolveTenantScopeOrNull(user, tenantId); // item 3 §10: fail-CLOSED
-    const data = (v?: string) => {
-      if (!v) return undefined;
-      const d = new Date(v);
-      if (isNaN(d.getTime())) throw new BadRequestException('Data inválida no filtro de período.');
-      return d;
-    };
     const result = await this.motoService.listActivities(scope, {
-      motoristaId: motoristaId || undefined,
-      grupo: (grupo || undefined) as FiltroAtividades['grupo'],
+      alvoId: motoristaId || undefined,
+      grupo: (grupo || undefined) as GrupoAtividade | undefined,
       busca: busca?.slice(0, 100) || undefined,
-      de: data(de),
-      ate: data(ate),
+      de: dataDaQuery(de),
+      ate: dataDaQuery(ate),
       page: +page,
       limit: +limit,
     });

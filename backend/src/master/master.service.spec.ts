@@ -8,6 +8,8 @@ import { DriverBillingPlan, BillingType } from '../billing-plans/entities/driver
 import { TenantPaymentProvider } from '../payment-providers/entities/tenant-payment-provider.entity';
 import { Setting } from '../settings/entities/setting.entity';
 import { User } from '../users/entities/user.entity';
+import { Motorista } from '../motoristas/entities/motorista.entity';
+import { DriverSubscription } from '../billing-plans/entities/driver-subscription.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { EmailService } from '../email/email.service';
 import { ReferralsService } from '../referrals/referrals.service';
@@ -295,10 +297,6 @@ describe('MasterService.transferOwnership — transferência de titularidade', (
 });
 
 describe('MasterService.atualizarWizard — wizard em modo edição', () => {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const { Motorista } = require('../motoristas/entities/motorista.entity');
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const { DriverSubscription } = require('../billing-plans/entities/driver-subscription.entity');
   let service: MasterService;
   const qb: any = { where: jest.fn().mockReturnThis(), andWhere: jest.fn().mockReturnThis(), getOne: jest.fn().mockResolvedValue(null) };
   const tenantRepo: any = { findOne: jest.fn(), update: jest.fn(), createQueryBuilder: jest.fn(() => qb) };
