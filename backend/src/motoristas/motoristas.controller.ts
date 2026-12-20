@@ -1,10 +1,10 @@
 import {
   Controller, Get, Post, Patch, Delete, Body, Param, Query, Req,
-  UseGuards, ParseUUIDPipe, ParseEnumPipe, HttpCode, HttpStatus,
+  UseGuards, ParseUUIDPipe, ParseEnumPipe, HttpCode, HttpStatus, BadRequestException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { MotoristasService, RequestingUser, scopedTenantId } from './motoristas.service';
+import { FiltroAtividades, MotoristasService, RequestingUser, scopedTenantId } from './motoristas.service';
 import { CreateMotoristaDto } from './dto/create-motorista.dto';
 import { UpdateMotoristaDto } from './dto/update-motorista.dto';
 import { UpdateMyProfileDto } from './dto/update-my-profile.dto';
@@ -80,15 +80,37 @@ export class MotoristasController {
   @ApiOperation({ summary: 'Histórico de atividades dos motoristas' })
   @ApiQuery({ name: 'tenantId', required: false })
   @ApiQuery({ name: 'motoristaId', required: false })
+  @ApiQuery({ name: 'grupo', required: false, description: 'CADASTRO | DOCUMENTOS | STATUS | DADOS | CATEGORIAS | FINANCEIRO | ACESSOS | OUTROS' })
+  @ApiQuery({ name: 'busca', required: false, description: 'Nome, e-mail ou telefone do motorista' })
+  @ApiQuery({ name: 'de', required: false, description: 'ISO 8601 — padrão: 7 dias atrás' })
+  @ApiQuery({ name: 'ate', required: false, description: 'ISO 8601 — padrão: agora (janela máx. 366 dias)' })
   async listActivities(
     @CurrentUser() user: { role: string; tenantId?: string | null },
     @Query('tenantId') tenantId?: string,
     @Query('motoristaId') motoristaId?: string,
     @Query('page') page = 1,
-    @Query('limit') limit = 50,
+    @Query('limit') limit = 25,
+    @Query('grupo') grupo?: string,
+    @Query('busca') busca?: string,
+    @Query('de') de?: string,
+    @Query('ate') ate?: string,
   ) {
     const scope = resolveTenantScopeOrNull(user, tenantId); // item 3 §10: fail-CLOSED
-    const result = await this.motoService.listActivities(scope, motoristaId, +page, +limit);
+    const data = (v?: string) => {
+      if (!v) return undefined;
+      const d = new Date(v);
+      if (isNaN(d.getTime())) throw new BadRequestException('Data inválida no filtro de período.');
+      return d;
+    };
+    const result = await this.motoService.listActivities(scope, {
+      motoristaId: motoristaId || undefined,
+      grupo: (grupo || undefined) as FiltroAtividades['grupo'],
+      busca: busca?.slice(0, 100) || undefined,
+      de: data(de),
+      ate: data(ate),
+      page: +page,
+      limit: +limit,
+    });
     return { success: true, ...result };
   }
 

@@ -78,17 +78,6 @@ export interface Avaliacao {
   data: string;
 }
 
-export type TipoAtividade = string;
-
-export interface AtividadeMotorista {
-  id: string;
-  motoristaId: string;
-  motoristaNome: string;
-  tipo: TipoAtividade;
-  descricao: string;
-  data: string;
-}
-
 export interface ConfiguracoesModulo {
   permitirAutoCadastro: boolean;
   permitirCadastroManual: boolean;
@@ -286,13 +275,6 @@ export const avaliacoesService = {
 };
 
 /* ─── Histórico de Atividades (Tela 09) ────────────────────────────────── */
-
-export const atividadesService = {
-  async list(tenantId?: string): Promise<AtividadeMotorista[]> {
-    const { data } = await api.get("/motoristas/atividades", { params: { tenantId, limit: 200 } });
-    return data.data as AtividadeMotorista[];
-  },
-};
 
 /* ─── Configurações (Tela 10) ──────────────────────────────────────────── */
 

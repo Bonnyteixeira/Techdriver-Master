@@ -31,6 +31,29 @@ import { MASTER_ROLES, Role } from '../roles/roles.enum';
 import { resolveTenantScope } from '../common/utils/tenant-scope.util';
 import { CustomService } from '../custom-services/entities/custom-service.entity';
 import { stripDataUriPrefix, detectImageMime } from '../common/utils/image-upload.util';
+import {
+  CATALOGO_ATIVIDADES, GRUPOS_ATIVIDADE, GRUPOS_FORA_DO_PADRAO, GrupoAtividade, RECURSOS_ATIVIDADE_MOTORISTA, acoesDoGrupo, descreverAcao,
+} from './atividades.catalogo';
+
+/** Filtros do Histórico de Atividades — tudo resolvido no banco, nunca no navegador. */
+export interface FiltroAtividades {
+  motoristaId?: string;
+  grupo?: GrupoAtividade;
+  busca?: string;
+  de?: Date;
+  ate?: Date;
+  page?: number;
+  limit?: number;
+  /** Uso interno (app do motorista, sempre com motoristaId): ignora a janela de tempo. */
+  todoPeriodo?: boolean;
+  /** Uso interno: inclui o grupo ACESSOS no padrão. */
+  incluirAcessos?: boolean;
+}
+
+/** Janela padrão do histórico: só o recente. Períodos maiores são escolhidos explicitamente. */
+export const ATIVIDADES_JANELA_PADRAO_DIAS = 7;
+export const ATIVIDADES_JANELA_MAX_DIAS = 366;
+export const ATIVIDADES_LIMITE_MAX = 100;
 
 const DEFAULT_ENABLED_CATEGORIES: Record<string, boolean> = { moto: false, economico: true, executivo: false, suv: false, taxi: false };
 
@@ -413,7 +436,15 @@ export class MotoristasService {
   // sem expor o filtro por tenantId livre (sempre o do motorista logado).
   async listMinhasAtividades(userId: string, page = 1, limit = 50) {
     const motorista = await this.getMe(userId);
-    return this.listActivities(motorista.tenantId, motorista.id, page, limit);
+    // Histórico do próprio motorista: sem janela de tempo (índice por resource_id)
+    // e com todos os grupos — mesmo conteúdo que o app sempre mostrou.
+    const r = await this.listActivities(motorista.tenantId, { motoristaId: motorista.id, page, limit, todoPeriodo: true, incluirAcessos: true });
+    // O app não recebe a identidade de quem operou o painel (nome/cargo do
+    // funcionário) nem o resumo por grupo da tela do painel — só o evento.
+    return {
+      data: r.data.map((a) => ({ ...a, ator: { tipo: a.ator.tipo, nome: a.ator.tipo === 'PAINEL' ? null : a.ator.nome, papel: null } })),
+      meta: r.meta,
+    };
   }
 
   // Hardening M-01: o tenant do novo motorista vem do JWT, nunca do corpo.
@@ -819,20 +850,123 @@ export class MotoristasService {
     return atualizado;
   }
 
-  async listActivities(tenantId: string | null, motoristaId?: string, page = 1, limit = 50) {
-    const { data, meta } = await this.auditLogsService.findAll({ tenantId: tenantId ?? undefined, resource: 'motorista', resourceId: motoristaId, page, limit });
-    const ids = [...new Set(data.map((l) => l.resourceId).filter((v): v is string => !!v))];
-    const motoristas = await Promise.all(ids.map((mid) => this.findOne(mid).catch(() => null)));
-    const nomes = new Map(motoristas.filter(Boolean).map((m) => [m!.id, m!.name]));
-    const atividades = data.map((log) => ({
-      id: log.id,
-      motoristaId: log.resourceId ?? '',
-      motoristaNome: nomes.get(log.resourceId ?? '') ?? '—',
-      tipo: log.action,
-      descricao: (log.metadata as { descricao?: string } | null)?.descricao ?? log.action,
-      data: log.createdAt,
-    }));
-    return { data: atividades, meta };
+  // Histórico de Atividades (Painel → Motoristas). Fonte = audit log. Feito
+  // para escala de rede (várias cidades × milhares de motoristas): janela de
+  // tempo obrigatória (padrão 7 dias, máx. 366), filtros e paginação no SQL,
+  // nomes/cidade/autor resolvidos só para as linhas da página (antes eram 200
+  // logs fixos + 1 findOne por motorista, filtrados no navegador).
+  async listActivities(tenantId: string | null, filtros: FiltroAtividades = {}) {
+    const limit = Math.min(Math.max(Math.trunc(filtros.limit ?? 25) || 25, 1), ATIVIDADES_LIMITE_MAX);
+    const page = Math.max(Math.trunc(filtros.page ?? 1) || 1, 1);
+    const ate = filtros.ate && !isNaN(filtros.ate.getTime()) ? filtros.ate : new Date();
+    const de = filtros.de && !isNaN(filtros.de.getTime())
+      ? filtros.de
+      : new Date(ate.getTime() - ATIVIDADES_JANELA_PADRAO_DIAS * 86_400_000);
+    if (de > ate) throw new BadRequestException('A data inicial precisa ser anterior à final.');
+    if (!filtros.todoPeriodo && ate.getTime() - de.getTime() > ATIVIDADES_JANELA_MAX_DIAS * 86_400_000) {
+      throw new BadRequestException(`O período máximo do histórico é de ${ATIVIDADES_JANELA_MAX_DIAS} dias.`);
+    }
+    if (filtros.grupo && !GRUPOS_ATIVIDADE.includes(filtros.grupo)) throw new BadRequestException('Grupo de atividade inválido.');
+
+    // Condições comuns (sem o grupo) — reaproveitadas pelo resumo por grupo.
+    // Os recursos vão literais (constantes do código) para o planner casar com
+    // os índices parciais da migration 1700000297000.
+    const recursos = RECURSOS_ATIVIDADE_MOTORISTA.map((r) => `'${r}'`).join(', ');
+    const params: unknown[] = [de, ate];
+    const semJanela = !!(filtros.todoPeriodo && filtros.motoristaId);
+    const conds = [`log.resource IN (${recursos})`, semJanela ? '$1::timestamptz IS NOT NULL' : 'log.created_at >= $1', 'log.created_at <= $2'];
+    if (tenantId) { params.push(tenantId); conds.push(`log.tenant_id = $${params.length}`); }
+    if (filtros.motoristaId) { params.push(filtros.motoristaId); conds.push(`log.resource_id = $${params.length}`); }
+    const busca = filtros.busca?.trim();
+    if (busca) {
+      params.push(`%${busca.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+      const pBusca = `$${params.length}`;
+      const escopo = tenantId ? ` AND bm.tenant_id = $3` : '';
+      conds.push(`log.resource_id IN (SELECT bm.id::text FROM motoristas bm WHERE (bm.name ILIKE ${pBusca} OR bm.email ILIKE ${pBusca} OR bm.phone ILIKE ${pBusca})${escopo})`);
+    }
+
+    const condsPagina = [...conds];
+    const paramsPagina = [...params];
+    if (filtros.grupo === 'OUTROS') {
+      paramsPagina.push(Object.keys(CATALOGO_ATIVIDADES));
+      condsPagina.push(`log.action <> ALL($${paramsPagina.length}::text[])`);
+    } else if (filtros.grupo) {
+      paramsPagina.push(acoesDoGrupo(filtros.grupo));
+      condsPagina.push(`log.action = ANY($${paramsPagina.length}::text[])`);
+    } else if (!filtros.incluirAcessos) {
+      paramsPagina.push(GRUPOS_FORA_DO_PADRAO.flatMap(acoesDoGrupo));
+      condsPagina.push(`log.action <> ALL($${paramsPagina.length}::text[])`);
+    }
+    const where = condsPagina.join(' AND ');
+    const manager = this.motoristasRepository.manager;
+
+    paramsPagina.push(limit, (page - 1) * limit);
+    const pLimit = `$${paramsPagina.length - 1}`;
+    const pOffset = `$${paramsPagina.length}`;
+    const [linhas, totalRows, porAcao] = await Promise.all([
+      manager.query(
+        `WITH pagina AS (
+           SELECT log.id, log.action, log.resource_id, log.tenant_id, log.user_id, log.metadata, log.created_at
+             FROM audit_logs log
+            WHERE ${where}
+            ORDER BY log.created_at DESC, log.id DESC
+            LIMIT ${pLimit} OFFSET ${pOffset}
+         )
+         SELECT p.id, p.action, p.resource_id, p.tenant_id, p.user_id, p.created_at,
+                p.metadata->>'descricao' AS descricao,
+                COALESCE(p.metadata->>'motivo', p.metadata->>'motivoReprovacao') AS motivo,
+                m.name AS motorista_nome, m.profile_photo_url AS motorista_foto, m.user_id AS motorista_user_id,
+                t.name AS tenant_nome, t.city AS tenant_cidade, t.state AS tenant_uf,
+                u.name AS ator_nome, u.role AS ator_papel
+           FROM pagina p
+           LEFT JOIN motoristas m
+             ON m.id = CASE WHEN p.resource_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN p.resource_id::uuid END
+           LEFT JOIN tenants t ON t.id = p.tenant_id
+           LEFT JOIN users u ON u.id = p.user_id
+          ORDER BY p.created_at DESC, p.id DESC`,
+        paramsPagina,
+      ) as Promise<Array<Record<string, any>>>,
+      manager.query(`SELECT count(*)::int AS total FROM audit_logs log WHERE ${where}`, paramsPagina.slice(0, -2)) as Promise<Array<{ total: number }>>,
+      manager.query(
+        `SELECT log.action, count(*)::int AS total FROM audit_logs log WHERE ${conds.join(' AND ')} GROUP BY log.action`,
+        params,
+      ) as Promise<Array<{ action: string; total: number }>>,
+    ]);
+
+    const porGrupo = Object.fromEntries(GRUPOS_ATIVIDADE.map((g) => [g, 0])) as Record<GrupoAtividade, number>;
+    for (const r of porAcao) porGrupo[descreverAcao(r.action).grupo] += Number(r.total);
+    const totalPadrao = GRUPOS_ATIVIDADE.filter((g) => !GRUPOS_FORA_DO_PADRAO.includes(g)).reduce((s, g) => s + porGrupo[g], 0);
+
+    const total = Number(totalRows[0]?.total ?? 0);
+    const data = linhas.map((r) => {
+      const { rotulo, grupo } = descreverAcao(r.action);
+      const ator = !r.user_id
+        ? { tipo: 'SISTEMA' as const, nome: null, papel: null }
+        : r.motorista_user_id && r.user_id === r.motorista_user_id
+          ? { tipo: 'MOTORISTA' as const, nome: r.motorista_nome ?? null, papel: null }
+          : { tipo: 'PAINEL' as const, nome: r.ator_nome ?? null, papel: r.ator_papel ?? null };
+      return {
+        id: r.id,
+        data: r.created_at,
+        motoristaId: r.resource_id ?? '',
+        motoristaNome: r.motorista_nome ?? null,
+        motoristaFoto: r.motorista_foto ?? null,
+        tenantId: r.tenant_id ?? null,
+        cidade: r.tenant_cidade ? `${r.tenant_cidade}${r.tenant_uf ? `/${r.tenant_uf}` : ''}` : (r.tenant_nome ?? null),
+        tipo: r.action,
+        rotulo,
+        grupo,
+        descricao: r.descricao ?? rotulo,
+        motivo: r.motivo ?? null,
+        ator,
+      };
+    });
+
+    return {
+      data,
+      meta: { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)), de: de.toISOString(), ate: ate.toISOString() },
+      resumo: { porGrupo, totalPadrao },
+    };
   }
 
   // GATE IA & INSIGHTS v2 (§1/§2/§11) — `documentacaoVencendo` e
