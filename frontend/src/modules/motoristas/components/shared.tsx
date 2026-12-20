@@ -14,7 +14,7 @@ const TABS = [
   { label: "Novo Motorista", to: "/motoristas/novo" },
   { label: "Documentos Obrigatórios", to: "/motoristas/documentos-obrigatorios" },
   { label: "Aprovações", to: "/motoristas/aprovacoes" },
-  { label: "Categorias Habilitadas", to: "/motoristas/categorias-habilitadas" },
+  { label: "Categorias e Níveis", to: "/motoristas/categorias-habilitadas" },
   { label: "Bloqueios e Suspensões", to: "/motoristas/bloqueios-suspensoes" },
   { label: "Avaliações", to: "/motoristas/avaliacoes" },
   { label: "Histórico de Atividades", to: "/motoristas/historico-atividades" },

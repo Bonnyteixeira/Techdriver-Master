@@ -1,6 +1,8 @@
 import { Inject, Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException, ConflictException, Optional } from '@nestjs/common';
 import { VOICE_PROXY_PROVIDER, VoiceProxyProvider } from './voz/voice-proxy.provider';
 import { TenantReadinessService } from '../tenants/tenant-readiness.service';
+import { ProgressaoService } from '../progressao/progressao.service';
+import { aplicarDescontoComissao } from '../progressao/progressao.regras';
 import { InjectRepository } from '@nestjs/typeorm';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
@@ -338,6 +340,8 @@ export class CorridasService {
     @Optional() private readonly reciboCorridaService?: ReciboCorridaService,
     // RN-061 — proxy de voz (Noop até B-04); opcional pelos testes antigos.
     @Optional() @Inject(VOICE_PROXY_PROVIDER) private readonly voiceProxy?: VoiceProxyProvider,
+    // Progressão de motoristas — desconto de comissão do nível (opcional pelos testes antigos).
+    @Optional() private readonly progressao?: ProgressaoService,
   ) {}
 
   // Estados 02 e 05 — lê CORRIDAS_CONFIG do tenant de uma vez só (mesma
@@ -2819,7 +2823,26 @@ export class CorridasService {
       referencia: corrida.iniciadoAt ? new Date(corrida.iniciadoAt) : finalizadoAtBase,
       percentualSemPlanoEmDia: Number(regraOperacional.percentualFranquia),
     });
-    const { comissaoPlataforma: comissaoBrutaCorrida, valorMotorista: valorMotoristaCorrida } = modalidade;
+    let comissaoBrutaCorrida = modalidade.comissaoPlataforma;
+    let valorMotoristaCorrida = modalidade.valorMotorista;
+    let percentualComissaoAplicado = Number(modalidade.rateApplied);
+    // Progressão de motoristas — benefício do nível de fidelidade: desconto
+    // em pontos percentuais na comissão desta corrida (só com os benefícios
+    // ativos; nunca abaixo de 0%). Configurado pela franquia em "Níveis e
+    // benefícios"; padrão da rede = 0 (sem desconto).
+    if (this.progressao && percentualComissaoAplicado > 0 && comissaoBrutaCorrida > 0) {
+      const nivel = await this.progressao.descontoComissao(corrida.tenantId, corrida.motoristaId).catch(() => ({ descontoPp: 0, nivel: null }));
+      if (nivel.descontoPp > 0) {
+        const r = aplicarDescontoComissao(valorCorridaSemServicos, percentualComissaoAplicado, nivel.descontoPp);
+        comissaoBrutaCorrida = r.comissao;
+        valorMotoristaCorrida = r.valorMotorista;
+        void this.rideEventsService.registrar({
+          rideId: id, tenantId: corrida.tenantId, event: 'COMMISSION_LEVEL_DISCOUNT',
+          metadata: { nivel: nivel.nivel, descontoPp: nivel.descontoPp, percentualOriginal: percentualComissaoAplicado, percentualAplicado: r.percentual },
+        }).catch(() => {});
+        percentualComissaoAplicado = r.percentual;
+      }
+    }
     if (!modalidade.emDia) {
       void this.rideEventsService.registrar({
         rideId: id, tenantId: corrida.tenantId, event: 'SECURITY_EVENT',
@@ -2950,7 +2973,7 @@ export class CorridasService {
         fonteDistanciaFechamento: medicao.fonte,
         criterioValorFinal: criterio,
         // TELA-32 — percentual e modelo de cobrança aplicados (resumo do motorista).
-        comissaoPercentual: modalidade.rateApplied,
+        comissaoPercentual: percentualComissaoAplicado,
         modeloCobranca: modalidade.emDia ? String(modalidade.billingType) : `${modalidade.billingType}:${modalidade.motivo}`,
         // RN-064 — corrida em dinheiro aguarda a confirmação de recebimento.
         ...(corrida.pagamentoMetodo === PagamentoMetodo.DINHEIRO ? { dinheiroStatus: 'PENDENTE' as const } : {}),

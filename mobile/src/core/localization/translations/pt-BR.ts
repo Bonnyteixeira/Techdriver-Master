@@ -24,6 +24,7 @@ export default {
   'menu.lostFound': 'Objetos perdidos',
   'menu.pendingRatings': 'Avaliações pendentes',
   'menu.planPayments': 'Meu Plano e Pagamentos',
+  'menu.progression': 'Minha evolução',
   'menu.performance': 'Meu desempenho',
   'menu.about': 'Sobre',
   'menu.deleteAccount': 'Excluir conta',

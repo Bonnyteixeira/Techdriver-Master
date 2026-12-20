@@ -16,6 +16,7 @@ import { MetricsService } from '../observability/metrics.service';
 import { Role } from '../roles/roles.enum';
 import { BUSCA_PROXIMIDADE } from './busca-proximidade';
 import { DiariaElegibilidadeService } from '../billing-plans/diaria-elegibilidade.service';
+import { ProgressaoService } from '../progressao/progressao.service';
 
 // P3 (hardening) + Gate Enterprise Central de Despacho: antes desta
 // implementação, nada no backend consumia os métodos/raio/exceções
@@ -1134,5 +1135,96 @@ describe('DispatchService.resolve — DIA-02 diária paga como requisito de eleg
     const result = await service.resolve({ tenantId: 'tenant-A', origemLat: -23.5, origemLng: -46.6 });
 
     expect(result.convocados.sort()).toEqual(['d1', 'd2']);
+  });
+});
+
+// Progressão de motoristas — com a progressão ligada, quem atende cada
+// categoria são as categorias LIBERADAS ao motorista (não só a do veículo), e
+// a prioridade do nível só desempata distâncias equivalentes.
+describe('DispatchService.resolve — progressão de motoristas', () => {
+  let service: DispatchService;
+  const fakeProgressao = { categoriasDespachaveis: jest.fn(), prioridades: jest.fn() };
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        DispatchService,
+        { provide: getRepositoryToken(DispatchSettings), useValue: mockSettingsRepo },
+        { provide: getRepositoryToken(DispatchCategoryRule), useValue: mockRuleRepo },
+        { provide: getRepositoryToken(DispatchModel), useValue: mockModelRepo },
+        { provide: getRepositoryToken(Motorista), useValue: mockMotoristaRepo },
+        { provide: getRepositoryToken(Veiculo), useValue: mockVeiculoRepo },
+        { provide: getRepositoryToken(DriverServiceOption), useValue: mockDriverServiceOptionRepo },
+        { provide: getRepositoryToken(DriverDocumentType), useValue: mockDriverDocumentTypeRepo },
+        { provide: getRepositoryToken(DriverDocument), useValue: mockDriverDocumentRepo },
+        { provide: getRepositoryToken(CustomService), useValue: mockCustomServiceRepo },
+        { provide: AuditLogsService, useValue: mockAudit },
+        { provide: TrackingService, useValue: mockTracking },
+        { provide: MetricsService, useValue: mockMetrics },
+        { provide: ProgressaoService, useValue: fakeProgressao },
+      ],
+    }).compile();
+    service = module.get(DispatchService);
+    jest.clearAllMocks();
+    mockSettingsRepo.findOne.mockResolvedValue(null);
+    mockSettingsRepo.save.mockImplementation((v: any) => Promise.resolve({ id: 'settings-1', ...v }));
+    mockSettingsRepo.create.mockImplementation((v: any) => v);
+    mockRuleRepo.findOne.mockResolvedValue(null);
+    mockDriverServiceOptionRepo.find.mockResolvedValue([]);
+    mockDriverDocumentTypeRepo.find.mockResolvedValue([]);
+    mockDriverDocumentRepo.find.mockResolvedValue([]);
+    mockCustomServiceRepo.find.mockResolvedValue([]);
+    fakeProgressao.prioridades.mockResolvedValue(null);
+    // os dois têm veículo da categoria básica
+    mockVeiculoRepo.find.mockResolvedValue([
+      { motoristaId: 'd1', serviceCategoryId: 'cat-basica', status: VeiculoStatus.ATIVO },
+      { motoristaId: 'd2', serviceCategoryId: 'cat-basica', status: VeiculoStatus.ATIVO },
+    ]);
+    mockTracking.getDriverPositions.mockResolvedValue([
+      { driverId: 'd1', lat: -23.5, lng: -46.6, onlineSinceMinutes: 5 },
+      { driverId: 'd2', lat: -23.5005, lng: -46.6005, onlineSinceMinutes: 5 },
+    ]);
+    mockMotoristaRepo.find.mockResolvedValue([motorista('d1'), motorista('d2')]);
+  });
+
+  it('corrida Conforto só vai para quem tem Conforto liberado (mesmo com o veículo cadastrado na básica)', async () => {
+    fakeProgressao.categoriasDespachaveis.mockResolvedValue(new Map([['d1', new Set(['cat-basica'])], ['d2', new Set(['cat-basica', 'cat-conforto'])]]));
+    const result = await service.resolve({ tenantId: 'tenant-A', categoriaId: 'cat-conforto', origemLat: -23.5, origemLng: -46.6 });
+    expect(result.convocados).toEqual(['d2']);
+  });
+
+  it('categoria rebaixada/pausada some da elegibilidade', async () => {
+    fakeProgressao.categoriasDespachaveis.mockResolvedValue(new Map([['d1', new Set<string>()], ['d2', new Set(['cat-basica'])]]));
+    const result = await service.resolve({ tenantId: 'tenant-A', categoriaId: 'cat-basica', origemLat: -23.5, origemLng: -46.6 });
+    expect(result.convocados).toEqual(['d2']);
+  });
+
+  it('progressão desligada (null) mantém a regra antiga: categoria do veículo', async () => {
+    fakeProgressao.categoriasDespachaveis.mockResolvedValue(null);
+    const conforto = await service.resolve({ tenantId: 'tenant-A', categoriaId: 'cat-conforto', origemLat: -23.5, origemLng: -46.6 });
+    expect(conforto.convocados).toEqual([]);
+    const basica = await service.resolve({ tenantId: 'tenant-A', categoriaId: 'cat-basica', origemLat: -23.5, origemLng: -46.6 });
+    expect(basica.convocados.sort()).toEqual(['d1', 'd2']);
+  });
+
+  it('falha da progressão nunca derruba o despacho (cai na categoria do veículo)', async () => {
+    fakeProgressao.categoriasDespachaveis.mockRejectedValue(new Error('db fora'));
+    const result = await service.resolve({ tenantId: 'tenant-A', categoriaId: 'cat-basica', origemLat: -23.5, origemLng: -46.6 });
+    expect(result.convocados.sort()).toEqual(['d1', 'd2']);
+  });
+
+  it('prioridade do nível desempata distâncias equivalentes (ordem da oferta)', async () => {
+    fakeProgressao.categoriasDespachaveis.mockResolvedValue(null);
+    fakeProgressao.prioridades.mockResolvedValue({ toleranciaKm: 1, mapa: new Map([['d2', 2]]) });
+    const result = await service.resolve({ tenantId: 'tenant-A', categoriaId: 'cat-basica', origemLat: -23.5, origemLng: -46.6 });
+    // d2 está ~70 m mais longe, dentro da tolerância de 1 km: a prioridade o põe na frente.
+    expect(result.convocados).toEqual(['d2', 'd1']);
+  });
+
+  it('fora da tolerância vale o mais perto, mesmo com prioridade', async () => {
+    fakeProgressao.categoriasDespachaveis.mockResolvedValue(null);
+    fakeProgressao.prioridades.mockResolvedValue({ toleranciaKm: 0.01, mapa: new Map([['d2', 2]]) });
+    const result = await service.resolve({ tenantId: 'tenant-A', categoriaId: 'cat-basica', origemLat: -23.5, origemLng: -46.6 });
+    expect(result.convocados).toEqual(['d1', 'd2']);
   });
 });

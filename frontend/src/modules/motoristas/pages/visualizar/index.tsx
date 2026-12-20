@@ -4,13 +4,13 @@ import { Activity, BadgeCheck, CalendarClock, Edit3, IdCard, MapPin, Phone, Rout
 import { BotaoVoltar, Campo, GrupoCampos, Indicador, PerfilCabecalho, dataBR, dataPassou, mensagemErroPerfil } from "../../../../components/PerfilPessoa";
 import { buscarMotorista, Motorista, buscarServicosPersonalizadosMotorista, ServicoPersonalizadoMotorista, gerarAcessoAppMotorista } from "../../../../services/motoristas.service";
 import { BotaoGerarAcessoApp } from "../../../../components/CredenciaisAcessoApp";
-import { categoriasHabilitadasService, CategoriasHabilitadas } from "../../../../services/motoristas-mock.service";
+import { ProgressaoMotoristaSection } from "../../components/ProgressaoMotorista";
 import { DocumentosMotoristaSection } from "../../components/DocumentosMotorista";
 import { listarVeiculos, Veiculo } from "../../../../services/veiculos.service";
 import { contractsService, Contract } from "../../../../services/contracts.service";
 import { billingPlansService, BillingPlan } from "../../../../services/billing-plans.service";
 import { serviceCategoriesService } from "../../../../services/service-categories.service";
-import { MotoristasTopNav, MotoristaStatusBadge, StarRating, SectionCard } from "../../components/shared";
+import { MotoristasTopNav, MotoristaStatusBadge, StarRating } from "../../components/shared";
 import { VeiculoSection, BancariosSection, ContratoSection, ModalidadeSection, ServicosSection } from "../../components/cadastroSections";
 import { HistoricoCorridasSection, CarteiraSection, GanhosSection } from "../../components/operacionalSections";
 import { useCarregamento } from "../../../../hooks/useCarregamento";
@@ -22,7 +22,6 @@ const VisualizarMotorista: React.FC = () => {
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
   const [motorista, setMotorista] = useState<Motorista | null>(null);
-  const [categorias, setCategorias] = useState<CategoriasHabilitadas | null>(null);
   const [veiculo, setVeiculo] = useState<Veiculo | null>(null);
   const [categoriaNome, setCategoriaNome] = useState<string | null>(null);
   const [contrato, setContrato] = useState<Contract | null>(null);
@@ -31,13 +30,13 @@ const VisualizarMotorista: React.FC = () => {
 
   const [erro, setErro] = useState<string | null>(null);
 
-  // Categorias habilitadas é secundária: se falhar, o cadastro continua visível
-  // (antes, o Promise.all derrubava a página inteira em "não encontrado").
+  // Categorias e nível (progressão) carregam na própria seção: se falharem,
+  // o cadastro continua visível.
   const { loading } = useCarregamento(() => {
     if (!id) return;
     setErro(null);
-    return Promise.all([buscarMotorista(id), categoriasHabilitadasService.get(id).catch(() => null)])
-      .then(([m, c]) => { setMotorista(m); setCategorias(c); })
+    return buscarMotorista(id)
+      .then((m) => setMotorista(m))
       .catch((e) => { setMotorista(null); setErro(mensagemErroPerfil(e, "motorista")); });
   }, [id]);
 
@@ -99,13 +98,6 @@ const VisualizarMotorista: React.FC = () => {
       </div>
     );
   }
-
-  const categoriasAtivas = categorias
-    ? [
-        categorias.moto && "Moto", categorias.economico && "Econômico", categorias.executivo && "Executivo",
-        categorias.suv && "SUV", categorias.taxi && "Táxi",
-      ].filter(Boolean).join(", ") || "Nenhuma categoria habilitada"
-    : "—";
 
   const m = motorista;
   const cnhVencida = dataPassou(m.cnhExpiry);
@@ -177,9 +169,7 @@ const VisualizarMotorista: React.FC = () => {
         <Campo rotulo="Última atualização" valor={dataBR(m.updatedAt)} />
       </GrupoCampos>
 
-      <SectionCard title="Categorias Habilitadas">
-        <p className="text-sm text-neutral-300">{categoriasAtivas}</p>
-      </SectionCard>
+      <ProgressaoMotoristaSection motoristaId={motorista.id} />
 
       <VeiculoSection veiculo={veiculo} categoriaNome={categoriaNome} loading={loadingExtras} />
       <HistoricoCorridasSection motoristaId={motorista.id} />

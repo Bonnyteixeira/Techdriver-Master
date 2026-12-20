@@ -1,6 +1,10 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, Repository } from 'typeorm';
+import { ProgressaoService } from '../progressao/progressao.service';
+import { compararComPrioridade } from '../progressao/progressao.regras';
+
+type PrioridadeNivel = { toleranciaKm: number; mapa: Map<string, number> };
 import { DispatchSettings } from './entities/dispatch-settings.entity';
 import { DispatchCategoryRule } from './entities/dispatch-category-rule.entity';
 import { DispatchModel } from './entities/dispatch-model.entity';
@@ -208,6 +212,7 @@ export class DispatchService {
     private readonly metricsService: MetricsService,
     @Optional() @Inject(BUSCA_PROXIMIDADE) private readonly buscaProximidade?: BuscaProximidade,
     @Optional() private readonly diariaElegibilidade?: DiariaElegibilidadeService,
+    @Optional() private readonly progressao?: ProgressaoService,
   ) {}
 
   // ─── Cascata efetiva (Gate Enterprise — Critério 2/3) ──────────────────
@@ -274,7 +279,18 @@ export class DispatchService {
   }
 
   // ─── Escolha do algoritmo dentro de um conjunto já elegível ────────────
-  private compararDistancia(a: { distanciaKm: number | null }, b: { distanciaKm: number | null }): number {
+  private compararDistancia(
+    a: { motorista?: Motorista; distanciaKm: number | null }, b: { motorista?: Motorista; distanciaKm: number | null }, prio?: PrioridadeNivel | null,
+  ): number {
+    // Progressão — a prioridade do nível de fidelidade só desempata motoristas
+    // a distâncias equivalentes (≤ tolerância); fora disso vale o mais perto.
+    if (prio && a.motorista && b.motorista) {
+      return compararComPrioridade(
+        { distanciaKm: a.distanciaKm, prioridade: prio.mapa.get(a.motorista.id) ?? 0 },
+        { distanciaKm: b.distanciaKm, prioridade: prio.mapa.get(b.motorista.id) ?? 0 },
+        prio.toleranciaKm,
+      );
+    }
     const da = a.distanciaKm ?? Number.POSITIVE_INFINITY;
     const db = b.distanciaKm ?? Number.POSITIVE_INFINITY;
     return da - db;
@@ -285,6 +301,7 @@ export class DispatchService {
     elegiveis: { motorista: Motorista; distanciaKm: number | null }[],
     metodos: Record<string, any>,
     params: DispatchResolveParams,
+    prio?: PrioridadeNivel | null,
   ): string[] {
     switch (algoritmo) {
       case 'FILA_ROTATIVA': {
@@ -322,12 +339,12 @@ export class DispatchService {
         // a corrida pertence a quem aceitar primeiro (ver aceitar(), com trava
         // de concorrência real).
         const max = Number(metodos.ofertaAberta?.maxMotoristas ?? 10);
-        const ordenados = [...elegiveis].sort((a, b) => this.compararDistancia(a, b)).slice(0, max);
+        const ordenados = [...elegiveis].sort((a, b) => this.compararDistancia(a, b, prio)).slice(0, max);
         return ordenados.map((c) => c.motorista.id);
       }
       case 'PROXIMIDADE':
       default: {
-        const ordenados = [...elegiveis].sort((a, b) => this.compararDistancia(a, b));
+        const ordenados = [...elegiveis].sort((a, b) => this.compararDistancia(a, b, prio));
         return ordenados.length ? [ordenados[0].motorista.id] : [];
       }
     }
@@ -347,11 +364,20 @@ export class DispatchService {
     const resultado = new Map<string, number | null>(params.categoriaIds.map((id) => [id, null]));
     if (!this.buscaProximidade || params.categoriaIds.length === 0) return resultado;
 
+    // Com a progressão ligada, a categoria vem do que foi LIBERADO ao
+    // motorista (não só do veículo) — então parte de todos os veículos ativos
+    // do tenant e resolve as categorias de cada motorista como o resolve().
+    const progressaoLigada = this.progressao ? (await this.progressao.politicaEfetiva(params.tenantId).catch(() => null))?.ativo === true : false;
     const veiculos = await this.veiculoRepo.find({
-      where: { tenantId: params.tenantId, status: VeiculoStatus.ATIVO, serviceCategoryId: In(params.categoriaIds) },
+      where: progressaoLigada
+        ? { tenantId: params.tenantId, status: VeiculoStatus.ATIVO }
+        : { tenantId: params.tenantId, status: VeiculoStatus.ATIVO, serviceCategoryId: In(params.categoriaIds) },
     });
-    const motoristaIds = [...new Set(veiculos.map((v) => v.motoristaId))].filter((id) => !params.ocupados.has(id));
+    const motoristaIds = [...new Set(veiculos.map((v) => v.motoristaId))].filter((id) => !!id && !params.ocupados.has(id));
     if (motoristaIds.length === 0) return resultado;
+    const categoriasProgressao = progressaoLigada
+      ? await this.progressao!.categoriasDespachaveis(params.tenantId, motoristaIds, veiculos).catch(() => null)
+      : null;
     const motoristas = await this.motoristaRepo.find({
       where: { id: In(motoristaIds), tenantId: params.tenantId, status: In(STATUS_APTOS) },
     });
@@ -368,12 +394,15 @@ export class DispatchService {
       return new Map<string, number>();
     });
 
-    for (const v of veiculos) {
-      if (!v.serviceCategoryId || !aptos.has(v.motoristaId)) continue;
-      const km = distancias.get(v.motoristaId);
-      if (km == null || km > (raios.get(v.serviceCategoryId) ?? 0)) continue;
-      const atual = resultado.get(v.serviceCategoryId);
-      if (atual == null || km < atual) resultado.set(v.serviceCategoryId, km);
+    const pares: Array<[string, string]> = categoriasProgressao
+      ? [...aptos].flatMap((mid) => [...(categoriasProgressao.get(mid) ?? [])].map((cid) => [mid, cid] as [string, string]))
+      : veiculos.filter((v) => v.serviceCategoryId).map((v) => [v.motoristaId, v.serviceCategoryId as string] as [string, string]);
+    for (const [motoristaId, categoriaId] of pares) {
+      if (!aptos.has(motoristaId) || !resultado.has(categoriaId)) continue;
+      const km = distancias.get(motoristaId);
+      if (km == null || km > (raios.get(categoriaId) ?? 0)) continue;
+      const atual = resultado.get(categoriaId);
+      if (atual == null || km < atual) resultado.set(categoriaId, km);
     }
     return resultado;
   }
@@ -463,6 +492,19 @@ export class DispatchService {
       categoriasPorMotorista.get(v.motoristaId)!.add(v.serviceCategoryId);
     }
 
+    // Progressão de motoristas — com a progressão ligada no tenant, quem pode
+    // atender cada categoria são as categorias LIBERADAS ao motorista
+    // (motorista_categorias ATIVA/AVISO com recebimento ligado) que o veículo
+    // dele atende. Desligada (null) → regra antiga: a categoria do veículo.
+    // Falha na consulta nunca derruba o despacho: cai na regra antiga.
+    const categoriasProgressao = this.progressao && candidatosIds.length > 0
+      ? await this.progressao.categoriasDespachaveis(params.tenantId, candidatosIds, veiculosAtivos).catch((err: Error) => {
+        this.logger.warn(`Progressão indisponível no despacho — usando a categoria do veículo: ${err.message}`);
+        return null;
+      })
+      : null;
+    const categoriasElegiveis = categoriasProgressao ?? categoriasPorMotorista;
+
     // Gate Final (Achado C) — Elegibilidade real dos Serviços Personalizados
     // solicitados nesta corrida. `tenantId` no `find()` é defesa em
     // profundidade (mesmo raciocínio do Achado A do motor de tarifa): um id
@@ -543,7 +585,7 @@ export class DispatchService {
       .filter((m) => !exigeVeiculoAprovado || veiculoAtivoPorMotorista.has(m.id))
       .filter((m) => !comDocumentoVencido.has(m.id))
       .filter((m) => permiteSemFoto || !!m.profilePhotoUrl)
-      .filter((m) => matchDriverCategories(categoriasPorMotorista.get(m.id) ?? new Set(), params.categoriaId))
+      .filter((m) => matchDriverCategories(categoriasElegiveis.get(m.id) ?? new Set(), params.categoriaId))
       .filter((m) => matchDriverServices(servicosPorMotorista.get(m.id) ?? new Set(), params.serviceOptionIds))
       .filter((m) => servicosSolicitados.every((s) =>
         motoristaAtendeElegibilidade(s, m, veiculoPorMotorista.get(m.id) ?? null, comDocumentoVencido.has(m.id), agora),
@@ -592,7 +634,10 @@ export class DispatchService {
       algoritmoAplicado = 'PROXIMIDADE';
     }
 
-    const convocados = this.escolherCandidatos(algoritmoAplicado, elegiveis, metodos, params);
+    const prioridade = this.progressao && ['PROXIMIDADE', 'OFERTA_ABERTA'].includes(algoritmoAplicado) && elegiveis.length > 1
+      ? await this.progressao.prioridades(params.tenantId, elegiveis.map((e) => e.motorista.id)).catch(() => null)
+      : null;
+    const convocados = this.escolherCandidatos(algoritmoAplicado, elegiveis, metodos, params, prioridade);
     return { metodo, algoritmoAplicado, convocados };
   }
 

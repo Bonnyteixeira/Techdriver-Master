@@ -88,6 +88,16 @@ function MIcon({ name, color }: { name: string; color?: string }) {
           <View style={{ width: 4, height: 9, borderWidth: bw, borderColor: c }} />
         </View>
       );
+    case 'trophy':
+      return (
+        <View style={{ width: S, height: S, alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ width: 12, height: 9, borderBottomLeftRadius: 6, borderBottomRightRadius: 6, borderWidth: bw, borderColor: c }} />
+          <View style={{ position: 'absolute', top: 4, left: 1, width: 4, height: 5, borderTopLeftRadius: 3, borderBottomLeftRadius: 3, borderWidth: bw, borderRightWidth: 0, borderColor: c }} />
+          <View style={{ position: 'absolute', top: 4, right: 1, width: 4, height: 5, borderTopRightRadius: 3, borderBottomRightRadius: 3, borderWidth: bw, borderLeftWidth: 0, borderColor: c }} />
+          <View style={{ width: bw, height: 4, backgroundColor: c }} />
+          <View style={{ width: 9, height: bw, backgroundColor: c, borderRadius: 1 }} />
+        </View>
+      );
     case 'doc':
       return (
         <View style={{ width: S, height: S, alignItems: 'center', justifyContent: 'center' }}>
@@ -426,7 +436,8 @@ function DriverMenu({ visible, onClose, onNavigate }: DriverMenuProps) {
             <MenuItem icon="add-user" label={t('menu.referrals')} onPress={() => nav(Routes.DRIVER_REFERRALS)} />
             <MenuItem icon="car" label={t('menu.vehicleInfo')} onPress={() => nav(Routes.DRIVER_VEHICLE)} />
             <MenuItem icon="chart" label={t('menu.earnings')} onPress={() => nav(Routes.DRIVER_EARNINGS)} />
-            <MenuItem icon="chart" label={t('menu.performance')} onPress={() => nav(Routes.DRIVER_PERFORMANCE)} />
+            <MenuItem icon="trophy" label={t('menu.progression')} onPress={() => nav(Routes.DRIVER_PROGRESSION)} />
+          <MenuItem icon="chart" label={t('menu.performance')} onPress={() => nav(Routes.DRIVER_PERFORMANCE)} />
             <MenuItem icon="doc" label={t('menu.documents')} onPress={() => nav(Routes.DRIVER_DOCUMENTS)} />
             <MenuItem icon="question" label={t('menu.faq')} onPress={() => nav(Routes.DRIVER_FAQ)} />
             <MenuItem icon="shield" label={t('menu.sos')} onPress={() => nav(Routes.DRIVER_SOS)} />

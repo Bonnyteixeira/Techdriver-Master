@@ -21,6 +21,7 @@ function inferType(referenceType: string | null): NotifType {
     case 'driver_document': return 'alert';
     case 'motorista_mensagem': return 'alert';
     case 'motorista_status': return 'system';
+    case 'progressao': return 'system';
     case 'notification_campaign': return 'promo';
     default: return 'ride';
   }

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArchiveRestore, Copy, Download, Edit3, Eye, MoreHorizontal, Plus, Search, Trash2, ToggleLeft, ToggleRight, Layers, CheckCircle2, CircleSlash, Archive, LayoutGrid, List, Clock, ImageOff } from 'lucide-react';
+import { ArchiveRestore, Copy, Download, Edit3, Eye, MoreHorizontal, Plus, Search, Trash2, ToggleLeft, ToggleRight, Layers, CheckCircle2, CircleSlash, Archive, LayoutGrid, List, Clock, ImageOff, TrendingUp } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../../../components/ui/dropdown-menu';
 import { serviceCategoriesService, ServiceCategory } from '../../../services/service-categories.service';
 import { useRedeVisao } from '../../../contexts/RedeVisaoContext';
@@ -243,6 +243,12 @@ const Categorias: React.FC = () => {
           </p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <button
+            onClick={() => navigate('/categorias/progressao')}
+            className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:border-[#0055FF] hover:bg-neutral-800"
+          >
+            <TrendingUp size={15} /> Progressão de motoristas
+          </button>
           <button
             onClick={handleExport}
             className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2 text-sm font-semibold text-neutral-200 transition hover:bg-neutral-800"

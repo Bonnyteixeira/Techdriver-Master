@@ -35,6 +35,7 @@ import { DashboardModule } from './dashboard/dashboard.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { HeatmapModule } from './heatmap/heatmap.module';
 import { CentralAtendimentoModule } from './central-atendimento/central-atendimento.module';
+import { ProgressaoModule } from './progressao/progressao.module';
 import { CustomServicesModule } from './custom-services/custom-services.module';
 import { CorporateModule } from './corporate/corporate.module';
 import { MarketingModule } from './marketing/marketing.module';
@@ -326,6 +327,7 @@ import { QueueModule } from './queue/queue.module';
     // Gate Mapa de Calor Enterprise — snapshots agregados + camadas + comparativo
     HeatmapModule,
     CentralAtendimentoModule,
+    ProgressaoModule,
   ],
   // ThrottlerGuard global — padrão 100 req/min (ThrottlerModule.forRoot).
   // Endpoints críticos sobrescrevem o limite com @Throttle() em cada controller.

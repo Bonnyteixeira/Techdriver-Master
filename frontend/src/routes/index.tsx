@@ -144,6 +144,7 @@ const CategoriasMain = React.lazy(() => import("../modules/categorias/pages"));
 const CriarCategoriaMain = React.lazy(() => import("../modules/categorias/pages/criar-categoria"));
 const EditarCategoriaMain = React.lazy(() => import("../modules/categorias/pages/editar-categoria"));
 const VisualizarCategoriaMain = React.lazy(() => import("../modules/categorias/pages/visualizar-categoria"));
+const ProgressaoMotoristasMain = React.lazy(() => import("../modules/categorias/pages/progressao"));
 
 /* ======================================================
    TARIFAS & PREÇOS
@@ -655,6 +656,7 @@ const Router: React.FC = () => {
           {/* ===== CATEGORIAS ===== */}
           <Route path="categorias" element={<CategoriasMain />} />
           <Route path="categorias/novo" element={<CriarCategoriaMain />} />
+          <Route path="categorias/progressao" element={<ProgressaoMotoristasMain />} />
           <Route path="categorias/:id" element={<VisualizarCategoriaMain />} />
           <Route path="categorias/:id/editar" element={<EditarCategoriaMain />} />
   

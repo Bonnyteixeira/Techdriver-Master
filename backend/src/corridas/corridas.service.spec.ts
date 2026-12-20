@@ -19,6 +19,7 @@ import { SettlementOutbox } from './entities/settlement-outbox.entity';
 import { IdempotencyKey } from '../payments/entities/idempotency-key.entity';
 import { EmailService } from '../email/email.service';
 import { ReciboCorridaService } from './recibo-corrida.service';
+import { ProgressaoService } from '../progressao/progressao.service';
 import { PricingRulesService } from '../pricing-rules/pricing-rules.service';
 import { CategoryPricingEngine } from '../pricing-engine/category-pricing.engine';
 import { isCustomServiceCompativelComCategoria } from '../custom-services/custom-service-compatibility';
@@ -184,6 +185,8 @@ const mockPricingEngine = {
   }),
 };
 const mockBillingService = { calculateCommission: jest.fn(), calculateCommissionForDriver: jest.fn(), calcularComissaoNoFechamento: jest.fn() };
+// Progressão — desconto de comissão do nível (0 por padrão: não altera os demais testes).
+const mockProgressao = { descontoComissao: jest.fn().mockResolvedValue({ descontoPp: 0, nivel: null }) };
 const mockTenantsService = { findByIds: jest.fn().mockResolvedValue([]) };
 const mockDispatchService = { resolve: jest.fn(), getGerais: jest.fn(), resolveEffectiveDispatchConfig: jest.fn() };
 const mockDispatchFollowUpQueue = { add: jest.fn().mockResolvedValue({}) };
@@ -287,6 +290,7 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
         { provide: PricingRulesService, useValue: mockPricingService },
         { provide: CategoryPricingEngine, useValue: mockPricingEngine },
         { provide: BillingPlansService, useValue: mockBillingService },
+        { provide: ProgressaoService, useValue: mockProgressao },
         { provide: TenantsService, useValue: mockTenantsService },
         { provide: DispatchService, useValue: mockDispatchService },
         { provide: DynamicFaresService, useValue: mockDynamicFaresService },
@@ -2596,6 +2600,39 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       }));
     });
 
+    it('Progressão — benefício do nível: desconto em pontos percentuais na comissão, com evento', async () => {
+      const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, { motoristaId: 'motorista-1', categoriaId: 'cat-1', iniciadoAt: new Date() });
+      mockCorridasRepo.findOne.mockResolvedValueOnce(corrida).mockResolvedValueOnce({ ...corrida, status: CorridaStatus.FINALIZADA });
+      mockServiceCategoriesRepo.findOne.mockResolvedValue(null);
+      mockPricingService.calculateFare.mockResolvedValue(100);
+      mockOperationalRulesService.resolve.mockResolvedValue({ percentualFranquia: 22, percentualMatriz: 0 });
+      mockBillingService.calcularComissaoNoFechamento.mockResolvedValueOnce({ comissaoPlataforma: 22, valorMotorista: 78, billingType: 'COMMISSION', rateApplied: 22, emDia: true, motivo: 'PLANO' });
+      mockProgressao.descontoComissao.mockResolvedValueOnce({ descontoPp: 2, nivel: 'OURO' });
+      mockMotoristasRepo.findOne.mockResolvedValue(null);
+
+      await service.finalizar('corrida-1', 0, 0, 0);
+
+      expect(mockProgressao.descontoComissao).toHaveBeenCalledWith('tenant-A', 'motorista-1');
+      expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', expect.objectContaining({ valorMotorista: 80, comissaoPlataforma: 20, comissaoPercentual: 20 }));
+      expect(mockRideEventsService.registrar).toHaveBeenCalledWith(expect.objectContaining({
+        event: 'COMMISSION_LEVEL_DISCOUNT', metadata: expect.objectContaining({ nivel: 'OURO', descontoPp: 2, percentualOriginal: 22, percentualAplicado: 20 }),
+      }));
+    });
+
+    it('Progressão — sem benefício ativo (desconto 0) a comissão fica intacta', async () => {
+      const corrida = makeCorrida(CorridaStatus.EM_ANDAMENTO, { motoristaId: 'motorista-1', categoriaId: 'cat-1', iniciadoAt: new Date() });
+      mockCorridasRepo.findOne.mockResolvedValueOnce(corrida).mockResolvedValueOnce({ ...corrida, status: CorridaStatus.FINALIZADA });
+      mockServiceCategoriesRepo.findOne.mockResolvedValue(null);
+      mockPricingService.calculateFare.mockResolvedValue(100);
+      mockOperationalRulesService.resolve.mockResolvedValue({ percentualFranquia: 22, percentualMatriz: 0 });
+      mockBillingService.calcularComissaoNoFechamento.mockResolvedValueOnce({ comissaoPlataforma: 22, valorMotorista: 78, billingType: 'COMMISSION', rateApplied: 22, emDia: true, motivo: 'PLANO' });
+      mockProgressao.descontoComissao.mockResolvedValueOnce({ descontoPp: 0, nivel: 'PRATA' });
+      mockMotoristasRepo.findOne.mockResolvedValue(null);
+
+      await service.finalizar('corrida-1', 0, 0, 0);
+
+      expect(mockCorridasRepo.update).toHaveBeenCalledWith('corrida-1', expect.objectContaining({ valorMotorista: 78, comissaoPlataforma: 22, comissaoPercentual: 22 }));
+    });
     // RN-064 — corrida em dinheiro: confirmação, troco, "não pagou", limite de dívida.
     describe('RN-064 — corrida em dinheiro', () => {
       const finalizadaDinheiro = (over: Partial<Corrida> = {}) => makeCorrida(CorridaStatus.FINALIZADA, {
