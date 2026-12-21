@@ -82,7 +82,7 @@ export const MODULOS_E_ITENS: ModuloDef[] = [
   { id: "central-notificacoes", label: "Central de Notificações", itens: ["Push", "Campanhas", "Agendamentos"] },
   { id: "central-suporte", label: "Central de Suporte", itens: ["Tickets", "SLA", "Base de Conhecimento"] },
   { id: "central-operacional-live", label: "Central Operação Live", itens: ["Monitoramento", "Corridas", "Motoristas", "Eventos"] },
-  { id: "servicos-personalizados", label: "Serviços Personalizados", itens: ["Criar", "Editar", "Excluir", "Precificação", "Distribuição Financeira", "Compatibilidades"] },
+  { id: "servicos-personalizados", label: "Serviços Personalizados", itens: ["Criar", "Editar", "Excluir"] },
   { id: "marketing-promocoes", label: "Marketing & Promoções", itens: ["Cupons", "Cashback", "Campanhas", "Promoções"] },
   { id: "juridico-contratos", label: "Jurídico & Contratos", itens: ["Contratos", "Licenças", "Documentos", "Uploads"] },
   // Marca própria da franquia (White Label self-service) — nome do app, logo,

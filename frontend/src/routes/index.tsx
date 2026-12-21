@@ -64,19 +64,8 @@ const CAConfiguracoes = React.lazy(() => import("../modules/central-atendimento/
 /* ======================================================
    SERVIÇOS PERSONALIZADOS
 ====================================================== */
-const ServicosDashboard = React.lazy(() => import("../modules/servicos-personalizados/pages/Dashboard"));
-const ServicosLista = React.lazy(() => import("../modules/servicos-personalizados/pages/servicos"));
-const ServicoFormPage = React.lazy(() => import("../modules/servicos-personalizados/pages/servicos/ServicoForm"));
-const ServicosCategorias = React.lazy(() => import("../modules/servicos-personalizados/pages/categorias"));
-const ServicosTemplates = React.lazy(() => import("../modules/servicos-personalizados/pages/templates"));
-const ServicosPrecificacao = React.lazy(() => import("../modules/servicos-personalizados/pages/precificacao"));
-const ServicosCompatibilidades = React.lazy(() => import("../modules/servicos-personalizados/pages/compatibilidades"));
-const ServicosElegibilidade = React.lazy(() => import("../modules/servicos-personalizados/pages/elegibilidade"));
-const ServicosDistribuicao = React.lazy(() => import("../modules/servicos-personalizados/pages/distribuicao-financeira"));
-const ServicosRegras = React.lazy(() => import("../modules/servicos-personalizados/pages/regras-operacionais"));
-const ServicosGeografica = React.lazy(() => import("../modules/servicos-personalizados/pages/disponibilidade-geografica"));
-const ServicosRelatorios = React.lazy(() => import("../modules/servicos-personalizados/pages/relatorios"));
-const ServicosAuditoria = React.lazy(() => import("../modules/servicos-personalizados/pages/auditoria"));
+const ServicosPersonalizadosPage = React.lazy(() => import("../modules/servicos-personalizados/pages"));
+const ServicosPersonalizadosDashboard = React.lazy(() => import("../modules/servicos-personalizados/pages/dashboard"));
 
 /* ======================================================
    RELATÓRIOS DE MOBILIDADE
@@ -586,20 +575,9 @@ const Router: React.FC = () => {
           } />
   
           {/* ===== SERVIÇOS PERSONALIZADOS ===== */}
-          <Route path="servicos-personalizados" element={<ServicosDashboard />} />
-          <Route path="servicos-personalizados/servicos" element={<ServicosLista />} />
-          <Route path="servicos-personalizados/servicos/novo" element={<ServicoFormPage />} />
-          <Route path="servicos-personalizados/servicos/:id" element={<ServicoFormPage />} />
-          <Route path="servicos-personalizados/categorias" element={<ServicosCategorias />} />
-          <Route path="servicos-personalizados/templates" element={<ServicosTemplates />} />
-          <Route path="servicos-personalizados/precificacao" element={<ServicosPrecificacao />} />
-          <Route path="servicos-personalizados/compatibilidades" element={<ServicosCompatibilidades />} />
-          <Route path="servicos-personalizados/elegibilidade" element={<ServicosElegibilidade />} />
-          <Route path="servicos-personalizados/distribuicao-financeira" element={<ServicosDistribuicao />} />
-          <Route path="servicos-personalizados/regras-operacionais" element={<ServicosRegras />} />
-          <Route path="servicos-personalizados/disponibilidade-geografica" element={<ServicosGeografica />} />
-          <Route path="servicos-personalizados/relatorios" element={<ServicosRelatorios />} />
-          <Route path="servicos-personalizados/auditoria" element={<ServicosAuditoria />} />
+          <Route path="servicos-personalizados" element={<ServicosPersonalizadosDashboard />} />
+          <Route path="servicos-personalizados/servicos" element={<ServicosPersonalizadosPage />} />
+          <Route path="servicos-personalizados/*" element={<Navigate to="/servicos-personalizados" replace />} />
   
           {/* ===== RELATÓRIOS DE MOBILIDADE ===== */}
           <Route path="controladoria" element={<ControladoriaDashboard />} />
