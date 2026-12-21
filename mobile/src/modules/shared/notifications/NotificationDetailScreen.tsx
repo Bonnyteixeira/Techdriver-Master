@@ -5,6 +5,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { AlertTriangle, RotateCw } from 'lucide-react-native';
 import { useTheme, ThemeColors } from '@shared/theme';
 import { ScreenBackground, ScreenHeader, LOGO_SAFE_TOP } from '@shared/components';
+import { Routes } from '@navigation/routes';
 import { Notif, NotifType, TYPE_ICON, TYPE_LABEL } from './NotificationsScreen';
 import { notificationsService } from './notifications.service';
 
@@ -22,6 +23,7 @@ function inferType(referenceType: string | null): NotifType {
     case 'motorista_mensagem': return 'alert';
     case 'motorista_status': return 'system';
     case 'progressao': return 'system';
+    case 'SERVICO_PERSONALIZADO': return 'system';
     case 'notification_campaign': return 'promo';
     default: return 'ride';
   }
@@ -58,6 +60,7 @@ export default function NotificationDetailScreen() {
           fullDate: new Date(raw.createdAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }),
           read: true,
           senderName: raw.senderName ?? 'Sistema TechDriver',
+          referenceType: raw.referenceType ?? null,
         });
       })
       .catch(() => setError(true))
@@ -128,6 +131,13 @@ export default function NotificationDetailScreen() {
 
         <Text style={s.body}>{notif.body}</Text>
 
+        {/* Novo serviço personalizado da franquia → atalho para ativá-lo. */}
+        {notif.referenceType === 'SERVICO_PERSONALIZADO' && (
+          <TouchableOpacity style={s.ctaBtn} onPress={() => navigation.navigate(Routes.DRIVER_MY_SERVICES)} activeOpacity={0.85}>
+            <Text style={s.ctaText}>Ativar em Meus serviços</Text>
+          </TouchableOpacity>
+        )}
+
         <View style={s.senderBox}>
           <Text style={s.senderLabel}>Remetente</Text>
           <Text style={s.senderValue}>{notif.senderName}</Text>
@@ -150,6 +160,8 @@ function createStyles(c: ThemeColors) {
       borderRadius: 14, marginTop: 4,
     },
     retryText: { fontSize: 13, fontWeight: '700', color: c.black },
+    ctaBtn: { backgroundColor: c.turquoise, borderRadius: 14, paddingVertical: 14, alignItems: 'center', marginTop: 24 },
+    ctaText: { fontSize: 15, fontWeight: '700', color: c.black },
 
     iconWrap: {
       width: 56, height: 56, borderRadius: 28,

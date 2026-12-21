@@ -133,6 +133,8 @@ export const Routes = {
   DRIVER_WALLET: 'DriverWallet',
   // MEN-11 / TELA-41 — Meu Plano e Pagamentos (modalidade, boletos, Pix da diária).
   DRIVER_PLAN_AND_PAYMENTS: 'DriverPlanAndPayments',
+  // "Meus serviços": o motorista ativa os serviços personalizados que oferece (destino do push SERVICO_PERSONALIZADO).
+  DRIVER_MY_SERVICES: 'DriverMyServices',
   DRIVER_REFERRALS: 'DriverReferrals',
   DRIVER_EARNINGS: 'DriverEarnings',
   DRIVER_FAQ: 'DriverFAQ',

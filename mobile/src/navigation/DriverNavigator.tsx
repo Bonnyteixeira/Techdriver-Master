@@ -72,6 +72,7 @@ export default function DriverNavigator() {
       <Stack.Screen name={Routes.DRIVER_HISTORY} getComponent={() => require('@modules/driver/history/HistoryScreen').default} />
       <Stack.Screen name={Routes.DRIVER_WALLET} getComponent={() => require('@modules/driver/wallet/WalletScreen').default} />
       <Stack.Screen name={Routes.DRIVER_PLAN_AND_PAYMENTS} getComponent={() => require('@modules/driver/plano/MeuPlanoScreen').default} />
+      <Stack.Screen name={Routes.DRIVER_MY_SERVICES} getComponent={() => require('@modules/driver/meus-servicos/MeusServicosScreen').default} />
       <Stack.Screen name={Routes.DRIVER_REFERRALS} getComponent={() => require('@modules/shared/referrals/ReferralsScreen').default} />
       <Stack.Screen name={Routes.DRIVER_EARNINGS} getComponent={() => require('@modules/driver/earnings/EarningsScreen').default} />
       <Stack.Screen name={Routes.DRIVER_FAQ} getComponent={() => require('@modules/shared/faq/FAQScreen').default} />

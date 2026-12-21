@@ -141,6 +141,8 @@ export const Endpoints = {
   VEICULO_ME_FOTO: (fotoId: string) => `/veiculos/me/fotos/${fotoId}`,
   VEICULO_ME_FOTO_TIPO: (tipo: string) => `/veiculos/me/fotos/${encodeURIComponent(tipo)}`,
   MOTORISTA_ME_SERVICOS: '/motoristas/me/servicos-personalizados',
+  // "Meus serviços": todos os serviços ativos da franquia + o que o motorista aceita (GET); salvar = PUT em MOTORISTA_ME_SERVICOS.
+  MOTORISTA_ME_SERVICOS_DISPONIVEIS: '/motoristas/me/servicos-personalizados/disponiveis',
   MOTORISTA_ME_ATIVIDADES: '/motoristas/me/atividades',
   MOTORISTA_ME_PROFILE: '/motoristas/me/profile',
   MOTORISTA_ME_PROFILE_PHOTO: '/motoristas/me/profile/photo',

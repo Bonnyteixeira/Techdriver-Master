@@ -24,6 +24,7 @@ const dict: Partial<Record<TranslationKey, string>> = {
   'menu.lostFound': 'Lost & found',
   'menu.pendingRatings': 'Pending ratings',
   'menu.planPayments': 'My Plan and Payments',
+  'menu.myServices': 'My services',
   'menu.progression': 'My progression',
   'menu.performance': 'My performance',
   'menu.about': 'About',

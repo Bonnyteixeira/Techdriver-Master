@@ -22,6 +22,8 @@ export interface Notif {
   fullDate: string;
   read: boolean;
   senderName: string;
+  /** Origem do aviso (ex.: SERVICO_PERSONALIZADO) — o detalhe usa para mostrar um atalho. */
+  referenceType?: string | null;
 }
 
 // O backend não guarda uma "categoria visual" (ride/promo/payment/system/
@@ -39,6 +41,7 @@ function inferType(referenceType: string | null): NotifType {
     case 'motorista_mensagem': return 'alert';
     case 'motorista_status': return 'system';
     case 'progressao': return 'system';
+    case 'SERVICO_PERSONALIZADO': return 'system';
     case 'notification_campaign': return 'promo';
     default: return 'ride';
   }
@@ -66,6 +69,7 @@ function mapNotification(raw: RawNotification): Notif {
     fullDate: new Date(raw.createdAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }),
     read: raw.isRead,
     senderName: raw.senderName ?? 'Sistema TechDriver',
+    referenceType: raw.referenceType ?? null,
   };
 }
 

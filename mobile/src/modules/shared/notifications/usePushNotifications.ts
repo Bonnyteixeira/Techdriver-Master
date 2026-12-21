@@ -159,6 +159,12 @@ export function usePushNotifications() {
         navegarNoApp(Routes.DRIVER_HOME);
         return;
       }
+      // "Novo serviço disponível" (a franquia criou/reativou um serviço
+      // personalizado) abre direto a tela onde o motorista o ativa.
+      if (data?.type === 'SERVICO_PERSONALIZADO' && isDriver) {
+        navegarNoApp(Routes.DRIVER_MY_SERVICES);
+        return;
+      }
       // P0-22 / PUSH-03 — "nenhum motorista encontrado" abre a tela de
       // tentar de novo, não o detalhe genérico da notificação.
       const semMotorista = !isDriver ? rotaDoPushPassageiro(data) : null;

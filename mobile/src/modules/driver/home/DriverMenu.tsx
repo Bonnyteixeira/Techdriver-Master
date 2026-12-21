@@ -23,6 +23,15 @@ function MIcon({ name, color }: { name: string; color?: string }) {
   const S = 20;
 
   switch (name) {
+    case 'services':
+      return (
+        <View style={{ width: S, height: S, alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ width: 17, height: 17, borderRadius: 8.5, borderWidth: bw, borderColor: c, alignItems: 'center', justifyContent: 'center' }}>
+            <View style={{ width: bw, height: 8, backgroundColor: c }} />
+            <View style={{ position: 'absolute', width: 8, height: bw, backgroundColor: c }} />
+          </View>
+        </View>
+      );
     case 'bell':
       return (
         <View style={{ width: S, height: S, alignItems: 'center', justifyContent: 'flex-end' }}>
@@ -433,6 +442,7 @@ function DriverMenu({ visible, onClose, onNavigate }: DriverMenuProps) {
             <MenuItem icon="chat" label={t('menu.pendingRatings')} onPress={() => nav(Routes.DRIVER_RATE_PASSENGER_LATER)} />
             <MenuItem icon="wallet" label={t('menu.wallet')} onPress={() => nav(Routes.DRIVER_WALLET)} />
             <MenuItem icon="card" label={t('menu.planPayments')} onPress={() => nav(Routes.DRIVER_PLAN_AND_PAYMENTS)} />
+            <MenuItem icon="services" label={t('menu.myServices')} onPress={() => nav(Routes.DRIVER_MY_SERVICES)} />
             <MenuItem icon="add-user" label={t('menu.referrals')} onPress={() => nav(Routes.DRIVER_REFERRALS)} />
             <MenuItem icon="car" label={t('menu.vehicleInfo')} onPress={() => nav(Routes.DRIVER_VEHICLE)} />
             <MenuItem icon="chart" label={t('menu.earnings')} onPress={() => nav(Routes.DRIVER_EARNINGS)} />
