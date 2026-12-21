@@ -226,7 +226,14 @@ Exemplos:
 - Ar Condicionado
 - Bagagem
 
-Selecionados antes da corrida.
+**Passageiro:** seleciona antes da corrida; cada serviço tem preço fixo, somado ao valor da corrida. A lista vem do painel da franquia — nada fixo no app.
+
+**Motorista:**
+
+- escolhe os serviços que oferece na etapa de serviços do cadastro;
+- pode mudar a qualquer momento na tela **"Meus serviços"** (menu do motorista), que mostra o valor de cada serviço;
+- quando a franquia cria um serviço novo, recebe o push "Novo serviço disponível", que abre "Meus serviços";
+- só recebe corridas com serviços que ativou.
 
 ---
 

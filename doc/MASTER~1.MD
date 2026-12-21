@@ -407,10 +407,16 @@ Empresas e centros de custo.
 
 **Subpáginas**
 
-- Serviços
-- Preços
-- Categorias
-- Ativações
+- **Dashboard** (abre primeiro — centro de operação do módulo)
+  - Filtro de período (hoje, 7/30/90 dias, este mês, 12 meses ou datas livres)
+  - Indicadores: receita, corridas com serviço, ticket médio, % das corridas, adesão de motoristas (com variação contra o período anterior)
+  - Os 6 serviços mais vendidos, com evolução acumulada
+  - Catálogo e pontos de atenção (serviço ativo sem motorista, serviço sem venda, adesão baixa)
+  - Evolução da receita, serviços mais utilizados, divisão motoristas × franquia, desempenho por serviço
+  - Ranking das franquias (só a Matriz, na visão "Toda a Rede")
+- **Serviços** — cartões com preço, status e métricas; criar/editar numa janela (nome, descrição, preço fixo, ícone, cor, disponível no app)
+
+Preço é sempre fixo em reais; a divisão da receita segue a modalidade do motorista (`FINANCIAL_RULES.md` §5).
 
 ---
 

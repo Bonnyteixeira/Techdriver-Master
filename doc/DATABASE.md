@@ -315,30 +315,38 @@ Tabela:
 
 ## 18. SERVIÇOS PERSONALIZADOS
 
-Tabela:
-
-- custom_services
-
-Campos:
+Tabela: `custom_services` (um serviço por franquia)
 
 ```sql
 id
 tenant_id
-name
-description
-pricing_type
-price
-status
+nome
+descricao
+icone            -- nome do ícone (o mesmo usado no app)
+cor
+ordem
+status           -- ATIVO | INATIVO | ARQUIVADO (excluir = arquivar)
+disponibilidade  -- sempre AMBOS (passageiro escolhe, motorista aceita)
+config           -- JSONB: { "precificacao": { "tipo": "FIXO", "valor": 8.00 } }
+created_at
+updated_at
 ```
 
-Tabela:
+Colunas legadas, não usadas pelo modelo atual: `nome_interno`, `codigo`, `categoria_id`, `utilizacao`, `receita`. As métricas reais vêm do fechamento das corridas.
 
-- ride_services
+Tabela: `driver_service_options` — serviços que cada motorista aceitou oferecer
 
-Relaciona:
+```sql
+id
+tenant_id
+driver_id
+service_option_id   -- custom_services.id
+active
+```
 
-- Corrida
-- Serviço
+Vínculo com a corrida: `corridas.service_option_ids` (JSONB, ids escolhidos pelo passageiro). O rateio cobrado de cada serviço fica em `settlement_outbox.payload.splitsServicosPersonalizados`.
+
+Não existe tabela `ride_services`: o vínculo é a coluna `corridas.service_option_ids`.
 
 ---
 

@@ -72,7 +72,7 @@ Suporta múltiplos modelos operacionais:
 
 ### Serviços Personalizados
 
-Permite criação ilimitada de serviços adicionais.
+Permite criação ilimitada de serviços adicionais, cada um com preço fixo somado à corrida. A franquia cria no painel e o serviço aparece no app na hora; o motorista escolhe quais oferece, e o Dashboard do módulo acompanha receita, evolução e ranking das franquias.
 
 Exemplos:
 

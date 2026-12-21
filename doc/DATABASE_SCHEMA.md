@@ -237,18 +237,36 @@ active
 
 ## 13. SERVIÇOS PERSONALIZADOS
 
-Tabela: `custom_services`
-
-Campos:
+Tabela: `custom_services` (um serviço por franquia)
 
 ```sql
 id
 tenant_id
-name
-description
-price
+nome
+descricao
+icone            -- nome do ícone (o mesmo usado no app)
+cor
+ordem
+status           -- ATIVO | INATIVO | ARQUIVADO (excluir = arquivar)
+disponibilidade  -- sempre AMBOS (passageiro escolhe, motorista aceita)
+config           -- JSONB: { "precificacao": { "tipo": "FIXO", "valor": 8.00 } }
+created_at
+updated_at
+```
+
+Colunas legadas, não usadas pelo modelo atual: `nome_interno`, `codigo`, `categoria_id`, `utilizacao`, `receita`. As métricas reais vêm do fechamento das corridas.
+
+Tabela: `driver_service_options` — serviços que cada motorista aceitou oferecer
+
+```sql
+id
+tenant_id
+driver_id
+service_option_id   -- custom_services.id
 active
 ```
+
+Vínculo com a corrida: `corridas.service_option_ids` (JSONB, ids escolhidos pelo passageiro). O rateio cobrado de cada serviço fica em `settlement_outbox.payload.splitsServicosPersonalizados`.
 
 ---
 
@@ -291,7 +309,7 @@ Status: enum canônico é `backend/src/corridas/entities/corrida.entity.ts` (nã
 
 ## 15. RIDE_SERVICES
 
-Tabela: `ride_services`
+Tabela: `ride_services` — **não existe na implementação.** A corrida guarda os serviços escolhidos em `corridas.service_option_ids` (ver §13).
 
 Relaciona: corrida e serviços personalizados
 

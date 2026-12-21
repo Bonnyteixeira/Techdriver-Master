@@ -108,29 +108,26 @@ Exemplo:
 
 ## 5. SERVIÇOS PERSONALIZADOS
 
-Cada franquia configura:
+A franquia configura **só o preço**, sempre fixo em reais por corrida. O valor é somado à corrida quando o passageiro escolhe o serviço.
 
-- Preço
-- Modelo Financeiro
-- Distribuição
+**Distribuição** — segue a modalidade de cobrança do motorista (regra única do sistema; não existe divisão por serviço):
 
-**Distribuição**
+| Modalidade do motorista | Franquia | Motorista |
+|---|---|---|
+| Comissão (porcentagem) | % acordado no plano do motorista | o restante |
+| Híbrido | % acordado no plano (a parte percentual) | o restante |
+| Mensalista | 0% | 100% |
+| Diarista | 0% | 100% |
 
-Participantes:
+A Matriz: **não participa** em nenhuma modalidade.
 
-- Motorista
-- Franquia
+**Exemplos** — serviço Pet, R$ 10,00:
 
-A Matriz: Não participa
+- Motorista em comissão de 20%: franquia R$ 2,00 · motorista R$ 8,00
+- Motorista híbrido com 10%: franquia R$ 1,00 · motorista R$ 9,00
+- Motorista mensalista ou diarista: motorista R$ 10,00
 
-**Exemplo**
-
-Serviço: Pet — Valor: R$ 10
-
-Distribuição:
-
-- Motorista 80%
-- Franquia 20%
+**Implementação:** no fechamento da corrida (`CorridasService`), cada serviço usa `BillingPlansService.resolveSplitHerdadoServico` (plano do motorista; sem plano, o plano ativo da franquia; sem nenhum, 100% motorista). O rateio de cada corrida fica gravado em `settlement_outbox.payload.splitsServicosPersonalizados`, que também alimenta o Dashboard do módulo.
 
 ---
 

@@ -284,6 +284,8 @@ Atualiza:
 
 ## 7. EVENTOS DE SERVIÇOS PERSONALIZADOS
 
+> Implementado hoje: criar ou reativar um serviço gera notificação in-app + push `SERVICO_PERSONALIZADO` aos motoristas da franquia que ainda não o oferecem; toda mutação é auditada (`resource: custom_service`). Os nomes de evento abaixo são o alvo do catálogo, não tópicos de fila existentes.
+
 **service.created**
 
 Atualiza:

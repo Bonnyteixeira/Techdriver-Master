@@ -283,7 +283,9 @@ Passageiro seleciona:
 
 Evento: `service.added`
 
-Atualiza: Valor Corrida
+Atualiza: Valor Corrida (soma o preço fixo de cada serviço)
+
+Do lado do motorista: ao criar ou reativar um serviço, a franquia avisa os motoristas que ainda não o oferecem — notificação in-app + push com `type: SERVICO_PERSONALIZADO`, que abre a tela "Meus serviços" do app.
 
 ---
 

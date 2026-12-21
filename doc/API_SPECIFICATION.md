@@ -373,22 +373,39 @@ PUT /categories/:id
 
 ## 17. MÓDULO SERVIÇOS PERSONALIZADOS
 
-**Listar**
+Prefixo `/api/v1`. Painel: papéis Matriz escolhem a franquia por `?tenantId=` / `:tenantId`; papéis de franquia ficam sempre travados no próprio tenant do JWT.
+
+**Painel — serviços**
 
 ```http
-GET /services
+GET    /custom-services?tenantId=          # lista + motoristasAceitaram, corridas30d, receita30d, ultimoUso
+POST   /custom-services/:tenantId          # { nome, descricao?, icone?, cor?, valor, status? }
+PATCH  /custom-services/:id                # mesmos campos, todos opcionais
+PATCH  /custom-services/:id/status         # { status: ATIVO | INATIVO | ARQUIVADO }  (ARQUIVADO = excluir)
 ```
 
-**Criar**
+`valor` é o preço fixo em R$ (0,01 a 999,99). Criar ativo ou reativar um serviço avisa os motoristas da franquia (notificação + push `SERVICO_PERSONALIZADO`).
+
+**Painel — dashboard**
 
 ```http
-POST /services
+GET /custom-services/dashboard?tenantId=&de=AAAA-MM-DD&ate=AAAA-MM-DD
 ```
 
-**Atualizar**
+Padrão: últimos 30 dias; máximo 1 ano (400 se inválido). Devolve receita, divisão motoristas × franquia, corridas com serviço, ticket médio, variação contra o período anterior de mesmo tamanho, adesão de motoristas, evolução (`serie`, por dia/semana/mês conforme o tamanho do período), desempenho por serviço e — só na visão de rede da Matriz — o ranking das franquias.
+
+**App do passageiro**
 
 ```http
-PUT /services/:id
+GET /passengers/me/available-services      # serviços ativos da franquia, para escolher na corrida
+```
+
+**App do motorista**
+
+```http
+GET /drivers/registration/service-options                  # etapa de serviços do cadastro
+GET /motoristas/me/servicos-personalizados/disponiveis     # "Meus serviços": todos os ativos + aceito
+PUT /motoristas/me/servicos-personalizados                 # { servicoIds: string[] } — lista completa aceita
 ```
 
 ---

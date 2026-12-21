@@ -372,11 +372,13 @@ Pode bloquear:
 
 Conectado com:
 
-- Corridas
-- Financeiro
-- Analytics
+- Corridas (o passageiro escolhe; o despacho exige motorista que aceitou o serviço)
+- Motoristas (aceite no cadastro e em "Meus serviços")
+- Planos de cobrança do motorista (definem a divisão da receita)
+- Notificações (aviso de novo serviço aos motoristas)
+- Financeiro e Analytics
 
-Ao ser contratado: adiciona valor à corrida
+Ao ser contratado: adiciona o preço fixo do serviço ao valor da corrida
 
 ---
 

@@ -92,7 +92,7 @@ Exemplo: SUV → somente veículos SUV
 
 **Serviços Personalizados**
 
-Exemplo: Pet, Wi-Fi, Bagagem Extra — somente motoristas compatíveis.
+Exemplo: Pet, Wi-Fi, Bagagem Extra — somente motoristas que aceitaram **todos** os serviços pedidos (cadastro ou "Meus serviços" no app).
 
 **Geofence**
 

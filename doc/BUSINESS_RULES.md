@@ -211,46 +211,44 @@ Várias regras válidas combinam pelo `modo_combinacao` do tenant: `SOMA` (padr�
 
 ## 14. SERVIÇOS PERSONALIZADOS
 
-Cada franquia possui autonomia total.
+Extras que aumentam a receita da corrida (ex.: Pet, Wi-Fi, Ar-condicionado, Compras, Bagagem Extra, Cadeirinha).
 
-Pode:
+**Quem configura:** a própria franquia (autonomia total — criar, editar, excluir, ativar e pausar). A Matriz só cria em nome de uma franquia escolhida na barra "Visualização da Rede".
 
-- Criar
-- Editar
-- Excluir
-- Ativar
-- Desativar
+**Preço:** sempre **fixo em reais** por corrida (ex.: Wi-Fi R$ 8,00). Não há preço por km, por minuto nem percentual.
 
-Exemplos:
+**Fluxo:**
 
-- Pet
-- Wi-Fi
-- Ar-condicionado
-- Compras
-- Bagagem Extra
-- Cadeirinha
+1. A franquia cria o serviço no painel. Ativo, ele aparece **automaticamente** no app — para o passageiro escolher e para o motorista aceitar.
+2. O passageiro marca os serviços ao pedir a corrida; o valor de cada um é **somado ao valor da corrida**.
+3. O despacho só oferece a corrida a motoristas que aceitaram **todos** os serviços pedidos.
+4. O motorista aceita os serviços que oferece:
+   - no **cadastro** (etapa de serviços do autocadastro);
+   - a qualquer momento na tela **"Meus serviços"** do app.
+5. Serviço criado (ou reativado) depois do cadastro: os motoristas da franquia que ainda não o oferecem recebem **notificação + push** "Novo serviço disponível", que abre direto "Meus serviços".
+
+**Excluir:** arquiva o serviço (some do app do passageiro e do motorista); corridas antigas continuam mostrando o serviço no recibo.
 
 ---
 
 ## 15. COMPATIBILIDADE DE SERVIÇOS
 
-Serviços podem exigir:
-
-- Categoria
-- Veículo
-- Motorista
-- Documentação
+Não há regras de compatibilidade por serviço (categoria, veículo, documentação, área geográfica). A única condição é o motorista ter aceitado o serviço (ver §14). Decisão de produto de 2026-12: o modelo anterior, com compatibilidades, elegibilidade e regras operacionais por serviço, era difícil de configurar e foi removido.
 
 ---
 
 ## 16. DISTRIBUIÇÃO FINANCEIRA DOS SERVIÇOS
 
-A Matriz não participa da divisão.
+A Matriz não participa da divisão. A receita de cada serviço segue **a modalidade de cobrança do motorista** que fez a corrida — não há divisão configurada por serviço:
 
-Participantes:
+| Modalidade do motorista | Franquia | Motorista |
+|---|---|---|
+| Comissão (porcentagem) | % acordado no plano | o restante |
+| Híbrido | % acordado no plano | o restante |
+| Mensalista | 0% | 100% |
+| Diarista | 0% | 100% |
 
-- Motorista
-- Franquia
+Detalhes e exemplo em `FINANCIAL_RULES.md` §5.
 
 ---
 
