@@ -44,9 +44,7 @@ const ConfiguracoesPassageiros: React.FC = () => {
         <SectionCard title="Cadastro">
           <div className="space-y-2">
             <CheckRow label="Permitir Auto Cadastro" checked={config.permitirAutoCadastro} onChange={(v) => update("permitirAutoCadastro", v)} />
-            <CheckRow label="Permitir Cadastro Manual" checked={config.permitirCadastroManual} onChange={(v) => update("permitirCadastroManual", v)} />
-            <CheckRow label="Exigir Aprovação Manual" checked={config.exigirAprovacaoManual} onChange={(v) => update("exigirAprovacaoManual", v)} />
-          </div>
+            <CheckRow label="Permitir Cadastro Manual" checked={config.permitirCadastroManual} onChange={(v) => update("permitirCadastroManual", v)} />          </div>
         </SectionCard>
 
         <SectionCard title="Segurança">

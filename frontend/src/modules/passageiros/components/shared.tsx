@@ -10,8 +10,6 @@ import GlobalHelp from "../../../components/help/GlobalHelp";
 const TABS = [
   { label: "Dashboard", to: "/passageiros", end: true },
   { label: "Passageiros", to: "/passageiros/lista" },
-  { label: "Novo Passageiro", to: "/passageiros/novo" },
-  { label: "Aprovações", to: "/passageiros/aprovacoes" },
   { label: "Avaliações", to: "/passageiros/avaliacoes" },
   { label: "Cupons Vinculados", to: "/passageiros/cupons-vinculados" },
   { label: "Bloqueios e Suspensões", to: "/passageiros/bloqueios-suspensoes" },

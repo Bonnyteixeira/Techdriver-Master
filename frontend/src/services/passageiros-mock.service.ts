@@ -13,8 +13,6 @@ import { listarAvaliacoes } from "./ratings.service";
 import { listarMotoristas } from "./motoristas.service";
 import { listarPassageiros } from "./passageiros.service";
 
-export type StatusAprovacao = "PENDENTE" | "APROVADO" | "REPROVADO";
-
 export type TipoAcaoDisciplinar = "ADVERTENCIA" | "SUSPENSAO" | "BLOQUEIO_PERMANENTE";
 
 export interface AcaoDisciplinar {
@@ -57,7 +55,6 @@ export interface CupomVinculado {
 export interface ConfiguracoesModuloPassageiros {
   permitirAutoCadastro: boolean;
   permitirCadastroManual: boolean;
-  exigirAprovacaoManual: boolean;
   exigirMfa: boolean;
   exigirValidacaoTelefone: boolean;
   exigirValidacaoEmail: boolean;
@@ -163,7 +160,6 @@ const KEY_CONFIG = "PASSAGEIROS_CONFIG";
 const DEFAULT_CONFIG: ConfiguracoesModuloPassageiros = {
   permitirAutoCadastro: true,
   permitirCadastroManual: true,
-  exigirAprovacaoManual: false,
   exigirMfa: false,
   exigirValidacaoTelefone: true,
   exigirValidacaoEmail: true,

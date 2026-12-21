@@ -116,7 +116,6 @@ const PassageirosListagem = React.lazy(() => import("../modules/passageiros/page
 const NovoPassageiro = React.lazy(() => import("../modules/passageiros/pages/criar"));
 const EditarPassageiro = React.lazy(() => import("../modules/passageiros/pages/editar"));
 const VisualizarPassageiro = React.lazy(() => import("../modules/passageiros/pages/visualizar"));
-const AprovacoesPassageiros = React.lazy(() => import("../modules/passageiros/pages/aprovacoes"));
 const AvaliacoesPassageiros = React.lazy(() => import("../modules/passageiros/pages/avaliacoes"));
 const CuponsVinculadosPassageiros = React.lazy(() => import("../modules/passageiros/pages/cupons-vinculados"));
 const BloqueiosSuspensoesPassageiros = React.lazy(() => import("../modules/passageiros/pages/bloqueios-suspensoes"));
@@ -632,7 +631,6 @@ const Router: React.FC = () => {
           <Route path="passageiros" element={<PassageirosDashboard />} />
           <Route path="passageiros/lista" element={<PassageirosListagem />} />
           <Route path="passageiros/novo" element={<NovoPassageiro />} />
-          <Route path="passageiros/aprovacoes" element={<AprovacoesPassageiros />} />
           <Route path="passageiros/avaliacoes" element={<AvaliacoesPassageiros />} />
           <Route path="passageiros/cupons-vinculados" element={<CuponsVinculadosPassageiros />} />
           <Route path="passageiros/bloqueios-suspensoes" element={<BloqueiosSuspensoesPassageiros />} />
