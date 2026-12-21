@@ -1,5 +1,5 @@
 import {
-  Controller, Get, Post, Patch, Delete, Body, Param, Query, Req,
+  Controller, Get, Post, Put, Patch, Delete, Body, Param, Query, Req,
   UseGuards, ParseUUIDPipe, ParseEnumPipe, HttpCode, HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
@@ -13,6 +13,7 @@ import { UpdateMyProfileDto } from './dto/update-my-profile.dto';
 import { UpdateMyPhotoDto } from './dto/update-my-photo.dto';
 import { RequestPhoneChangeDto, RequestEmailChangeDto, ConfirmOtpDto } from '../passageiros/dto/change-contact.dto';
 import { SubmitDriverDocumentDto } from './dto/submit-document.dto';
+import { UpdateMeusServicosDto } from './dto/update-meus-servicos.dto';
 import type { Request } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -148,6 +149,26 @@ export class MotoristasController {
     const motorista = await this.motoService.getMe(user.sub);
     const data = await this.motoService.listServiceOptions(motorista.id);
     return { success: true, data };
+  }
+
+  // "Meus serviços" — todos os serviços ativos da franquia com o que o
+  // motorista já aceita oferecer. Rotas de 3 segmentos fixos: não colidem
+  // com ':id/servicos-personalizados'.
+  @Get('me/servicos-personalizados/disponiveis')
+  @Roles(Role.DRIVER)
+  @ApiOperation({ summary: 'Serviços personalizados da franquia do motorista logado, com "aceito" por serviço' })
+  async listarMeusServicos(@CurrentUser('sub') userId: string) {
+    const data = await this.motoService.listarMeusServicos(userId);
+    return { success: true, data };
+  }
+
+  @Put('me/servicos-personalizados')
+  @Roles(Role.DRIVER)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @ApiOperation({ summary: 'Define os serviços personalizados que o motorista logado aceita oferecer (lista completa)' })
+  async salvarMeusServicos(@CurrentUser('sub') userId: string, @Body() dto: UpdateMeusServicosDto) {
+    const data = await this.motoService.salvarMeusServicos(userId, dto.servicoIds);
+    return { success: true, message: 'Serviços atualizados', data };
   }
 
   @Get('me/atividades')

@@ -49,8 +49,19 @@ export class CustomServicesController {
 
   @Get()
   @ApiQuery({ name: 'tenantId', required: false })
+  @ApiOperation({ summary: 'Serviços da franquia com quantos motoristas aceitaram cada um' })
   async list(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string) {
-    const data = await this.svc.list(user, tenantId);
+    const data = await this.svc.listComAdesao(user, tenantId);
+    return { success: true, data };
+  }
+
+  @Get('dashboard')
+  @ApiOperation({ summary: 'Dashboard de Serviços Personalizados: receita, evolução, mais utilizados e adesão no período' })
+  @ApiQuery({ name: 'tenantId', required: false })
+  @ApiQuery({ name: 'de', required: false, description: 'AAAA-MM-DD (padrão: 29 dias antes de "ate")' })
+  @ApiQuery({ name: 'ate', required: false, description: 'AAAA-MM-DD (padrão: hoje)' })
+  async dashboard(@CurrentUser() user: RequestingUser, @Query('tenantId') tenantId?: string, @Query('de') de?: string, @Query('ate') ate?: string) {
+    const data = await this.svc.dashboard(user, tenantId || undefined, { de, ate });
     return { success: true, data };
   }
 

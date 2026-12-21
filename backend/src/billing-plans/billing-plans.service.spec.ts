@@ -215,6 +215,20 @@ describe('BillingPlansService — calculateCommission (RN-QA-004)', () => {
       mockPlanRepo.findOne.mockResolvedValue({ ...makePlan(BillingType.HYBRID, 200), secondaryValue: 7.5 });
       await expect(service.resolveSplitHerdadoServico('tenant-A', 'm1')).resolves.toEqual({ motoristaPct: 92.5, franquiaPct: 7.5 });
     });
+
+    // Regra do sistema para a receita dos serviços personalizados: segue a
+    // modalidade do motorista — Comissão e Híbrido dão à franquia o % acordado;
+    // Mensalista e Diarista ficam com 100% do serviço.
+    it.each([
+      ['Comissão', { ...makePlan(BillingType.COMMISSION, 15) }, { motoristaPct: 85, franquiaPct: 15 }],
+      ['Híbrido', { ...makePlan(BillingType.HYBRID, 200), secondaryValue: 10 }, { motoristaPct: 90, franquiaPct: 10 }],
+      ['Mensalista', { ...makePlan(BillingType.MONTHLY_SUBSCRIPTION, 300) }, { motoristaPct: 100, franquiaPct: 0 }],
+      ['Diarista', { ...makePlan(BillingType.DAILY_FEE, 40) }, { motoristaPct: 100, franquiaPct: 0 }],
+    ])('serviço personalizado com motorista %s', async (_rotulo, plano, esperado) => {
+      mockMotoristaRepo.findOne.mockResolvedValue({ id: 'm1', billingPlanId: 'plan-1' });
+      mockPlanRepo.findOne.mockResolvedValue(plano);
+      await expect(service.resolveSplitHerdadoServico('tenant-A', 'm1')).resolves.toEqual(esperado);
+    });
   });
 
   describe('Fallback — sem plano ativo (RN-MON-001)', () => {

@@ -16,6 +16,7 @@ const mockSvc = {
   updateCategory: jest.fn(),
   removeCategory: jest.fn(),
   list: jest.fn(),
+  listComAdesao: jest.fn(),
   resumo: jest.fn(),
   get: jest.fn(),
   create: jest.fn(),
@@ -70,9 +71,9 @@ describe('CustomServicesController', () => {
   });
 
   it('list repassa o usuário autenticado ao service', async () => {
-    mockSvc.list.mockResolvedValue([{ id: 'srv1' }]);
-    await expect(controller.list(user, 't1')).resolves.toEqual({ success: true, data: [{ id: 'srv1' }] });
-    expect(mockSvc.list).toHaveBeenCalledWith(user, 't1');
+    mockSvc.listComAdesao.mockResolvedValue([{ id: 'srv1', motoristasAceitaram: 3 }]);
+    await expect(controller.list(user, 't1')).resolves.toEqual({ success: true, data: [{ id: 'srv1', motoristasAceitaram: 3 }] });
+    expect(mockSvc.listComAdesao).toHaveBeenCalledWith(user, 't1');
   });
 
   it('resumo repassa o usuário autenticado ao service', async () => {

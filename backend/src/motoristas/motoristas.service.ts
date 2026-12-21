@@ -29,7 +29,7 @@ import { TenantReadinessService } from '../tenants/tenant-readiness.service';
 import { cadastroPainelIncompleto } from './motorista-cadastro.util';
 import { MASTER_ROLES, Role } from '../roles/roles.enum';
 import { resolveTenantScope } from '../common/utils/tenant-scope.util';
-import { CustomService } from '../custom-services/entities/custom-service.entity';
+import { CustomService, CustomServiceDisponibilidade, CustomServiceStatus } from '../custom-services/entities/custom-service.entity';
 import { stripDataUriPrefix, detectImageMime } from '../common/utils/image-upload.util';
 import { HISTORICO_MOTORISTAS, GrupoAtividade } from './atividades.catalogo';
 import { FiltroHistorico, consultarHistorico } from '../common/historico-atividades/historico-atividades';
@@ -898,6 +898,75 @@ export class MotoristasService {
       .map((v) => porId.get(v.serviceOptionId))
       .filter((s): s is CustomService => !!s)
       .map((s) => ({ id: s.id, nome: s.nome, descricao: s.descricao, icone: s.icone, cor: s.cor }));
+  }
+
+  // ─── "Meus serviços" (app do motorista) ───────────────────────────────────
+  // O motorista vê TODOS os serviços personalizados ativos da sua franquia e
+  // liga/desliga os que aceita oferecer, a qualquer momento — não só na Etapa
+  // 05 do autocadastro. É o destino do aviso "Novo serviço disponível"
+  // (CustomServicesService.avisarMotoristas). Motorista e franquia vêm sempre
+  // do JWT, nunca do cliente.
+  private async servicosOfertaveis(tenantId: string): Promise<CustomService[]> {
+    return this.customServiceRepository.find({
+      where: [
+        { tenantId, status: CustomServiceStatus.ATIVO, disponibilidade: CustomServiceDisponibilidade.MOTORISTA },
+        { tenantId, status: CustomServiceStatus.ATIVO, disponibilidade: CustomServiceDisponibilidade.AMBOS },
+      ],
+      order: { ordem: 'ASC', createdAt: 'ASC' },
+    });
+  }
+
+  async listarMeusServicos(userId: string) {
+    const motorista = await this.motoristasRepository.findOne({ where: { userId } });
+    if (!motorista) throw new NotFoundException('Motorista não encontrado para este usuário');
+    const [servicos, vinculos] = await Promise.all([
+      this.servicosOfertaveis(motorista.tenantId),
+      this.driverServiceOptionRepository.find({ where: { driverId: motorista.id, active: true } }),
+    ]);
+    const aceitos = new Set(vinculos.map((v) => v.serviceOptionId));
+    return servicos.map((s) => ({
+      id: s.id,
+      nome: s.nome,
+      descricao: s.descricao ?? null,
+      icone: s.icone,
+      cor: s.cor,
+      valor: Number((s.config?.precificacao as { valor?: number } | undefined)?.valor ?? 0),
+      aceito: aceitos.has(s.id),
+    }));
+  }
+
+  async salvarMeusServicos(userId: string, servicoIds: string[]) {
+    const motorista = await this.motoristasRepository.findOne({ where: { userId } });
+    if (!motorista) throw new NotFoundException('Motorista não encontrado para este usuário');
+    const ofertaveis = await this.servicosOfertaveis(motorista.tenantId);
+    const idsOfertaveis = new Set(ofertaveis.map((s) => s.id));
+    const invalido = servicoIds.find((id) => !idsOfertaveis.has(id));
+    if (invalido) throw new BadRequestException('Serviço indisponível: ele não existe, foi desativado ou é de outra franquia.');
+
+    const escolhidos = new Set(servicoIds);
+    const existentes = await this.driverServiceOptionRepository.find({ where: { driverId: motorista.id } });
+    const porServico = new Map(existentes.map((v) => [v.serviceOptionId, v]));
+    const antes = existentes.filter((v) => v.active && idsOfertaveis.has(v.serviceOptionId)).map((v) => v.serviceOptionId);
+
+    // Só mexe nos serviços ofertáveis hoje: vínculo de serviço desativado pela
+    // franquia fica como está (volta a valer se ela reativar o serviço).
+    for (const servico of ofertaveis) {
+      const quer = escolhidos.has(servico.id);
+      const atual = porServico.get(servico.id);
+      if (atual) {
+        if (atual.active !== quer) await this.driverServiceOptionRepository.update(atual.id, { active: quer });
+      } else if (quer) {
+        await this.driverServiceOptionRepository.save(this.driverServiceOptionRepository.create({
+          tenantId: motorista.tenantId, driverId: motorista.id, serviceOptionId: servico.id, active: true,
+        }));
+      }
+    }
+
+    void this.auditLogsService.log({
+      tenantId: motorista.tenantId, userId, action: 'MOTORISTA_SERVICOS_ATUALIZADOS', resource: 'motorista', resourceId: motorista.id,
+      metadata: { antes, depois: [...escolhidos], descricao: `Motorista ${motorista.name} atualizou os serviços que oferece` },
+    });
+    return this.listarMeusServicos(userId);
   }
 
   // ─── "Meu Perfil" — troca de telefone/e-mail (BR-PERFIL-004/005) ──────────

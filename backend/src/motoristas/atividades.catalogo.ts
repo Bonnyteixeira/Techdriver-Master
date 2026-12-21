@@ -43,6 +43,7 @@ export const CATALOGO_ATIVIDADES: ConfigHistorico<GrupoAtividade>['catalogo'] = 
   MENSAGEM_ENVIADA: { rotulo: 'Mensagem enviada ao motorista', grupo: 'DADOS' },
 
   TROCA_CATEGORIA: { rotulo: 'Categorias alteradas', grupo: 'CATEGORIAS' },
+  MOTORISTA_SERVICOS_ATUALIZADOS: { rotulo: 'Serviços personalizados alterados no app', grupo: 'CATEGORIAS' },
   PROGRESSAO_CATEGORIA_CONCEDIDA: { rotulo: 'Categoria liberada manualmente', grupo: 'CATEGORIAS' },
   PROGRESSAO_CATEGORIA_REMOVIDA: { rotulo: 'Categoria removida manualmente', grupo: 'CATEGORIAS' },
   PROGRESSAO_CATEGORIA_AUTOMATICA: { rotulo: 'Categoria devolvida ao automático', grupo: 'CATEGORIAS' },

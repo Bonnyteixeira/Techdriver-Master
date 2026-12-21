@@ -87,8 +87,8 @@ const mockTxManager = {
   query: jest.fn().mockResolvedValue([]),
 };
 
-const mockDriverServiceOptionRepo = { find: jest.fn().mockResolvedValue([]) };
-const mockCustomServiceRepo = { findBy: jest.fn().mockResolvedValue([]) };
+const mockDriverServiceOptionRepo = { find: jest.fn().mockResolvedValue([]), update: jest.fn().mockResolvedValue(undefined), save: jest.fn(async (d: unknown) => d), create: jest.fn((d: unknown) => d) };
+const mockCustomServiceRepo = { findBy: jest.fn().mockResolvedValue([]), find: jest.fn().mockResolvedValue([]) };
 const mockBillingPlanRepo = { findOne: jest.fn().mockResolvedValue(null) };
 const mockUsersService = { findByEmail: jest.fn().mockResolvedValue(null), update: jest.fn().mockResolvedValue(undefined) };
 const mockTenantsService = { findOne: jest.fn().mockResolvedValue({ id: 'tenant-1', name: 'Franquia', status: 'ATIVO' }) };
@@ -999,6 +999,48 @@ describe('MotoristasService', () => {
       expect(params).toContain('motorista-uuid-1');
       expect(result.data[0].ator).toEqual({ tipo: 'PAINEL', nome: null, papel: null });
       expect(result).not.toHaveProperty('resumo');
+    });
+  });
+
+  describe('"Meus serviços" (app do motorista)', () => {
+    const motorista = { id: 'mot-1', tenantId: 'tenant-1', userId: 'user-mot', name: 'João' };
+    const wifi = { id: '11111111-1111-4111-8111-111111111111', nome: 'Wi-Fi', descricao: null, icone: 'Wifi', cor: '#0055FF', config: { precificacao: { tipo: 'FIXO', valor: 8 } } };
+    const pet = { id: '22222222-2222-4222-8222-222222222222', nome: 'Pet', descricao: 'Aceito pet', icone: 'PawPrint', cor: '#10B981', config: { precificacao: { tipo: 'FIXO', valor: 5 } } };
+
+    beforeEach(() => {
+      mockRepo.findOne.mockResolvedValue(motorista);
+      mockCustomServiceRepo.find.mockResolvedValue([wifi, pet]);
+      mockDriverServiceOptionRepo.update.mockClear();
+      mockDriverServiceOptionRepo.save.mockClear();
+    });
+
+    it('lista os serviços ativos da PRÓPRIA franquia (do JWT) com o valor e o que ele já aceita', async () => {
+      mockDriverServiceOptionRepo.find.mockResolvedValueOnce([]).mockResolvedValueOnce([{ serviceOptionId: wifi.id, active: true }]);
+      mockDriverServiceOptionRepo.find.mockReset();
+      mockDriverServiceOptionRepo.find.mockResolvedValue([{ serviceOptionId: wifi.id, active: true }]);
+
+      const r = await service.listarMeusServicos('user-mot');
+
+      expect(mockRepo.findOne).toHaveBeenCalledWith({ where: { userId: 'user-mot' } });
+      const where = mockCustomServiceRepo.find.mock.calls[0][0].where;
+      expect(where.every((w: any) => w.tenantId === 'tenant-1' && w.status === 'ATIVO')).toBe(true);
+      expect(r).toEqual([
+        expect.objectContaining({ id: wifi.id, valor: 8, aceito: true }),
+        expect.objectContaining({ id: pet.id, valor: 5, aceito: false }),
+      ]);
+    });
+
+    it('salvar liga o novo, desliga o que saiu da lista e não aceita serviço de fora da franquia', async () => {
+      const vinculoWifi = { id: 'v-wifi', serviceOptionId: wifi.id, active: true };
+      mockDriverServiceOptionRepo.find.mockReset();
+      mockDriverServiceOptionRepo.find.mockResolvedValue([vinculoWifi]);
+
+      await service.salvarMeusServicos('user-mot', [pet.id]);
+
+      expect(mockDriverServiceOptionRepo.update).toHaveBeenCalledWith('v-wifi', { active: false });
+      expect(mockDriverServiceOptionRepo.save).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 'tenant-1', driverId: 'mot-1', serviceOptionId: pet.id, active: true }));
+
+      await expect(service.salvarMeusServicos('user-mot', ['33333333-3333-4333-8333-333333333333'])).rejects.toThrow('Serviço indisponível');
     });
   });
 });

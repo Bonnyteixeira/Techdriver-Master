@@ -1,6 +1,7 @@
-import { IsString, IsOptional, IsEnum, IsInt, IsUUID, IsObject, MaxLength } from 'class-validator';
+import { IsString, IsOptional, IsEnum, IsInt, IsNumber, Min, Max, MaxLength, Matches } from 'class-validator';
+import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { CustomServiceDisponibilidade, CustomServiceStatus } from '../entities/custom-service.entity';
+import { CustomServiceStatus } from '../entities/custom-service.entity';
 import { CustomServiceCategoryStatus } from '../entities/custom-service-category.entity';
 
 export class CreateCustomServiceCategoryDto {
@@ -19,39 +20,35 @@ export class UpdateCustomServiceCategoryDto {
   @ApiPropertyOptional({ enum: CustomServiceCategoryStatus }) @IsOptional() @IsEnum(CustomServiceCategoryStatus) status?: CustomServiceCategoryStatus;
 }
 
+// Modelo simples (2026-12): nome, descrição, ícone, cor e PREÇO FIXO em reais.
+// A configuração avançada (`config` livre) não é mais aceita — o servidor
+// monta `config.precificacao` a partir de `valor`. Passageiro e motorista
+// sempre enxergam o serviço (disponibilidade AMBOS), por isso ela também
+// não é mais um campo de entrada.
+const ICONE = /^[A-Za-z]{2,40}$/;
+const COR = /^#[0-9A-Fa-f]{6}$/;
+
 export class CreateCustomServiceDto {
-  @ApiProperty() @IsString() @MaxLength(160) nome: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() nomeInterno?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() codigo?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() descricao?: string;
-  @ApiPropertyOptional() @IsOptional() @IsUUID() categoriaId?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() icone?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() cor?: string;
-  @ApiPropertyOptional() @IsOptional() @IsInt() ordem?: number;
-  @ApiPropertyOptional({ enum: CustomServiceDisponibilidade }) @IsOptional() @IsEnum(CustomServiceDisponibilidade) disponibilidade?: CustomServiceDisponibilidade;
-  @ApiPropertyOptional({ enum: CustomServiceStatus }) @IsOptional() @IsEnum(CustomServiceStatus) status?: CustomServiceStatus;
-  @ApiPropertyOptional({ description: 'Precificação, compatibilidade, distribuição, regras e áreas — estrutura livre' })
-  @IsOptional() @IsObject() config?: Record<string, unknown>;
+  @ApiProperty() @IsString() @MaxLength(60) nome: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(240) descricao?: string;
+  @ApiPropertyOptional({ example: 'Wifi' }) @IsOptional() @IsString() @Matches(ICONE) icone?: string;
+  @ApiPropertyOptional({ example: '#0055FF' }) @IsOptional() @IsString() @Matches(COR) cor?: string;
+  @ApiPropertyOptional() @IsOptional() @IsInt() @Min(0) ordem?: number;
+  @ApiProperty({ description: 'Preço fixo em reais somado à corrida', example: 8 })
+  @Type(() => Number) @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01) @Max(999.99) valor: number;
+  @ApiPropertyOptional({ enum: [CustomServiceStatus.ATIVO, CustomServiceStatus.INATIVO] })
+  @IsOptional() @IsEnum(CustomServiceStatus) status?: CustomServiceStatus;
 }
 
 export class UpdateCustomServiceDto {
-  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(160) nome?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() nomeInterno?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() codigo?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() descricao?: string;
-  @ApiPropertyOptional() @IsOptional() @IsUUID() categoriaId?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() icone?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() cor?: string;
-  @ApiPropertyOptional() @IsOptional() @IsInt() ordem?: number;
-  @ApiPropertyOptional({ enum: CustomServiceDisponibilidade }) @IsOptional() @IsEnum(CustomServiceDisponibilidade) disponibilidade?: CustomServiceDisponibilidade;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(60) nome?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(240) descricao?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @Matches(ICONE) icone?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @Matches(COR) cor?: string;
+  @ApiPropertyOptional() @IsOptional() @IsInt() @Min(0) ordem?: number;
+  @ApiPropertyOptional({ description: 'Preço fixo em reais' })
+  @IsOptional() @Type(() => Number) @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01) @Max(999.99) valor?: number;
   @ApiPropertyOptional({ enum: CustomServiceStatus }) @IsOptional() @IsEnum(CustomServiceStatus) status?: CustomServiceStatus;
-  @ApiPropertyOptional() @IsOptional() @IsObject() config?: Record<string, unknown>;
-  // Gate Final (Achado E — Mass Assignment): `utilizacao`/`receita` eram
-  // aceitos aqui e qualquer TENANT_ADMIN/MANAGER/FRANCHISEE conseguia
-  // fabricar seus próprios KPIs via PATCH, contaminando Dashboard/
-  // Relatórios da franquia inteira (provado ao vivo). Essas colunas só
-  // deveriam refletir consumo real de corridas — hoje nenhum fluxo interno
-  // as escreve (ver comentário em `CustomService`), então removê-las do
-  // DTO público simplesmente fecha o único vetor de escrita que existia,
-  // sem quebrar nenhum caminho legítimo.
+  // Gate Final (Achado E — Mass Assignment): `utilizacao`/`receita` nunca
+  // são aceitos aqui — só refletem consumo real de corridas.
 }

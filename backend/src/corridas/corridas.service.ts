@@ -2926,22 +2926,12 @@ export class CorridasService {
     for (const servico of fare.servicosSolicitados) {
       const valorServico = calcularValorServicoPersonalizado(servico, { tarifaBase: valorBase, distanceKm: kmPreco, timeMin: minPreco });
       if (!(valorServico > 0)) continue;
-      const dist = (servico.config?.distribuicao ?? {}) as { motorista?: number; franquia?: number; herdarSplitPadrao?: boolean };
-      const herdar = dist.herdarSplitPadrao !== false; // default true — mesmo default do frontend (servicoVazio())
-      let motoristaPct: number;
-      let franquiaPct: number;
-      if (herdar) {
-        ({ motoristaPct, franquiaPct } = await this.billingPlansService.resolveSplitHerdadoServico(corrida.tenantId, corrida.motoristaId));
-      } else {
-        // Split manual configurado na tela — nunca lê `dist.matriz`. Se
-        // motorista+franquia não somarem 100 (dado legado), normaliza
-        // proporcionalmente; a Matriz continua recebendo 0 desse valor.
-        const m = Math.min(Math.max(Number(dist.motorista) || 0, 0), 100);
-        const f = Math.min(Math.max(Number(dist.franquia) || 0, 0), 100);
-        const soma = m + f;
-        motoristaPct = soma > 0 ? +((m / soma) * 100).toFixed(4) : 100;
-        franquiaPct = soma > 0 ? +((f / soma) * 100).toFixed(4) : 0;
-      }
+      // Regra do sistema (única): a divisão do serviço segue a modalidade de
+      // cobrança do motorista — Comissão/Híbrido: a franquia fica com o
+      // percentual acordado no plano; Mensalista/Diarista: 100% do motorista.
+      // A Matriz nunca participa. Nenhuma divisão manual por serviço é lida
+      // (a antiga `config.distribuicao` foi removida, migration 1700000299100).
+      const { motoristaPct, franquiaPct } = await this.billingPlansService.resolveSplitHerdadoServico(corrida.tenantId, corrida.motoristaId);
       const valorMotoristaServico = +((valorServico * motoristaPct) / 100).toFixed(2);
       const valorFranquiaServico = +(valorServico - valorMotoristaServico).toFixed(2);
       valorMotoristaServicos = +(valorMotoristaServicos + valorMotoristaServico).toFixed(2);
