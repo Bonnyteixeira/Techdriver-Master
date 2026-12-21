@@ -102,6 +102,23 @@ const DIAS_SEMANA_ISO = ['', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Q
 /** Período do resumo de ganhos — 'custom' usa o intervalo informado (painel: data personalizada). */
 export type PeriodoGanhos = 'today' | 'week' | 'month' | 'custom';
 
+/**
+ * Filtros extras da listagem administrativa (Painel → Corridas). Presente só
+ * quando a chamada vem de GET /corridas; nesse caso a resposta também traz os
+ * nomes já resolvidos (passageiro/motorista/categoria), pra tela não precisar
+ * baixar listas inteiras de pessoas só pra mostrar um nome.
+ */
+export interface ListagemCorridasFiltros {
+  /** Código (início do id), nome do passageiro ou do motorista. */
+  busca?: string;
+  /** Trecho de endereço (origem ou destino) — ex.: cidade ou bairro. */
+  endereco?: string;
+  categoriaId?: string;
+}
+
+/** Escapa curingas do LIKE pra o texto digitado valer literalmente. */
+const likeLiteral = (s: string) => `%${s.trim().replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+
 export interface MinhasFiltros {
   status?: CorridaStatus;
   categoriaId?: string;
@@ -394,6 +411,7 @@ export class CorridasService {
     limit: number | string = DEFAULT_PAGE_LIMIT,
     // Período pela data da solicitação (created_at) — já validado no controller.
     periodo?: { desde?: Date; ate?: Date },
+    listagem?: ListagemCorridasFiltros,
   ) {
     page = safePage(page);
     limit = safePageLimit(limit);
@@ -436,17 +454,40 @@ export class CorridasService {
     if (status) query.andWhere('c.status = :status', { status });
     if (periodo?.desde) query.andWhere('c.created_at >= :desde', { desde: periodo.desde });
     if (periodo?.ate) query.andWhere('c.created_at <= :ate', { ate: periodo.ate });
+    if (listagem?.categoriaId) query.andWhere('c.categoria_id = :categoriaId', { categoriaId: listagem.categoriaId });
+    if (listagem?.endereco?.trim()) {
+      const end = likeLiteral(listagem.endereco);
+      query.andWhere(new Brackets((qb) => {
+        qb.where('c.origem_endereco ILIKE :end', { end }).orWhere('c.destino_endereco ILIKE :end', { end });
+      }));
+    }
+    if (listagem?.busca?.trim()) {
+      const termo = likeLiteral(listagem.busca);
+      // Código = os 8 primeiros caracteres do id mostrados na tela (prefixo).
+      // Só entra quando o texto PARECE um código (hex, ≥4) — senão "ana"
+      // casaria com todo id começando por "a".
+      const bruto = listagem.busca.trim().toLowerCase();
+      const codigo = /^[0-9a-f-]{4,36}$/.test(bruto) ? `${bruto}%` : null;
+      // Subconsultas no MESMO tenant da corrida: o nome nunca casa com pessoa
+      // de outra franquia (defesa em profundidade além do filtro de tenant acima).
+      query.andWhere(new Brackets((qb) => {
+        qb.where('c.passageiro_id IN (SELECT p.id FROM passageiros p WHERE p.tenant_id = c.tenant_id AND p.name ILIKE :termo)', { termo })
+          .orWhere('c.motorista_id IN (SELECT m.id FROM motoristas m WHERE m.tenant_id = c.tenant_id AND m.name ILIKE :termo)', { termo });
+        if (codigo) qb.orWhere('CAST(c.id AS TEXT) LIKE :codigo', { codigo });
+      }));
+    }
 
     // Resumo do período (histórico de um motorista no painel): agregado no banco
     // sobre o MESMO filtro, não só a página exibida.
     const resumoQuery = motoristaId ? query.clone() : null;
 
     const total = await query.getCount();
-    const data = await query
+    const pagina = await query
       .skip((page - 1) * limit)
       .take(limit)
       .orderBy('c.created_at', 'DESC')
       .getMany();
+    const data = listagem ? await this.comNomesDaListagem(pagina) : pagina;
 
     if (!resumoQuery) return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
     const r = await resumoQuery
@@ -462,6 +503,33 @@ export class CorridasService {
       km: Number(Number(r?.km ?? 0).toFixed(1)),
     };
     return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) }, resumo };
+  }
+
+  // Nomes da página da listagem do painel — 3 consultas em lote (nunca N+1),
+  // só sobre os ids da página. Pessoa/categoria de outro tenant não é
+  // resolvida (mesma defesa de enrichComPassageiroECategoria).
+  private async comNomesDaListagem(corridas: Corrida[]) {
+    const ids = <K extends keyof Corrida>(k: K) => [...new Set(corridas.map((c) => c[k]).filter(Boolean))] as string[];
+    const [passageiroIds, motoristaIds, categoriaIds] = [ids('passageiroId'), ids('motoristaId'), ids('categoriaId')];
+    const [passageiros, motoristas, categorias] = await Promise.all([
+      passageiroIds.length ? this.passageirosRepository.find({ where: { id: In(passageiroIds) }, select: { id: true, name: true, tenantId: true } }) : Promise.resolve([]),
+      motoristaIds.length ? this.motoristasRepository.find({ where: { id: In(motoristaIds) }, select: { id: true, name: true, tenantId: true } }) : Promise.resolve([]),
+      categoriaIds.length ? this.serviceCategoriesRepository.find({ where: { id: In(categoriaIds) }, select: { id: true, name: true, tenantId: true } }) : Promise.resolve([]),
+    ]);
+    const mapa = (rows: { id: string; name: string; tenantId?: string | null }[]) => new Map(rows.map((r) => [r.id, r]));
+    const [pMap, mMap, cMap] = [mapa(passageiros), mapa(motoristas), mapa(categorias)];
+    const nome = (m: Map<string, { name: string; tenantId?: string | null }>, id: string | null, tenantId: string, aceitaRede = false) => {
+      const r = id ? m.get(id) : undefined;
+      if (!r) return null;
+      return r.tenantId === tenantId || (aceitaRede && !r.tenantId) ? r.name : null;
+    };
+    return corridas.map((c) => ({
+      ...c,
+      passageiroNome: nome(pMap, c.passageiroId, c.tenantId),
+      motoristaNome: nome(mMap, c.motoristaId, c.tenantId),
+      // Categoria pode ser modelo de rede (tenant nulo) — aceita.
+      categoriaNome: nome(cMap, c.categoriaId, c.tenantId, true),
+    }));
   }
 
   async findOne(id: string, requester?: RequestingUser): Promise<Corrida> {

@@ -187,8 +187,15 @@ export class CorridasController {
     // fuso de quem consulta (Hoje/Semana/Mês/Personalizado do painel).
     @Query('dataInicial') dataInicial?: string,
     @Query('dataFinal') dataFinal?: string,
+    // Listagem do painel (Corridas): busca/endereço/categoria no servidor.
+    @Query('busca') busca?: string,
+    @Query('endereco') endereco?: string,
+    @Query('categoriaId', new ParseUUIDPipe({ optional: true })) categoriaId?: string,
   ) {
     const periodo = periodoDaConsulta(dataInicial, dataFinal);
+    if ((busca?.length ?? 0) > 100 || (endereco?.length ?? 0) > 100) {
+      throw new BadRequestException('Texto de busca muito longo (máx. 100 caracteres)');
+    }
     // DRIVER nunca controla motoristaId por query string aqui — GET / não tem
     // @Roles (é a listagem administrativa geral) mas se um motorista logado
     // chamar, só pode ver as próprias corridas. Ver GET /corridas/minhas pra
@@ -210,7 +217,7 @@ export class CorridasController {
     // de chamar o service (não mexe na lógica de agregação de
     // findAll/getStats/getHeatmapData).
     if (ADMIN_ROLES.includes(user.role)) assertValidTenantIdParam(tenantId);
-    const result = await this.corrService.findAll(user, tenantId, passageiroId, motoristaId, status, +page, +limit, periodo);
+    const result = await this.corrService.findAll(user, tenantId, passageiroId, motoristaId, status, +page, +limit, periodo, { busca, endereco, categoriaId });
     return { success: true, ...result };
   }
 

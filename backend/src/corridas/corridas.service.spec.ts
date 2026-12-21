@@ -3910,6 +3910,60 @@ describe('CorridasService — fluxo crítico (RN-QA-003)', () => {
       expect(mockOcupadosQB.andWhere).not.toHaveBeenCalledWith('c.passageiro_id = :passageiroId', { passageiroId: '__nenhum__' });
     });
 
+    describe('listagem do painel (busca/endereço/categoria + nomes)', () => {
+      // Roda a função interna do Brackets num qb falso e devolve as condições.
+      const condicoesDoBrackets = () => {
+        const brackets = mockOcupadosQB.andWhere.mock.calls.map((c: any[]) => c[0]).filter((a: any) => a?.whereFactory);
+        return brackets.map((b: any) => {
+          const conds: Array<[string, any]> = [];
+          const qb: any = { where: (s: string, p: any) => { conds.push([s, p]); return qb; }, orWhere: (s: string, p: any) => { conds.push([s, p]); return qb; } };
+          b.whereFactory(qb);
+          return conds;
+        });
+      };
+
+      it('nome comum não casa com código (só texto com cara de código usa o prefixo do id)', async () => {
+        await service.findAll(masterAdmin, 'tenant-A', undefined, undefined, undefined, 1, 20, undefined, { busca: 'ana' });
+        const [conds] = condicoesDoBrackets();
+        expect(conds.map((c: any) => c[0]).join(' ')).not.toContain('CAST(c.id AS TEXT)');
+        expect(conds[0][1]).toEqual({ termo: '%ana%' });
+        // pessoa sempre do mesmo tenant da corrida
+        expect(conds[0][0]).toContain('p.tenant_id = c.tenant_id');
+        expect(conds[1][0]).toContain('m.tenant_id = c.tenant_id');
+      });
+
+      it('código (hex) busca pelo prefixo do id; curinga do LIKE digitado vale literalmente', async () => {
+        await service.findAll(masterAdmin, 'tenant-A', undefined, undefined, undefined, 1, 20, undefined, { busca: 'A1B2C3D4', endereco: '50%_off' });
+        const [endereco, busca] = condicoesDoBrackets();
+        expect(endereco[0][1]).toEqual({ end: '%50\\%\\_off%' });
+        expect(busca[2]).toEqual(['CAST(c.id AS TEXT) LIKE :codigo', { codigo: 'a1b2c3d4%' }]);
+      });
+
+      it('filtra por categoria e devolve nomes resolvidos, sem nome de outro tenant', async () => {
+        mockOcupadosQB.getMany.mockResolvedValueOnce([
+          { id: 'c1', tenantId: 'tenant-A', passageiroId: 'p1', motoristaId: 'm1', categoriaId: 'cat-1' },
+          { id: 'c2', tenantId: 'tenant-A', passageiroId: 'p-intruso', motoristaId: null, categoriaId: 'cat-rede' },
+        ]);
+        mockPassageirosRepo.find.mockResolvedValueOnce([{ id: 'p1', name: 'Maria', tenantId: 'tenant-A' }, { id: 'p-intruso', name: 'Outro', tenantId: 'tenant-B' }]);
+        mockMotoristasRepo.find.mockResolvedValueOnce([{ id: 'm1', name: 'João', tenantId: 'tenant-A' }]);
+        mockServiceCategoriesRepo.find.mockResolvedValueOnce([{ id: 'cat-1', name: 'Econômico', tenantId: 'tenant-A' }, { id: 'cat-rede', name: 'Moto', tenantId: null }]);
+
+        const res: any = await service.findAll(masterAdmin, 'tenant-A', undefined, undefined, undefined, 1, 20, undefined, { categoriaId: 'cat-1' });
+
+        expect(mockOcupadosQB.andWhere).toHaveBeenCalledWith('c.categoria_id = :categoriaId', { categoriaId: 'cat-1' });
+        expect(res.data[0]).toEqual(expect.objectContaining({ passageiroNome: 'Maria', motoristaNome: 'João', categoriaNome: 'Econômico' }));
+        expect(res.data[1]).toEqual(expect.objectContaining({ passageiroNome: null, motoristaNome: null, categoriaNome: 'Moto' }));
+      });
+
+      it('chamada interna (sem filtros de listagem) não busca nomes', async () => {
+        mockOcupadosQB.getMany.mockResolvedValueOnce([{ id: 'c1', tenantId: 'tenant-A', passageiroId: 'p1' }]);
+        mockPassageirosRepo.find.mockClear();
+        const res: any = await service.findAll(masterAdmin, 'tenant-A');
+        expect(mockPassageirosRepo.find).not.toHaveBeenCalled();
+        expect(res.data[0].passageiroNome).toBeUndefined();
+      });
+    });
+
     // C-06: teto de paginação.
     it('C-06: limit=999999 é capado em 100', async () => {
       const res = await service.findAll(masterAdmin, 'tenant-A', undefined, undefined, undefined, 1, 999999);

@@ -64,6 +64,12 @@ export interface Corrida {
   createdAt: string;
   updatedAt: string;
 
+  // Nomes já resolvidos pela listagem do painel (GET /corridas) — null quando
+  // não há (ex.: corrida ainda sem motorista).
+  passageiroNome?: string | null;
+  motoristaNome?: string | null;
+  categoriaNome?: string | null;
+
   // Campos do registro completo (GET /corridas/:id) — usados na página de detalhes.
   categoriaId?: string | null;
   paradas?: { endereco: string; lat: number; lng: number; chegadaAt?: string | null }[] | null;
@@ -107,6 +113,11 @@ export async function listarCorridas(params?: {
   /** Instantes ISO — período pela data da solicitação. */
   dataInicial?: string;
   dataFinal?: string;
+  /** Código, nome do passageiro ou do motorista (no servidor). */
+  busca?: string;
+  /** Trecho de endereço de origem ou destino (no servidor). */
+  endereco?: string;
+  categoriaId?: string;
 }): Promise<PaginatedResponse<Corrida> & { resumo?: ResumoPeriodoCorridas }> {
   const { data } = await api.get("/corridas", { params });
   return data as PaginatedResponse<Corrida> & { resumo?: ResumoPeriodoCorridas };

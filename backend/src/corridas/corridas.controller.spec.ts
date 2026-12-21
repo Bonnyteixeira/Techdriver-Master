@@ -80,7 +80,7 @@ describe('CorridasController', () => {
       const tenantIdQuery = '11111111-1111-4111-8111-111111111111';
       const result = await controller.findAll(master, tenantIdQuery, 'p1', 'm1', CorridaStatus.EM_ANDAMENTO, 2 as any, 10 as any);
 
-      expect(mockCorridasService.findAll).toHaveBeenCalledWith(master, tenantIdQuery, 'p1', 'm1', CorridaStatus.EM_ANDAMENTO, 2, 10, undefined);
+      expect(mockCorridasService.findAll).toHaveBeenCalledWith(master, tenantIdQuery, 'p1', 'm1', CorridaStatus.EM_ANDAMENTO, 2, 10, undefined, { busca: undefined, endereco: undefined, categoriaId: undefined });
       expect(result).toEqual({ success: true, data: [{ id: 'c1' }], total: 1 });
     });
 
@@ -96,12 +96,20 @@ describe('CorridasController', () => {
       expect(mockCorridasService.getResumoGanhosMotorista).toHaveBeenLastCalledWith(id, master, 'week', undefined);
     });
 
+    it('listagem do painel: busca/endereço/categoria chegam ao service; texto longo → 400', async () => {
+      mockCorridasService.findAll.mockResolvedValue({ data: [], meta: {} });
+      const cat = '33333333-3333-4333-8333-333333333333';
+      await controller.findAll(master, undefined, undefined, undefined, undefined, 1 as any, 20 as any, undefined, undefined, 'maria', 'Centro', cat);
+      expect(mockCorridasService.findAll).toHaveBeenLastCalledWith(master, undefined, undefined, undefined, undefined, 1, 20, undefined, { busca: 'maria', endereco: 'Centro', categoriaId: cat });
+      await expect(controller.findAll(master, undefined, undefined, undefined, undefined, 1 as any, 20 as any, undefined, undefined, 'x'.repeat(101))).rejects.toThrow(BadRequestException);
+    });
+
     it('período (Hoje/Semana/Mês/Personalizado) chega ao service como datas; inválido ou invertido → 400', async () => {
       mockCorridasService.findAll.mockResolvedValue({ data: [], meta: {} });
       await controller.findAll(master, undefined, undefined, 'm1', undefined, 1 as any, 20 as any, '2026-10-01T03:00:00.000Z', '2026-10-02T02:59:59.999Z');
       expect(mockCorridasService.findAll).toHaveBeenCalledWith(master, undefined, undefined, 'm1', undefined, 1, 20, {
         desde: new Date('2026-10-01T03:00:00.000Z'), ate: new Date('2026-10-02T02:59:59.999Z'),
-      });
+      }, expect.anything());
 
       await expect(controller.findAll(master, undefined, undefined, 'm1', undefined, 1 as any, 20 as any, 'ontem')).rejects.toThrow(BadRequestException);
       await expect(controller.findAll(master, undefined, undefined, 'm1', undefined, 1 as any, 20 as any, '2026-10-05', '2026-10-01')).rejects.toThrow(BadRequestException);

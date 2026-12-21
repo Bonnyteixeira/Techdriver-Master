@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
 import { buscarCorrida, Corrida, listarEventosCorrida, RideEvent } from "../../../services/corridas.service";
+import { Link } from "react-router-dom";
 import { buscarMotorista, Motorista } from "../../../services/motoristas.service";
+import { buscarPassageiro, Passageiro } from "../../../services/passageiros.service";
 import { buscarVeiculo, Veiculo } from "../../../services/veiculos.service";
 import { settingsService } from "../../../services/settings.service";
 import { connectSocket, getSocket } from "../../../services/socket";
@@ -65,12 +67,13 @@ export interface VisualizarCorridaModalProps {
 const VisualizarCorridaModal: React.FC<VisualizarCorridaModalProps> = ({ corridaId, onClose }) => {
   const [corrida, setCorrida] = useState<Corrida | null>(null);
   const [motorista, setMotorista] = useState<Motorista | null>(null);
+  const [passageiro, setPassageiro] = useState<Passageiro | null>(null);
   const [veiculo, setVeiculo] = useState<Veiculo | null>(null);
   const [apiKey, setApiKey] = useState<string | null | undefined>(undefined);
   const [eventos, setEventos] = useState<RideEvent[]>([]);
 
   const { loading } = useCarregamento(() => {
-    if (!corridaId) { setCorrida(null); setMotorista(null); setVeiculo(null); setEventos([]); return; }
+    if (!corridaId) { setCorrida(null); setMotorista(null); setPassageiro(null); setVeiculo(null); setEventos([]); return; }
     settingsService.getAll().then((s) => setApiKey(s.GOOGLE_MAPS_API_KEY || null)).catch(() => setApiKey(null));
     listarEventosCorrida(corridaId).then(setEventos).catch(() => setEventos([]));
     return buscarCorrida(corridaId)
@@ -79,9 +82,10 @@ const VisualizarCorridaModal: React.FC<VisualizarCorridaModalProps> = ({ corrida
         return Promise.all([
           c.motoristaId ? buscarMotorista(c.motoristaId).catch(() => null) : null,
           c.veiculoId ? buscarVeiculo(c.veiculoId).catch(() => null) : null,
+          buscarPassageiro(c.passageiroId).catch(() => null),
         ]);
       })
-      .then(([m, v]) => { setMotorista(m); setVeiculo(v); });
+      .then(([m, v, p]) => { setMotorista(m); setVeiculo(v); setPassageiro(p); });
   }, [corridaId]);
 
   // Linha do tempo ao vivo: entra na sala ride:<id> (mesma sala que o app do
@@ -146,8 +150,13 @@ const VisualizarCorridaModal: React.FC<VisualizarCorridaModalProps> = ({ corrida
             </Bloco>
 
             <Bloco title="Passageiro">
-              <InfoCard label="ID" value={corrida.passageiroId.slice(0, 8).toUpperCase()} />
-              <InfoCard label="—" value="Ver detalhes no módulo Passageiros" />
+              <InfoCard
+                label="Nome"
+                value={passageiro
+                  ? <Link to={`/passageiros/${passageiro.id}`} onClick={onClose} className="text-white hover:text-[#3C82FF] hover:underline">{passageiro.name}</Link>
+                  : "—"}
+              />
+              <InfoCard label="Telefone" value={passageiro?.phone || "—"} />
             </Bloco>
 
             <Bloco title="Motorista">
