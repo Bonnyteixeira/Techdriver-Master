@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
-  AlertTriangle, CheckCircle2, ChevronDown, Clock, Download, Eye, FileImage, FileText, FileX, History, Loader2, Upload, XCircle, ZoomIn, ZoomOut,
+  AlertTriangle, CheckCircle2, ChevronDown, Clock, Download, Eye, FileImage, FileText, FileX, History, Loader2, RefreshCw, Upload, XCircle, ZoomIn, ZoomOut,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../../components/ui/dialog";
 import { CardGlow } from "../../../components/ui/card-glow";
@@ -159,12 +159,71 @@ const lerComoDataUrl = (f: File) => new Promise<string>((ok, erro) => {
   r.readAsDataURL(f);
 });
 
+/** Decisão sobre o envio atual de um documento (tela de Análise de Cadastro). */
+export interface AcoesAnaliseDocumento {
+  aprovar: (documentoId: string) => Promise<void>;
+  /** Abre o diálogo de motivo; a página chama `recarregar` da seção depois de decidir. */
+  reprovar: (documentoId: string, nomeTipo: string) => void;
+  pedirReenvio: (documentoId: string) => Promise<void>;
+}
+
+/** Miniatura da imagem enviada — baixada pela rota autenticada só quando o card entra na tela. */
+const Miniatura: React.FC<{ documentoId: string; titulo: string; onAbrir: () => void }> = ({ documentoId, titulo, onAbrir }) => {
+  const [estado, setEstado] = useState<{ url: string; mime: string } | "erro" | null>(null);
+  const [visivel, setVisivel] = useState(false);
+  const ref = React.useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || visivel) return undefined;
+    const obs = new IntersectionObserver(([e]) => { if (e.isIntersecting) { setVisivel(true); obs.disconnect(); } }, { rootMargin: "200px" });
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [visivel]);
+
+  useEffect(() => {
+    if (!visivel) return undefined;
+    let ativo = true;
+    let criado: string | null = null;
+    documentosEnviadosService.arquivo(documentoId)
+      .then((a) => { criado = a.url; if (ativo) setEstado({ url: a.url, mime: a.mime }); else URL.revokeObjectURL(a.url); })
+      .catch(() => { if (ativo) setEstado("erro"); });
+    return () => { ativo = false; if (criado) URL.revokeObjectURL(criado); };
+  }, [documentoId, visivel]);
+
+  return (
+    <button
+      ref={ref}
+      type="button"
+      onClick={(e) => { e.stopPropagation(); onAbrir(); }}
+      title={`Ampliar ${titulo}`}
+      className="relative flex h-36 w-full items-center justify-center overflow-hidden border-y border-neutral-800/80 bg-black/40"
+    >
+      {estado === null ? (
+        <Loader2 size={18} className="animate-spin text-neutral-600" />
+      ) : estado === "erro" ? (
+        <span className="flex flex-col items-center gap-1 text-[11px] text-neutral-500"><FileX size={18} /> Não foi possível carregar</span>
+      ) : ehImagem(estado.mime) ? (
+        <>
+          <img src={estado.url} alt={titulo} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
+          <span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white"><ZoomIn size={11} /> Ampliar</span>
+        </>
+      ) : (
+        <span className="flex flex-col items-center gap-1 text-xs text-neutral-300"><FileText size={22} className="text-red-300" /> {ehPdf(estado.mime) ? "PDF — clique para abrir" : "Arquivo — clique para abrir"}</span>
+      )}
+    </button>
+  );
+};
+
 const CardDocumento: React.FC<{
   item: SituacaoDocumentoMotorista;
   abrir: (f: FonteDocumento) => void;
   /** Envio pelo painel em nome do motorista (entra "em análise", segue para Aprovações). */
   enviar?: (tipoDocumentoId: string, arquivo: File) => Promise<void>;
-}> = ({ item, abrir, enviar }) => {
+  analise?: AcoesAnaliseDocumento;
+  miniatura?: boolean;
+}> = ({ item, abrir, enviar, analise, miniatura }) => {
+  const [decidindo, setDecidindo] = useState<"aprovar" | "reenvio" | null>(null);
   const [mostrarHistorico, setMostrarHistorico] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [erroEnvio, setErroEnvio] = useState<string | null>(null);
@@ -215,7 +274,11 @@ const CardDocumento: React.FC<{
         </div>
       </div>
 
-      <div className="relative flex-1 space-y-1 px-4 pb-3 text-xs text-neutral-400">
+      {miniatura && podeAbrir && envio && (
+        <Miniatura key={envio.documentoId} documentoId={envio.documentoId} titulo={item.nome} onAbrir={() => abrirEnvio(envio)} />
+      )}
+
+      <div className={`relative flex-1 space-y-1 px-4 pb-3 text-xs text-neutral-400 ${miniatura && podeAbrir ? "pt-3" : ""}`}>
         {item.descricao && <p className="line-clamp-2 text-neutral-500">{item.descricao}</p>}
         {item.exigirFrenteVerso && <p className="text-neutral-500">Exige frente e verso.</p>}
         {envio ? (
@@ -257,6 +320,35 @@ const CardDocumento: React.FC<{
           )}
         </div>
       </div>
+      {analise && envio?.status === "PENDENTE" && (
+        <div className="relative grid grid-cols-3 gap-1.5 border-t border-neutral-800/80 bg-neutral-950/60 p-2" onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            disabled={!!decidindo}
+            onClick={async () => { setDecidindo("aprovar"); try { await analise.aprovar(envio.documentoId); } finally { setDecidindo(null); } }}
+            className="inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-700/50 bg-emerald-500/10 px-2 py-1.5 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
+          >
+            {decidindo === "aprovar" ? <Loader2 size={12} className="animate-spin" /> : <CheckCircle2 size={12} />} Aprovar
+          </button>
+          <button
+            type="button"
+            disabled={!!decidindo}
+            onClick={() => analise.reprovar(envio.documentoId, item.nome)}
+            className="inline-flex items-center justify-center gap-1 rounded-lg border border-red-700/50 bg-red-500/10 px-2 py-1.5 text-[11px] font-semibold text-red-300 transition hover:bg-red-500/20 disabled:opacity-50"
+          >
+            <XCircle size={12} /> Reprovar
+          </button>
+          <button
+            type="button"
+            disabled={!!decidindo}
+            onClick={async () => { setDecidindo("reenvio"); try { await analise.pedirReenvio(envio.documentoId); } finally { setDecidindo(null); } }}
+            title="Reprova este envio pedindo que o motorista mande o arquivo de novo"
+            className="inline-flex items-center justify-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-[11px] font-semibold text-neutral-300 transition hover:border-amber-500/60 hover:text-white disabled:opacity-50"
+          >
+            {decidindo === "reenvio" ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />} Reenvio
+          </button>
+        </div>
+      )}
       {erroEnvio && <p className="relative border-t border-neutral-800/80 px-4 py-2 text-[11px] text-red-300" onClick={(e) => e.stopPropagation()}>{erroEnvio}</p>}
 
       {mostrarHistorico && (
@@ -279,22 +371,41 @@ const CardDocumento: React.FC<{
 
 /* ─── Seção ────────────────────────────────────────────────────────────── */
 
-export const DocumentosMotoristaSection: React.FC<{ motorista: Motorista }> = ({ motorista }) => {
+export const DocumentosMotoristaSection: React.FC<{
+  motorista: Motorista;
+  /** Tela de Análise de Cadastro: aprovar/reprovar/pedir reenvio do envio atual. */
+  analise?: AcoesAnaliseDocumento;
+  /** Mostra a imagem enviada dentro do card (análise). */
+  miniaturas?: boolean;
+  /** Muda para forçar a releitura (ex.: depois de reprovar pelo diálogo da página). */
+  versao?: number;
+  /** Situação carregada — a página monta a Central de Pendências com ela. */
+  onCarregado?: (itens: SituacaoDocumentoMotorista[]) => void;
+}> = ({ motorista, analise, miniaturas, versao = 0, onCarregado }) => {
   const [itens, setItens] = useState<SituacaoDocumentoMotorista[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [aberto, setAberto] = useState<FonteDocumento | null>(null);
+  const avisar = React.useRef(onCarregado);
+  useEffect(() => { avisar.current = onCarregado; });
 
   const { loading, recarregar } = useCarregamento((ativo) => {
     setErro(null);
     return documentosEnviadosService.situacao(motorista.id)
-      .then((r) => { if (ativo()) setItens(r); })
+      .then((r) => { if (ativo()) { setItens(r); avisar.current?.(r); } })
       .catch((e) => {
         if (!ativo()) return;
         const st = (e as { response?: { status?: number } })?.response?.status;
         setItens([]);
         setErro(st === 403 ? "Você não tem permissão para ver os documentos deste motorista." : "Não foi possível carregar os documentos agora.");
       });
-  }, [motorista.id]);
+  }, [motorista.id, versao]);
+
+  // Decisão pelo card: executa e relê a situação (status e histórico mudam).
+  const acoes: AcoesAnaliseDocumento | undefined = analise && {
+    aprovar: async (id) => { await analise.aprovar(id); await recarregar(); },
+    reprovar: analise.reprovar,
+    pedirReenvio: async (id) => { await analise.pedirReenvio(id); await recarregar(); },
+  };
 
   // Envio pelo painel (POST /motoristas/documentos — tenant do motorista e do tipo conferidos no backend).
   // Cria um novo envio "em análise"; os anteriores continuam no histórico do card.
@@ -363,13 +474,27 @@ export const DocumentosMotoristaSection: React.FC<{ motorista: Motorista }> = ({
               </p>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                {itens.map((i) => <CardDocumento key={i.tipoDocumentoId} item={i} abrir={setAberto} enviar={enviar} />)}
+                {itens.map((i) => <CardDocumento key={i.tipoDocumentoId} item={i} abrir={setAberto} enviar={enviar} analise={acoes} miniatura={miniaturas} />)}
               </div>
             )}
 
             {doCadastro.length > 0 && (
               <div className="mt-5 border-t border-neutral-800 pt-4">
                 <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-neutral-500">Arquivos enviados no cadastro inicial</p>
+                {miniaturas ? (
+                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                    {doCadastro.map((a) => (
+                      <button key={a.rotulo} type="button" onClick={() => setAberto({ tipo: "cadastro", url: a.url, titulo: a.rotulo })} className="group overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950 text-left transition hover:-translate-y-0.5 hover:border-[#3C82FF]/60">
+                        <span className="flex h-36 items-center justify-center overflow-hidden bg-black/40">
+                          {URL_CADASTRO_SEGURA.test(a.url) && ehImagem(mimeDeUrl(a.url))
+                            ? <img src={a.url} alt={a.rotulo} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
+                            : <FileText size={22} className="text-neutral-500" />}
+                        </span>
+                        <span className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-neutral-200"><Eye size={13} /> {a.rotulo}</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
                 <div className="flex flex-wrap gap-2">
                   {doCadastro.map((a) => (
                     <button key={a.rotulo} type="button" onClick={() => setAberto({ tipo: "cadastro", url: a.url, titulo: a.rotulo })} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs font-semibold text-neutral-200 transition hover:-translate-y-0.5 hover:border-[#3C82FF]/60 hover:text-white">
@@ -377,6 +502,7 @@ export const DocumentosMotoristaSection: React.FC<{ motorista: Motorista }> = ({
                     </button>
                   ))}
                 </div>
+                )}
               </div>
             )}
           </>

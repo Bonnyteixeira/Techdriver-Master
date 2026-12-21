@@ -11,7 +11,6 @@ import { CardGlow } from "../../../components/ui/card-glow";
 const TABS = [
   { label: "Dashboard", to: "/motoristas", end: true },
   { label: "Motoristas", to: "/motoristas/lista" },
-  { label: "Novo Motorista", to: "/motoristas/novo" },
   { label: "Documentos Obrigatórios", to: "/motoristas/documentos-obrigatorios" },
   { label: "Aprovações", to: "/motoristas/aprovacoes" },
   { label: "Categorias e Níveis", to: "/motoristas/categorias-habilitadas" },

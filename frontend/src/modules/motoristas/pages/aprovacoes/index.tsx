@@ -81,7 +81,13 @@ const Aprovacoes: React.FC = () => {
       ) : (
         <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
           {filtrados.map((m, i) => (
-            <div key={m.id} className={`flex items-center gap-3 px-4 py-2.5 transition hover:bg-neutral-900/60 ${i !== filtrados.length - 1 ? "border-b border-neutral-800" : ""}`}>
+            <div
+              key={m.id}
+              role="link"
+              tabIndex={0}
+              onClick={() => navigate(`/motoristas/aprovacoes/${m.id}`)}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); navigate(`/motoristas/aprovacoes/${m.id}`); } }}
+              className={`flex cursor-pointer items-center gap-3 px-4 py-2.5 transition hover:bg-neutral-900/60 focus-visible:bg-neutral-900/60 focus-visible:outline-none ${i !== filtrados.length - 1 ? "border-b border-neutral-800" : ""}`}>
               {m.profilePhotoUrl ? (
                 <img src={m.profilePhotoUrl} alt={m.name} className="h-9 w-9 shrink-0 rounded-full object-cover" />
               ) : (
@@ -93,13 +99,13 @@ const Aprovacoes: React.FC = () => {
               </div>
               <MotoristaStatusBadge status={m.status} />
               <span className="hidden shrink-0 text-xs text-neutral-500 sm:inline">{new Date(m.createdAt).toLocaleDateString("pt-BR")}</span>
-              <button
-                onClick={() => navigate(`/motoristas/aprovacoes/${m.id}`)}
+              <span
+                aria-hidden="true"
                 title="Analisar Cadastro"
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-300 transition hover:border-blue-500 hover:text-white"
               >
                 <ClipboardCheck size={14} />
-              </button>
+              </span>
             </div>
           ))}
         </div>
