@@ -24,6 +24,8 @@ import { LegalTermsService } from '../legal-terms/legal-terms.service';
 import { PhoneVerificationService } from '../phone-verification/phone-verification.service';
 import { TenantReadinessService } from '../tenants/tenant-readiness.service';
 import { StorageService } from '../storage/storage.service';
+import { NotificationsService } from '../notifications/notifications.service';
+const mockNotifications = { avisarCadastroMotoristaParaAnalise: jest.fn().mockResolvedValue(2) };
 import { VeiculoFoto } from '../veiculos/entities/veiculo-foto.entity';
 const mockStorage = { upload: jest.fn(async (i: any) => ({ url: `stored://${i.folder}/${i.fileName}`, key: `k-${i.fileName}`, provider: 's3' })), delete: jest.fn().mockResolvedValue(undefined) };
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
@@ -76,6 +78,7 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
         { provide: PhoneVerificationService, useValue: mockPhone },
         { provide: TenantReadinessService, useValue: mockReadiness },
         { provide: StorageService, useValue: mockStorage },
+        { provide: NotificationsService, useValue: mockNotifications },
       ],
     }).compile();
 
@@ -226,6 +229,25 @@ describe('DriverRegistrationService — Serviços Personalizados (Etapa 05)', ()
       await service.register(baseDto({ sexo: Sexo.FEMININO }));
 
       expect(repos.motorista.create).toHaveBeenCalledWith(expect.objectContaining({ sexo: Sexo.FEMININO }));
+    });
+
+    it('avisa a equipe que aprova (sino do painel) depois do cadastro concluído', async () => {
+      const { manager } = buildManagerMock();
+      mockDataSource.transaction.mockImplementation((cb: any) => cb(manager));
+      mockNotifications.avisarCadastroMotoristaParaAnalise.mockClear();
+
+      await service.register(baseDto());
+
+      expect(mockNotifications.avisarCadastroMotoristaParaAnalise).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'motorista-1', tenantId: 'tenant-A' }), 'AUTOCADASTRO',
+      );
+    });
+
+    it('cadastro que falha não gera aviso', async () => {
+      mockDataSource.transaction.mockRejectedValueOnce(new Error('falhou'));
+      mockNotifications.avisarCadastroMotoristaParaAnalise.mockClear();
+      await expect(service.register(baseDto())).rejects.toThrow('falhou');
+      expect(mockNotifications.avisarCadastroMotoristaParaAnalise).not.toHaveBeenCalled();
     });
 
     it('cria um vínculo driver_service_options por serviço selecionado, escopado ao tenant do motorista', async () => {

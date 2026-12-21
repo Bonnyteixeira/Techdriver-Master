@@ -34,6 +34,7 @@ import { PhoneVerificationService } from '../phone-verification/phone-verificati
 import { PhoneVerificationPurpose } from '../phone-verification/entities/phone-verification.entity';
 import { PublicoTermo } from '../legal-terms/entities/legal-term.entity';
 import { CompletarCadastroMotoristaDto, RegisterDriverDto } from './dto/register-driver.dto';
+import { NotificationsService } from '../notifications/notifications.service';
 import { cadastroPainelIncompleto } from '../motoristas/motorista-cadastro.util';
 
 // Mapeamento de compatibilidade: ServiceCategory.vehicleType (catálogo dinâmico
@@ -116,6 +117,7 @@ export class DriverRegistrationService {
     private readonly phoneVerificationService: PhoneVerificationService,
     private readonly tenantReadiness: TenantReadinessService,
     private readonly storage: StorageService,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   // F0-04 — imagens do autocadastro passam pelo StorageService (local = data
@@ -658,6 +660,10 @@ export class DriverRegistrationService {
         ? `Motorista ${motorista.name} completou pelo app o cadastro iniciado no painel`
         : `Motorista ${motorista.name} concluiu o autocadastro pelo app` },
     });
+    // Aviso à equipe que aprova (sino do painel + tempo real) — só depois do commit.
+    void this.notificationsService
+      .avisarCadastroMotoristaParaAnalise({ id: motorista.id, name: motorista.name, tenantId: dto.tenantId }, motoristaExistente ? 'COMPLETOU_NO_APP' : 'AUTOCADASTRO')
+      .catch(() => undefined);
     void this.auditLogsService.log({
       tenantId: dto.tenantId, userId: user.id, action: 'CONSENT_RECORDED', resource: 'consent_records', resourceId: user.id, ip,
       metadata: { documentos: ['CONTRATO_PARCERIA', 'LGPD'], origem: motoristaExistente ? 'completar_cadastro_motorista' : 'autocadastro_motorista' },

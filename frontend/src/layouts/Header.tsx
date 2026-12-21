@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import NotificacoesPainel from '../components/NotificacoesPainel';
 import { getFormattedDateTime } from '../utils/dateUtils';
 import { LogOut, ChevronDown, Sun, Moon, Palette, Camera, ImagePlus, Trash2, Loader2, Mail } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
@@ -204,6 +205,9 @@ const Header: React.FC = () => {
 
       {/* Right Side - User Profile */}
       <div className="flex-1 flex justify-end items-center gap-4">
+
+        {/* Avisos do usuário (ex.: novo cadastro de motorista para análise) */}
+        <NotificacoesPainel />
 
         {/* Alternar tema */}
         <button

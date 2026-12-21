@@ -26,6 +26,7 @@ const mockRepo = {
   delete: jest.fn(),
   count: jest.fn(),
   createQueryBuilder: jest.fn(),
+  manager: { query: jest.fn() },
 };
 const mockMotoristaRepo = { update: jest.fn(), findOne: jest.fn() };
 const mockPassageiroRepo = { update: jest.fn(), findOne: jest.fn() };
@@ -107,6 +108,35 @@ describe('NotificationsService', () => {
         await executarComContexto(painel, () => service.create('user-passageiro', 't1', 'Aprovado', 'x'));
         expect(lido()).toBe(painel);
       });
+    });
+  });
+
+  describe('avisarCadastroMotoristaParaAnalise', () => {
+    it('avisa Matriz e gestores da PRÓPRIA franquia, pula quem não tem o módulo Motoristas, roda como rede', async () => {
+      let ctxNaConsulta: unknown;
+      mockRepo.manager.query.mockImplementation(async (sql: string, params: unknown[]) => {
+        ctxNaConsulta = contextoRls();
+        expect(sql).toContain("u.role IN ('MASTER_ADMIN', 'SUPER_ADMIN')");
+        expect(sql).toContain("u.role IN ('TENANT_ADMIN', 'MANAGER') AND u.tenant_id = $1");
+        expect(params).toEqual(['tenant-A']);
+        return [
+          { id: 'matriz-1', tenant_id: 'holding', permissoes: null },
+          { id: 'gestor-A', tenant_id: 'tenant-A', permissoes: { motoristas: { habilitado: true } } },
+          { id: 'sem-modulo', tenant_id: 'tenant-A', permissoes: { motoristas: { habilitado: false } } },
+        ];
+      });
+      mockRepo.create.mockImplementation((v: any) => v);
+      mockRepo.save.mockImplementation(async (v: any) => ({ id: 'n', ...v }));
+
+      const n = await service.avisarCadastroMotoristaParaAnalise({ id: 'mot-1', name: 'João', tenantId: 'tenant-A' }, 'AUTOCADASTRO');
+
+      expect(n).toBe(2);
+      expect((ctxNaConsulta as { tipo?: string })?.tipo).toBe('rede');
+      const salvos = mockRepo.save.mock.calls.map((c: any[]) => c[0]);
+      expect(salvos.map((x: any) => x.userId).sort()).toEqual(['gestor-A', 'matriz-1']);
+      // tenant da notificação = o do destinatário (o sino filtra pelo tenant do JWT dele)
+      expect(salvos.find((x: any) => x.userId === 'matriz-1')).toEqual(expect.objectContaining({ tenantId: 'holding', referenceId: 'mot-1', referenceType: 'MOTORISTA_CADASTRO', title: 'Novo cadastro de motorista' }));
+      expect(mockEventsGateway.notifyUser).toHaveBeenCalledWith('gestor-A', 'notification.new', expect.anything());
     });
   });
 

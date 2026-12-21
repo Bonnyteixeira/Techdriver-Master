@@ -6,7 +6,7 @@ import { Motorista } from '../motoristas/entities/motorista.entity';
 import { Passageiro } from '../passageiros/entities/passageiro.entity';
 import { FcmService } from './fcm.service';
 import { EventsGateway } from '../events/events.gateway';
-import { contextoRls, executarComoTenant } from '../common/rls/rls-context';
+import { contextoRls, executarComoRede, executarComoTenant } from '../common/rls/rls-context';
 
 const SISTEMA_TECHDRIVER = 'Sistema TechDriver';
 
@@ -50,6 +50,39 @@ export class NotificationsService {
     // só reaproveitada aqui. Nunca bloqueia/falha a criação da notificação.
     this.eventsGateway.notifyUser(userId, 'notification.new', this.withSenderFallback({ ...notification }));
     return notification;
+  }
+
+  /**
+   * Aviso à equipe que aprova motoristas: cadastro novo chegou pelo app e
+   * aguarda análise. Destinatários = quem pode agir na aprovação
+   * (MOTORISTA_MGMT_ROLES): Matriz (MASTER/SUPER_ADMIN, enxerga a rede) e
+   * TENANT_ADMIN/MANAGER da PRÓPRIA franquia — nunca de outra. Usuário com o
+   * módulo Motoristas desligado nas permissões fica de fora. Gravado como
+   * notificação in-app (fica no sino do painel até ser lida) e entregue na hora
+   * pelo socket (`notification.new`, sala pessoal). O tenant da notificação é o
+   * do DESTINATÁRIO: a listagem do sino filtra pelo tenant do JWT dele.
+   * Roda como rede (o autocadastro é rota pública, sem usuário logado) e é
+   * melhor-esforço: nunca derruba o cadastro.
+   */
+  async avisarCadastroMotoristaParaAnalise(motorista: { id: string; name: string; tenantId: string }, origem: 'AUTOCADASTRO' | 'COMPLETOU_NO_APP'): Promise<number> {
+    return executarComoRede('aviso-cadastro-motorista', async () => {
+      const destinatarios = await this.repo.manager.query(
+        `SELECT u.id, u.tenant_id, u.permissoes
+           FROM users u
+          WHERE u.deleted_at IS NULL AND u.status = 'ATIVO'
+            AND (u.role IN ('MASTER_ADMIN', 'SUPER_ADMIN')
+                 OR (u.role IN ('TENANT_ADMIN', 'MANAGER') AND u.tenant_id = $1))`,
+        [motorista.tenantId],
+      ) as Array<{ id: string; tenant_id: string | null; permissoes: Record<string, { habilitado?: boolean }> | null }>;
+      const comAcesso = destinatarios.filter((u) => u.permissoes?.motoristas?.habilitado !== false);
+      const corpo = origem === 'AUTOCADASTRO'
+        ? `${motorista.name} se cadastrou pelo aplicativo e aguarda a análise dos documentos.`
+        : `${motorista.name} completou pelo aplicativo o cadastro iniciado no painel e aguarda a análise.`;
+      await Promise.all(comAcesso.map((u) =>
+        this.create(u.id, u.tenant_id ?? motorista.tenantId, 'Novo cadastro de motorista', corpo, NotificationChannel.IN_APP, motorista.id, 'MOTORISTA_CADASTRO')
+          .catch(() => null)));
+      return comAcesso.length;
+    });
   }
 
   async sendPush(
